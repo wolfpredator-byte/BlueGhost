@@ -15,7 +15,7 @@ import { planEquip, runPlan } from './equip.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, foundOf } from './maps.js';
-import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey } from './mcp-tools.js';
+import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
 
 const isLocal = (req) => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
 
@@ -68,13 +68,34 @@ const canEditMaps = (req) => isLocal(req) && !req.headers['x-forwarded-for'] && 
 
 // Claude come Spettro: stato e collegamento dell'account (dalla pagina), esecuzione degli strumenti (da server/mcp.js).
 let mcpLastUse = null;
+// The last few things Claude looked up, for the page's activity feed. Memory only, never on disk.
+const mcpRecent = [];
+const noteMcpCall = (name, args) => {
+  const title = TOOLS.find(t => t.name === name)?.annotations.title || name;
+  const hint = Object.values(args || {}).find(v => typeof v === 'string' && v.trim())?.trim().slice(0, 48) || '';
+  mcpRecent.unshift({ tool: name, title, hint, at: Date.now() });
+  mcpRecent.length = Math.min(mcpRecent.length, 8);
+};
+// The last build Claude prepared, so the site's Ghost can open it in the builder in one click. Memory only.
+let mcpLastBuild = null;
+const noteMcpBuild = (out) => {
+  try {
+    const r = JSON.parse(out?.content?.[0]?.text || 'null');
+    const hash = /#\/b\?[^\s"]*/.exec(r?.link || '')?.[0];
+    if (out.isError || !hash) return;
+    const b = r.build || {};
+    mcpLastBuild = { at: Date.now(), hash, nome: new URLSearchParams(hash.split('?')[1]).get('n') || '',
+      classe: b.classe || '', sottoclasse: b.sottoclasse || '', esotiche: [b.armatura_esotica, b.arma_esotica].filter(Boolean),
+      scelte: (b.scelte || []).length, avvisi: (r.avvisi || []).length };
+  } catch { /* not a build */ }
+};
 async function mcpApi(req, res, what) {
   const local = canEditMaps(req);
   if (!what) {
     if (!local) return send(res, 200, { local });
     const { account } = mcpConfig(), session = sessionOf(req);
     return send(res, 200, { local, script: path.join(config.root, 'server', 'mcp.js'), linked: !!account, active: !!(account && sessionOfAccount(account)),
-      user: session?.user.name || null, mine: !!account && session?.membership.membershipId === account, lastUse: mcpLastUse });
+      user: session?.user.name || null, mine: !!account && session?.membership.membershipId === account, lastUse: mcpLastUse, recent: mcpRecent, build: mcpLastBuild });
   }
   if (!local || req.method !== 'POST') return send(res, 403, { error: 'Solo dal computer dove gira BlueGhost' });
   if (what === 'call') {
@@ -84,7 +105,10 @@ async function mcpApi(req, res, what) {
     try {
       const body = await readJson(req);
       mcpLastUse = Date.now();
-      return send(res, 200, await runTool(store, body?.name, body?.arguments));
+      noteMcpCall(body?.name, body?.arguments);
+      const out = await runTool(store, body?.name, body?.arguments);
+      if (body?.name === 'crea_build') noteMcpBuild(out);
+      return send(res, 200, out);
     } catch (e) {
       if (!e.status) throw e;
       return send(res, e.status, { error: e.message });
