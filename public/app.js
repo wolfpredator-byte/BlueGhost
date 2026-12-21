@@ -13,6 +13,8 @@ import { viewSearchPage } from './search.js';
 import { createMaps } from './mappe.js';
 import { createClaude } from './claude.js';
 import { viewGuardianIdea, isGuardianIdea } from './guardian-ideas.js';
+import { viewSpettroIdea, isSpettroIdea } from './spettro-ideas.js';
+import { mountGhostDock, setGhostContext } from './ghost-dock.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -1082,6 +1084,34 @@ async function viewBuilder(params) {
   const maxFor = (s) => s.limit === 'cap' ? Math.min(s.count, capacity()) : (s.count || 1);
   const bonus = () => ARMOR_STATS.map(h => chosen().reduce((a, p) => a + (p.stats?.[h] || 0), 0));
 
+  // Spettro dock: questions about this build, with the build itself attached in plain words for Claude.
+  if (sub) {
+    const describe = () => {
+      const byType = new Map();
+      for (const p of chosen()) { const t = (p.type || 'Altro').split(' | ')[0]; byType.set(t, [...(byType.get(t) || []), p.name]); }
+      const tg = (state.t || '').split('.').map(Number);
+      const goals = ARMOR_STAT_NAMES.map((n, i) => tg[i] ? `${n} ${tg[i]}` : '').filter(Boolean);
+      const b = bonus().map((v, i) => v ? `${ARMOR_STAT_NAMES[i]} ${signed(v)}` : '').filter(Boolean);
+      return ['La mia build su BlueGhost:', `- Classe: ${BUILD_CLASSES[cls]}`, `- Sottoclasse: ${sub.name}`,
+        ...[...byType].map(([t, ns]) => `- ${t}: ${ns.join(', ')}`),
+        x ? `- Armatura esotica: ${x.name}${profile && !owned.has(x.name) ? ' (non ce l\'ho)' : ''}` : '- Armatura esotica: da scegliere',
+        w ? `- Arma esotica: ${w.name}${profile && !owned.has(w.name) ? ' (non ce l\'ho)' : ''}` : '- Arma esotica: da scegliere',
+        goals.length ? `- Statistiche che voglio: ${goals.join(', ')}` : '', b.length ? `- Effetto dei frammenti: ${b.join(', ')}` : '',
+        `Link: ${location.href.split('#')[0]}#/b?${query()}`].filter(Boolean).join('\n');
+    };
+    const picks = () => chosen().length;
+    setGhostContext({ route: 'b', title: `${sub.name} · ${BUILD_CLASSES[cls]}`, icon: img(sub.icon || data.subclasses.find(e => e.id === subHash)?.icon || ''),
+      get sub() { return [`${picks()} scelte`, x?.name, w?.name].filter(Boolean).join(' · '); },
+      attach: describe,
+      questions: [
+        { q: 'Migliora questa build: cosa cambieresti e perché?' },
+        { q: 'Che aspetti e frammenti si abbinano meglio a questa build?' },
+        { q: x ? `${x.name} è l'esotica giusta qui, o ne ho una migliore?` : 'Che armatura esotica tra le mie sceglieresti per questa build?' },
+        { q: 'Quali armi del mio deposito vanno con questa build?' },
+        { q: 'Con le armature che ho, arrivo a queste statistiche?' },
+      ] });
+  } else setGhostContext(null);
+
   const renderSub = () => {
     for (const s of sockets) { const k = sockKey(s), l = sel.get(k) || []; if (l.length > maxFor(s)) sel.set(k, l.slice(0, maxFor(s))); }
     document.querySelectorAll('#bSub [data-s][data-h]').forEach(b => {
@@ -1704,6 +1734,7 @@ async function dispatch(parts, params) {
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe') return maps.view(p1);
   if (p0 === 'claude') return claude.view();
+  if (p0 === 'w' && isSpettroIdea(p1)) { const seq = routeSeq; return viewSpettroIdea(p1, { $app, api, esc, img, stale: () => seq !== routeSeq }); }
   // Il mio Guardiano: schermo del personaggio con cambio classe e statistiche. Senza accesso, o senza personaggi, resta la vista classica.
   const guardian = (view, home) => {
     const seq = routeSeq;
@@ -1847,3 +1878,4 @@ window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
 window.addEventListener('hashchange', route);
 route();
+mountGhostDock({ api, esc, img });
