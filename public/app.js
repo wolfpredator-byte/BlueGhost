@@ -12,6 +12,7 @@ import { viewHomeIdea, isHomeIdea } from './home-ideas.js';
 import { viewSearchPage } from './search.js';
 import { createMaps } from './mappe.js';
 import { createClaude } from './claude.js';
+import { viewGuardianIdea, isGuardianIdea } from './guardian-ideas.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -1499,7 +1500,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
   const isShader = tbl === ITEM_TBL && def.plug?.plugCategoryIdentifier === 'shader';
   const crumbs = detailCrumbs(tbl, data, S);
   if (isShader) {
-    const layout = study ?? 'galleria';
+    const layout = study ?? 'immersivo';
     $app.innerHTML = `<article class="sh-page sh-${layout}">${shaderHero({ def, item, name, crumbs, esc, img, study: layout })}</article>`;
     wireShaderPalette($app.querySelector('.sh-page'), { api, img, esc, study, id });
     return;
@@ -1703,7 +1704,16 @@ async function dispatch(parts, params) {
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe') return maps.view(p1);
   if (p0 === 'claude') return claude.view();
-  if (p0 === 'me') return p1 === 'deposito' ? viewVault(params) : viewMe(params);
+  // Il mio Guardiano: schermo del personaggio con cambio classe e statistiche. Senza accesso, o senza personaggi, resta la vista classica.
+  const guardian = (view, home) => {
+    const seq = routeSeq;
+    return viewGuardianIdea(view, params, { $app, api, esc, img, fmt, defLink, rollLink, builderLinkFor, ITEM_TBL, TIER_COLORS,
+      home, fallback: () => viewMe(params), stale: () => seq !== routeSeq });
+  };
+  if (p0 === 'w' && isGuardianIdea(p1)) return guardian(p1, `#/w/${p1}`);
+  if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
+  if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
+  if (p0 === 'me') return guardian('me-unito', '#/me');
   if (p0 === 'accesso') return viewMe(params);
   if (p0 === 'tables') return viewTables();
   if (p0 === 'search') {

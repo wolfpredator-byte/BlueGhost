@@ -2,7 +2,7 @@ import { swatch } from './look-ideas.js';
 
 const labels = ['Sinistra', 'Alto', 'Destra', 'Basso', 'Accento'];
 
-export const SHADER_STUDIES = ['panorama', 'arsenale', 'galleria'];
+export const SHADER_STUDIES = ['immersivo', 'panorama', 'arsenale', 'galleria'];
 
 export function shaderHero({ def, item, name, crumbs, esc, img, study }) {
   const icon = img(def.displayProperties?.icon);
@@ -44,6 +44,18 @@ export function shaderHero({ def, item, name, crumbs, esc, img, study }) {
     <img src="${photo}" alt="${esc(name)} sull’armatura di un Titano"><span>Anteprima in gioco</span></button>
     <dialog class="sh-zoom" aria-label="Anteprima in gioco"><img src="${photo}" alt="Titano con ${esc(name)}"><button aria-label="Chiudi">×</button></dialog>` : stage;
   const info = `<div class="sh-info">${intro}${palette}</div>`;
+  const related = `<section class="sh-related"><header><h2>Shader simili per colore</h2><a href="#/s/estetica/shader">Tutti gli shader →</a></header>
+    <div class="sh-matches">Caricamento…</div></section>`;
+  if (study === 'immersivo') {
+    const lights = palette.replace('</h2>', '</h2><p class="sh-palette-hint">Passa sopra un colore per illuminare la scena · clic per copiarlo</p>');
+    // Ada-1 at her Loom in the Tower annex, from her vendor definition (DestinyVendorDefinition 350061650).
+    const loom = img('/img/destiny_content/factions/vendors/tower_annex_ada_1.jpg');
+    return `<section class="sh-scene">
+      <div class="sh-art" aria-hidden="true"><img src="${esc(loom)}" alt=""></div>
+      <p class="sh-art-caption">Ada-1 al Telaio · Torre</p>
+      <div class="sh-copy"><nav class="crumbs" aria-label="Percorso">${crumbs}</nav>${intro}${lights}</div>
+    </section>${related}`;
+  }
   const layouts = {
     panorama: `<section class="sh-layout">${intro}${shot}</section>${palette}`,
     arsenale: `<section class="sh-layout">${shot}${info}</section>`,
@@ -80,7 +92,7 @@ export async function wireShaderPalette(root, ctx) {
   const updateRelated = relatedShaders(root, ctx, hex, () => active);
 
   hex.forEach((color, i) => root.style.setProperty(`--sh-c${i}`, color));
-  root.style.setProperty('--sh-glow', hex[4]);
+  root.style.setProperty('--sh-glow', glow(hex[4]));
   root.style.setProperty('--sh-accent', `color-mix(in srgb, ${hex[4]} 45%, #eaf5ee)`);
   swatches.innerHTML = hex.map((color, i) => `<button type="button" class="sh-swatch" aria-pressed="false" style="--ink:${color}">
     <i aria-hidden="true"></i><span>${labels[i]}<code>${color}</code></span>
@@ -96,11 +108,28 @@ export async function wireShaderPalette(root, ctx) {
     reset.hidden = active < 0;
     updateRelated();
     if (note) note.textContent = active < 0 ? 'Colori campionati dall’icona' : `${labels[active]} · ${hex[active]}`;
-    root.style.setProperty('--sh-glow', hex[active < 0 ? 4 : active]);
+    root.style.setProperty('--sh-glow', glow(hex[active < 0 ? 4 : active]));
     message.textContent = '';
   };
 
   buttons.forEach((button, i) => button.addEventListener('click', () => show(i)));
+  if (root.classList.contains('sh-immersivo')) {
+    // Hovering a light relights the scene; leaving falls back to the pinned colour.
+    const relight = i => root.style.setProperty('--sh-glow', glow(hex[i]));
+    const settle = () => relight(active < 0 ? 4 : active);
+    buttons.forEach((button, i) => {
+      button.addEventListener('pointerenter', () => relight(i));
+      button.addEventListener('focus', () => relight(i));
+      button.addEventListener('pointerleave', settle);
+      button.addEventListener('blur', settle);
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(hex[i]);
+          message.textContent = `${labels[i]} ${hex[i]} copiato.`;
+        } catch { /* the hex stays visible under each light */ }
+      });
+    });
+  }
   reset.addEventListener('click', () => {
     const previous = active;
     show(-1);
@@ -166,4 +195,13 @@ function relatedShaders(root, {api,img,esc,study,id}, hex, active) {
   }
   load().catch(() => {box.textContent = 'Shader simili non disponibili.';});
   return render;
+}
+
+// A near-black palette colour would switch the scene off: keep the hue, lift it to a usable light.
+function glow(hex) {
+  let [r, g, b] = rgb(hex).map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const h = !d ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return `hsl(${Math.round(h * 60 + 360) % 360} ${Math.round(Math.max(s, .12) * 100)}% ${Math.round(Math.max(l, .4) * 100)}%)`;
 }
