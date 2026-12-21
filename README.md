@@ -42,6 +42,32 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
   l'autore (Discord: `destinydatacompendium`) non dà il permesso. Il server legge i fogli, collega i nomi inglesi agli oggetti
   con i nomi inglesi del manifest (`data/names_en.json`) e salva tutto in `data/compendium.json`, aggiornato una volta al giorno.
 
+## Mappe
+
+La pagina `#/mappe` usa le mappe del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
+online va deciso come usarle. Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
+
+- **Posizioni**: dalla pagina di una mappa, aperta sul computer dove gira il sito, "Modifica i punti" permette di metterle con un clic.
+  Finiscono in `content/map-points.json`, da conservare: è lavoro fatto a mano.
+- **Attività**: il manifest dà la loro posizione sullo schermo del gioco. Messe a mano due attività lontane tra loro, le altre sono stimate
+  (cerchio tratteggiato).
+- **Rifare le immagini** (dopo un aggiornamento del gioco, con il gioco chiuso): serve [Charm](https://github.com/MontagueM/Charm) già
+  configurato. Con `$env:CHARM` = cartella di Charm, compilare con `dotnet build -c Release scripts/mapdump` e copiare accanto
+  all'eseguibile `DirectXTexNetImpl.dll` (in Charm, `runtimes/win-x64/native`); eseguire `mapdump.exe save <cartella>
+  <file con un hash per riga>` da una cartella che contiene la configurazione di Charm; poi `pwsh scripts/mapdump/componi.ps1 -Da <cartella>`.
+  Gli hash sono in `componi.ps1` e possono cambiare con gli aggiornamenti: `mapdump.exe list <pacchetti> 1500` elenca le immagini grandi.
+
+## Claude come Spettro (server MCP)
+
+Chi usa Claude può collegarlo a BlueGhost: la pagina `#/claude` mostra i passaggi e il comando già pronto. Funziona dal computer dove gira
+il sito, che deve restare acceso.
+
+- `server/mcp.js` è il programma che Claude avvia (protocollo MCP su stdin/stdout). Passa le richieste al sito, con la chiave di `data/mcp.json`.
+- `server/mcp-tools.js` contiene gli strumenti: `cerca`, `scheda`, `sinergie`, `oggi`, `personaggi`, `inventario`, `imprese`, `titoli`, `mappe`, `crea_build`.
+- **Sola lettura**: per equipaggiare, `crea_build` dà un link al builder e la conferma resta alla persona.
+- I dati personali si leggono solo per l'account collegato dalla pagina e solo finché la sua sessione è aperta: dopo un riavvio basta
+  accedere di nuovo. I token di Bungie non escono dal sito.
+
 ## Comandi
 
 | Comando | Cosa fa |
@@ -50,6 +76,7 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
 | `npm run update` | Scarica il manifest solo se è cambiato |
 | `npm run update:force` | Riscarica comunque il manifest |
 | `npm run rebuild` | Ricostruisce il catalogo senza riscaricare (a server fermo) |
+| `npm run mcp` | Avvia a mano il server MCP (di solito lo fa Claude) |
 | `npm run cert` | Crea il certificato https per localhost (serve all'accesso con Bungie) |
 | `npm run demo-profile` | Crea un profilo finto con oggetti veri, per provare la pagina del giocatore senza accesso |
 
@@ -60,12 +87,14 @@ Copia `.env.example` in `.env`: porta, lingua (`LOCALE`, predefinita `it`), chia
 ## Accesso con Bungie
 
 Serve solo per la parte personale (`#/me`: personaggi, build addosso, taglie, missioni, trionfi, deposito);
-il database resta consultabile senza. Il sito legge soltanto: non sposta oggetti e non cambia niente nel gioco.
+il database resta consultabile senza. Il sito sposta ed equipaggia oggetti solo
+dal builder, dopo aver mostrato l'elenco dei passi e avuto la conferma; non smonta mai niente.
 
 1. Su https://www.bungie.net/en/Application crea un'applicazione:
    - **OAuth Client Type**: `Confidential` (dà il token di rinnovo: si resta collegati fino a 90 giorni);
    - **Redirect URL**: `https://localhost:3000/auth/callback` (con la porta che usi);
-   - **Scope**: solo "Read your Destiny 2 information (Vault, Inventory, and Vendors)…";
+   - **Scope**: "Read your Destiny 2 information (Vault, Inventory, and Vendors)…" e, per equipaggiare le build,
+     "Move or equip Destiny gear and other items". Se cambi i permessi dopo, rifai l'accesso;
    - **Origin Header**: lascia vuoto o `*`.
 2. Copia nel `.env` la API Key, l'OAuth client_id e l'OAuth client_secret (`BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `BUNGIE_CLIENT_SECRET`)
    e aggiungi `HTTPS=1`.
@@ -95,8 +124,18 @@ riavvio del server bisogna rientrare. Il client_secret non va mai condiviso. Per
 | `GET /auth/login`, `GET /auth/callback` | Accesso con Bungie (OAuth) |
 | `GET /api/builder?cls=` | Sottoclassi ed esotiche di una classe, per il builder |
 | `GET /api/kwfor?ids=a,b` | Parole chiave (genera/sfrutta) di più oggetti insieme |
+| `GET /api/today` | Reset, incursioni della settimana e Xûr (serve `BUNGIE_API_KEY`, senza accesso) |
+| `GET /api/me/today?c=` | Per un personaggio: attività in evidenza, avanzamento settimanale, imprese in scadenza, armi dei venditori |
 | `GET /api/me` | Stato dell'accesso |
 | `GET /api/me/profile?refresh=1` | Personaggi, equipaggiamento con i perk, taglie, missioni, trionfi, valute e deposito, tradotti col manifest |
+| `GET /api/maps`, `/api/maps/:id` | Elenco delle mappe; zone, venditori, attività e collezionabili di una mappa |
+| `POST /api/maps/:id/points` | Salva, sposta o toglie un punto (solo dal computer dove gira il sito) |
+| `GET /api/me/found` | Collezionabili già trovati (con accesso) |
+| `GET /api/mcp`, `POST /api/mcp/link`, `/unlink` | Stato del collegamento con Claude; collega o scollega il proprio account |
+| `POST /api/mcp/call` | Esegue uno strumento per `server/mcp.js` (solo da questo computer, con la chiave) |
+| `GET /api/challenges` | Tipi di arma e attività da cui pescare per le sfide |
+| `POST /api/me/equip/plan` | Prepara i passi per equipaggiare una build, senza eseguirli (`server/equip.js`) |
+| `POST /api/me/equip/run` | Esegue un piano già mostrato (una volta, entro 5 minuti), una riga JSON per passo |
 | `POST /api/me/logout` | Esce |
 
 BlueGhost non è affiliato a Bungie. Destiny è un marchio di Bungie, Inc.

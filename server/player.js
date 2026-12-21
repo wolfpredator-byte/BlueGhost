@@ -6,7 +6,8 @@ import { bungie } from './auth.js';
 const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
 // 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 900 trionfi.
-const COMPONENTS = '100,102,103,200,201,205,300,301,304,305,900';
+// 202 avanzamento settimanale, 204 attività disponibili (per "Cosa faccio oggi").
+const COMPONENTS = '100,102,103,104,200,201,202,204,205,300,301,304,305,900';
 const CACHE_MS = 30e3;
 
 export const BUCKETS = {
@@ -22,6 +23,10 @@ const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) => [v, k
 // Le sei statistiche delle armature (Armor 3.0), nell'ordine del gioco.
 export const ARMOR_STATS = [2996146975, 392767087, 1943323491, 1735777505, 144602215, 4244567218];
 
+// Plug da mostrare come perk (voce del catalogo): niente mod, cosmetici e alloggiamenti vuoti.
+const PERK_CAT = /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/;
+export const isPerkPlug = (e) => !!e?.name && PERK_CAT.test(e.plug_cat || '') && !/vuot|empty/i.test(e.name);
+
 // Profilo grezzo: da Bungie (con la sessione) o, in sviluppo, dal file di prova DEMO_PROFILE.
 export async function rawProfile(session, refresh = false) {
   if (!session) return JSON.parse(fs.readFileSync(config.demoProfile, 'utf8'));
@@ -30,6 +35,44 @@ export async function rawProfile(session, refresh = false) {
   const data = await bungie(session, `/Platform/Destiny2/${m.membershipType}/Profile/${m.membershipId}/?components=${COMPONENTS}`);
   session.cache = { at: Date.now(), data };
   return data;
+}
+
+// Collezione: 800 dice quali oggetti sono sbloccati, 305 porta anche gli insiemi di plug (shader, decori, emote).
+// Si chiede a parte perché pesa, e serve solo alle mappe di Estetica.
+export async function rawCollection(session) {
+  if (!session) return rawProfile(null);
+  if (session.collection && Date.now() - session.collection.at < 300e3) return session.collection.data;
+  const m = session.membership;
+  const data = await bungie(session, `/Platform/Destiny2/${m.membershipType}/Profile/${m.membershipId}/?components=305,800`);
+  session.collection = { at: Date.now(), data };
+  return data;
+}
+
+// Cosa è sbloccato in una sezione. Le versioni con lo stesso nome contano come una voce sola, come negli elenchi.
+// "unknown" sono le voci che Bungie non segna nella collezione: non si può dire che manchino.
+export function buildOwned(store, raw, secId) {
+  const seen = new Map(); // hash del collezionabile -> sbloccato da almeno un personaggio
+  for (const part of [raw.profileCollectibles?.data, ...Object.values(raw.characterCollectibles?.data || {})]) {
+    for (const [h, c] of Object.entries(part?.collectibles || {})) seen.set(h, seen.get(h) || !(c.state & 1));
+  }
+  const plugs = new Map();
+  for (const part of [raw.profilePlugSets?.data, ...Object.values(raw.characterPlugSets?.data || {})]) {
+    for (const list of Object.values(part?.plugs || {})) for (const p of list) {
+      const old = plugs.get(String(p.plugItemHash >>> 0)) || {};
+      plugs.set(String(p.plugItemHash >>> 0), { enabled: old.enabled || !!p.enabled, insert: old.insert || !!p.canInsert });
+    }
+  }
+  const owned = [], unknown = [];
+  for (const group of store.collectionIndex(secId)) {
+    const marks = group.flatMap(i => {
+      const p = plugs.get(i.id);
+      // I decori universali risultano sempre attivi: per loro conta se si possono inserire.
+      return [i.collectible && seen.get(i.collectible), p && (i.universal ? p.insert : p.enabled)].filter(v => typeof v === 'boolean');
+    });
+    if (marks.includes(true)) owned.push(...group.map(i => i.id));
+    else if (!marks.length) unknown.push(...group.map(i => i.id));
+  }
+  return { owned, unknown };
 }
 
 export function buildPlayer(store, raw) {
@@ -78,8 +121,7 @@ export function buildPlayer(store, raw) {
       out.plugs = sk.map((s, i) => s.plugHash && s.isEnabled !== false ? { i, hash: String(s.plugHash >>> 0) } : null).filter(Boolean);
       out.perks = out.plugs.map(p => {
         const pe = entry(p.hash);
-        return pe?.name && /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/.test(pe.plug_cat || '')
-          && !/vuot|empty/i.test(pe.name) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
+        return isPerkPlug(pe) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
       }).filter(Boolean);
     }
     // Armature: statistiche di base, cioè senza le mod (che il builder aggiunge da sé). Si sommano i plug dei tiri casuali,

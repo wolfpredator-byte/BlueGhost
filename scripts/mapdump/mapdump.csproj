@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><PlatformTarget>x64</PlatformTarget><Charm>$(CHARM)</Charm></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Tiger"><HintPath>$(Charm)\Tiger.dll</HintPath></Reference>
+    <Reference Include="Arithmic"><HintPath>$(Charm)\Arithmic.dll</HintPath></Reference>
+    <Reference Include="DirectXTexNet"><HintPath>$(Charm)\DirectXTexNet.dll</HintPath></Reference>
+    <Reference Include="ConcurrentCollections"><HintPath>$(Charm)\ConcurrentCollections.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

@@ -95,7 +95,24 @@ for (let i = 0; i < 200; i++) {
 const currencies = [[3159615086, 182340], [2817410917, 1342], [3467984096, 87]].map(([h, q]) => ({ itemHash: h, quantity: q }));
 const triumph = items.length && world.prepare('SELECT json FROM DestinyRecordDefinition').all().map(parse).find(r => r.objectiveHashes?.length && r.displayProperties?.name);
 
+const DEMO_RAIDS = [[2136320298, 1441982566, 5, 2], [3181387331, 2122313384, 5, 5], [3022338715, 1044919065, 4, 0]]; // pietra miliare, attività, fasi, fasi fatte
+const withChallenges = world.prepare('SELECT json FROM DestinyActivityDefinition').all().map(parse)
+  .filter(a => a.displayProperties?.name && !a.redacted && a.challenges?.length && a.pgcrImage);
+const demoActivities = () => Array.from({ length: 8 }, (_, i) => { const a = pick(withChallenges); return {
+  activityHash: a.hash >>> 0, isVisible: true, isFocusedActivity: i < 3,
+  challenges: a.challenges.slice(0, 2).map(c => ({ objective: { objectiveHash: c.objectiveHash, progress: i % 3 === 0 ? 1 : 0, completionValue: 1, complete: i % 3 === 0, visible: true } })),
+  visibleRewards: [{ rewardItems: (a.rewards || []).flatMap(r => r.rewardItems || []).map(x => ({ itemQuantity: { itemHash: x.itemHash, quantity: 1 } })) }] }; });
+const demoMilestones = () => Object.fromEntries(DEMO_RAIDS.map(([m, a, n, done]) => [m, { milestoneHash: m, activities: [{ activityHash: a,
+  challenges: [{ objective: { objectiveHash: 0, complete: done === n } }], phases: Array.from({ length: n }, (_, i) => ({ complete: i < done })) }] }]));
+const ids = [hunter, warlock].map(c => c.character.characterId);
+// Una taglia che scade oggi e una pronta da riscuotere.
+for (const c of [hunter, warlock]) {
+  c.pursuits[0].expirationDate = new Date(Date.now() + 5 * 3600e3).toISOString();
+  for (const o of objectives[c.pursuits[1].itemInstanceId].objectives) { o.progress = o.completionValue; o.complete = true; }
+}
 const profile = {
+  characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
+  characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones() }])) },
   profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },
     dateLastPlayed: new Date().toISOString(), characterIds: [hunter.character.characterId, warlock.character.characterId] } },
   characters: { data: { [hunter.character.characterId]: hunter.character, [warlock.character.characterId]: warlock.character } },
@@ -107,6 +124,12 @@ const profile = {
     records: triumph ? { [triumph.hash >>> 0]: { objectives: triumph.objectiveHashes.map(h => ({ objectiveHash: h, progress: 3, completionValue: 10, complete: false })) } } : {} } },
   itemComponents: { instances: { data: instances }, sockets: { data: sockets }, stats: { data: stats }, objectives: { data: objectives } },
 };
+// Collezione: circa quattro oggetti su dieci sbloccati, sempre gli stessi. state 1 = non ancora ottenuto.
+const lucky = (h) => Math.imul((h ^ (h >>> 15)) >>> 0, 2654435761) >>> 0 < 0.42 * 2 ** 32;
+profile.profileCollectibles = { data: { collectibles: Object.fromEntries(items.filter(d => d.collectibleHash).map(d => [d.collectibleHash >>> 0, { state: lucky(d.collectibleHash) ? 0 : 1 }])) } };
+const setPlugs = new Set(world.prepare('SELECT json FROM DestinyPlugSetDefinition').all().flatMap(r => (parse(r).reusablePlugItems || []).map(p => p.plugItemHash >>> 0)));
+profile.profilePlugSets = { data: { plugs: { 1: items.filter(d => d.itemType === 19 && !d.collectibleHash && setPlugs.has(d.hash >>> 0))
+  .map(d => ({ plugItemHash: d.hash >>> 0, enabled: lucky(d.hash), canInsert: lucky(d.hash) })) } } };
 const out = path.join(config.dataDir, 'demo_profile.json');
 fs.writeFileSync(out, JSON.stringify(profile));
 console.log(`Profilo di prova scritto in ${out}: 2 personaggi, ${vault.length} oggetti nel deposito`);

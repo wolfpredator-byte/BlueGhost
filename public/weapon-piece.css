@@ -1,0 +1,52 @@
+/* Pagina di un'arma: usa la testata e le sezioni di armor-piece.css, qui solo ciò che è delle armi */
+.wq .ap-hero { height: auto; min-height: max(700px, calc(100svh - 58px)); background: #11151d; }
+.wq .ap-hero .ap-art { object-position: 60% 50%; }
+.wq .ap-perk span span { white-space: pre-line; }
+.wq-el { display: inline-flex; flex: none; align-items: center; gap: 7px; margin-left: 10px; color: var(--el); font-weight: 600; } .wq-el img { width: 20px; height: 20px; }
+
+/* statistiche: restano a sinistra, sempre in vista, mentre si scelgono i perk */
+.wq-stick { position: sticky; top: 82px; }
+.wq-stats { margin-top: 26px; }
+.wq-stats .calc-enh { float: none; width: fit-content; margin-bottom: 14px; padding: 4px 0; font-size: 14px; color: #c8d4e2; }
+.wq-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; margin-bottom: 20px; }
+.wq-nums div { display: grid; align-content: start; gap: 3px; font-size: 13px; line-height: 1.3; color: #9dadc1; }
+.wq-nums .stat-v { font-size: 26px; line-height: 1.1; color: #fff; }
+.wq-bars { display: grid; gap: 9px; }
+#calcStats.wq-stats .stat { grid-template-columns: 122px minmax(0, 1fr) 66px; gap: 10px; font-size: 14px; }
+.wq-stats .stat-n { text-align: left; color: #b4c2d4; }
+.wq-stats .bar { position: relative; height: 4px; border-radius: 0; background: #1b2636; }
+.wq-stats .bar i { background: #dfe8f3; transition: width .35s var(--ease); }
+.wq-stats .bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--from, 0); width: 0; transition: width .35s var(--ease); }
+.wq-stats .bar.up::after { width: var(--len); background: #6fdc8c; }
+.wq-stats .bar.down::after { width: var(--len); background: #ff7b72; opacity: .7; }
+
+/* perk a colonne, come nel gioco: quello scelto si spiega da solo */
+.wq-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 28px 20px; }
+.wq-col { min-width: 0; }
+.wq h4 { margin: 0 0 8px; padding-bottom: 10px; border-bottom: 2px solid var(--line2); font-size: 14.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: #9dadc1; }
+.wq-plug { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 0 12px; width: 100%; padding: 7px 8px; text-align: left; color: #c8d4e2; background: none; border: 0; border-radius: 6px; transition: background .2s; }
+button.wq-plug { cursor: pointer; }
+.wq-plug > img { width: 40px; height: 40px; border-radius: 99px; background: #17212f; transition: background .2s; }
+.wq-plug b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; } .wq-plug small { font-size: 13px; color: #9dadc1; }
+.wq-plug:hover { background: rgba(255, 255, 255, .06); }
+.wq-plug.sel { color: #fff; background: color-mix(in srgb, var(--el) 20%, transparent); }
+.wq-plug.sel > img { background: color-mix(in srgb, var(--el) 60%, #17212f); }
+.wq-plug.retired:not(.sel) { opacity: .65; }
+.wq-d { display: none; grid-column: 1 / -1; padding: 10px 2px 5px; white-space: pre-line; font-size: 14px; line-height: 1.45; color: #c8d4e2; }
+.wq-plug.sel .wq-d, a.wq-plug .wq-d { display: block; }
+/* un perk senza alternative non è una scelta: niente riquadro */
+.wq-plug:only-of-type { padding: 7px 0; background: none; } .wq-plug:only-of-type .wq-d { display: block; padding-left: 0; }
+.wq .ap-modlist:not(:has(> :nth-child(5))) small { -webkit-line-clamp: unset; }
+.wq-enh { position: absolute; top: 10px; right: 8px; width: 6px; height: 6px; border: solid #e4c65a; border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+.wq-more { margin: 10px 8px 0; font-size: 14px; color: #9dadc1; }
+.wq-mods { margin-top: 48px; } .wq-mods h3 { margin: 0 0 6px; font: 800 22px/1.2 Archivo, var(--font); font-stretch: 125%; letter-spacing: 0; text-transform: none; color: #fff; }
+.wq #wqNotes h4 { margin: 22px 0 0; padding: 0; border: 0; font-size: 16px; font-weight: 600; } .wq #wqNotes h4 a { color: #fff; }
+.wq #usedBy h4, .wq #sameHash h4 { margin-top: 18px; padding: 0; border: 0; }
+
+@media (max-width: 900px) {
+  .wq .ap-hero { min-height: 0; } .wq .ap-hero .ap-art { height: 40vh; object-position: 72% 50%; } .wq .wv-info { padding-top: 24vh; }
+  .wq .ap-hero::before { background: linear-gradient(180deg, rgba(8, 12, 19, .85), transparent 130px), linear-gradient(0deg, transparent calc(100% - 40vh), transparent calc(100% - 22vh)), linear-gradient(180deg, transparent 20vh, var(--bg) 40vh); }
+  .wq-stick { position: static; } .wq-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 12px; }
+  .wq-plug { grid-template-columns: 32px minmax(0, 1fr); gap: 0 9px; } .wq-plug > img { width: 32px; height: 32px; } .wq-plug b { font-size: 14px; hyphens: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .wq-stats .bar i, .wq-stats .bar::after { transition: none; } }

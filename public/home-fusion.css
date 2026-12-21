@@ -1,0 +1,71 @@
+/* La home. Un solo cielo (--sky) dall'hero al fondo: nessuna sezione ha un bordo. Usa anche le classi di home-ideas.css. */
+.hf { --sky: #081226; background: var(--sky); }
+body.is-home:has(.hf) .foot { background: #081226; margin-top: 0; }
+
+/* contatori: la seconda metà della luce dell'hero. Stesso gradiente, stesso respiro, centro spostato di un'altezza (--hh). */
+.hf-now { position: relative; isolation: isolate; overflow: hidden; margin-top: -8px; -webkit-mask-image: linear-gradient(transparent, #000 6px); mask-image: linear-gradient(transparent, #000 6px); min-height: calc(var(--hh, 845px) * .76); padding-bottom: 12px; background: linear-gradient(#2a3d55, var(--sky) 86%); }
+.hf-now::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: -40px; height: calc(var(--hh, 845px) + 40px); transform-origin: 50% 48px; /* 8px sopra l'hero più 40 oltre il bordo: con la maschera di 6px sulla giunta non resta una riga */
+  background: radial-gradient(75% calc(var(--hh, 845px) * .7) at 50% calc(var(--hh, 845px) * .12 + 48px), #effeff 0%, #9cf3f6 14%, #199bf5 40%, rgba(6, 69, 232, .4) 64%, transparent 84%); animation: h-breathe 9s ease-in-out infinite; }
+.hf-clock { font-family: Archivo, var(--font); font-weight: 800; font-stretch: 125%; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.hf-next { display: grid; justify-items: center; align-content: start; gap: 14px; width: fit-content; min-height: calc(var(--hh, 845px) * .47); margin: 0 auto; padding: 34px 20px 0; text-align: center; font-size: 20px; font-weight: 600; }
+.hi .hf-next { color: #04203a; }
+.hf-next .hf-clock { font-size: clamp(50px, 8.6vw, 132px); letter-spacing: -.02em; }
+.hf-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 28px 40px; }
+.hf-cells > * { display: flex; align-items: center; gap: 18px; color: #fff; }
+.hf-cells img { width: 64px; height: 64px; }
+.hf-cells b { display: block; font: 800 28px/1.1 Archivo, var(--font); font-stretch: 125%; font-variant-numeric: tabular-nums; color: #fff; }
+.hf-cells span span { display: block; margin-top: 5px; font-size: 16px; color: #e3eefb; }
+.hf-cells svg { transition: transform .35s var(--ease); }
+.hf-cells a:hover svg { transform: translateX(6px); }
+.hf-who { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 32px; margin-top: 44px; color: #b4c4d8; }
+
+/* scena unica: carta sotto, paesaggio dell'incursione sopra, testo davanti */
+.hf-view { position: relative; }
+.hf-raid { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; min-height: 900px; padding-top: 120px; padding-bottom: 36px; }
+.hf-art { --a: 0; position: absolute; z-index: 1; left: 0; top: 0; width: 100%; height: var(--rh, 900px); overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 34%, #000 72%, transparent); mask-image: linear-gradient(transparent, #000 34%, #000 72%, transparent); }
+.hf-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .7s; }
+.hf-art img.on { opacity: 1; }
+.hf-art::after { content: ""; position: absolute; inset: 0; opacity: calc(1 - var(--a)); background: linear-gradient(90deg, #081226d9, #0812267a 44%, transparent 74%), linear-gradient(0deg, #081226f2, transparent 38%); }
+.hf .hd-stage { --k: 1; --ky: 1; --in: 1; background: radial-gradient(50% 42% at 26% 56%, #14406e, transparent), radial-gradient(42% 42% at 78% 46%, #12305e, transparent); }
+.hf .hd-stage > canvas, .hf .hd-tint { -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+.hf .hd-title, .hf .hd-lines { opacity: var(--in); }
+.hf-view { display: flex; flex-direction: column; }
+.hf-view .hd-stage { order: 2; }
+
+.hf.pinned .hf-pin { height: 260vh; height: 260svh; }
+.hf.pinned .hf-view { display: block; position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.hf.pinned .hd-stage { position: absolute; inset: 0; height: 100%; }
+.hf.pinned .hf-raid { position: absolute; inset: 0; min-height: 0; padding-top: 88px; will-change: opacity, transform; }
+.hf.pinned .hf-art { height: 100%; -webkit-mask-image: linear-gradient(transparent, #000 calc(var(--f, 0) * 40%)); mask-image: linear-gradient(transparent, #000 calc(var(--f, 0) * 40%)); }
+.hf.pinned .hd-title { top: 78px; }
+
+@media (min-width: 1001px) {
+  .hf .hd-p { --e: 1; left: calc(var(--x) * 1% - var(--d) * var(--k) * .5px); top: calc(var(--y) * var(--ky) * 1px - var(--d) * var(--k) * .5px); width: calc(var(--d) * var(--k) * 1px); height: calc(var(--d) * var(--k) * 1px); opacity: var(--e);
+    transform: translate(calc(var(--tx) * var(--d) * .13px + (1 - var(--e)) * (78.5 - var(--x)) * 4px), calc(var(--ty) * var(--d) * .13px + (1 - var(--e)) * (400 - var(--y)) * .35px)) scale(calc(.45 + .55 * var(--e))); }
+  .hf.pinned .hd-p[href="#/s/attivita"] .hd-name { opacity: var(--in); }
+}
+
+.hf-day { padding-top: 72px; padding-bottom: 72px; }
+.hf-day .hi-acts, .hf-day .hd-todo { margin-top: 32px; }
+.hf-day .hd-todo { margin-bottom: 72px; }
+.hf-shops { margin-top: 80px; }
+.hi .hf-shops > p { margin-top: 16px; color: #a9b8ca; }
+.hi .hf-shops h3 { margin: 32px 0 16px; font-size: 21px; font-weight: 600; color: #fff; }
+.hf-shops > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 40px; }
+.hf-shops a { display: grid; grid-template-columns: 76px 1fr; gap: 18px; align-items: start; }
+.hf-shops img { width: 76px; height: 76px; }
+.hf-shops b { display: block; font-size: 18px; line-height: 1.3; color: #fff; }
+.hf-shops a:hover b { color: #9cf3f6; }
+.hf-shops small { font-size: 14px; color: #a9b8ca; }
+/* il pianeta che riceve l'incursione compare di colpo, sotto il paesaggio che si sta chiudendo */
+.hf.pinned .hd-p[href="#/s/attivita"] { transition: none; }
+/* Xûr: un'alba dorata nello stesso cielo, non una fascia */
+.hf .hf-xur { padding-top: 130px; padding-bottom: 130px; background: radial-gradient(62% 50% at 16% 50%, #7a6114, #5b480f8c 45%, transparent), radial-gradient(60% 46% at 74% 50%, #4a3b0e99, transparent); }
+.hf-xur .hf-clock { display: block; margin-top: 10px; font-size: clamp(26px, 2.6vw, 40px); color: #ffe487; }
+
+@media (max-width: 1000px) {
+  .hf-raid { min-height: 760px; padding-top: 90px; gap: 40px; }
+  .hf-next { font-size: 17px; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .hf-now::before { animation: none; } }

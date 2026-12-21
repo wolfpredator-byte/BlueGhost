@@ -27,6 +27,9 @@ function cookie(name, value, maxAge) {
 
 export const sessionOf = (req) => sessions.get(parseCookies(req)[COOKIE]) || null;
 
+// Sessione aperta di un account preciso, la più recente: la usano gli strumenti per Claude, che non hanno il cookie.
+export const sessionOfAccount = (id) => [...sessions.values()].filter(s => s.membership?.membershipId === id).at(-1) || null;
+
 // 1. Il browser va su Bungie con uno "state" casuale, che torna indietro e si confronta col cookie (contro le richieste false).
 export function loginRedirect(res) {
   const state = crypto.randomBytes(16).toString('hex');
@@ -54,18 +57,20 @@ async function tokenRequest(params) {
 }
 
 // Chiamata all'API Bungie per conto dell'utente, rinnovando il token se è scaduto.
-export async function bungie(session, urlPath) {
+// Con body la chiamata è un'azione (POST): sposta, equipaggia, inserisci.
+export async function bungie(session, urlPath, body = null) {
   if (Date.now() > session.accessExp) {
     if (!session.refresh || Date.now() > session.refreshExp) throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
     Object.assign(session, await tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh }));
   }
-  const res = await fetch(config.bungieBase + urlPath, { headers: { 'X-API-Key': config.apiKey, Authorization: `Bearer ${session.access}` } });
-  const body = await res.json().catch(() => ({}));
-  if (body.ErrorCode !== 1) {
+  const headers = { 'X-API-Key': config.apiKey, Authorization: `Bearer ${session.access}`, ...(body ? { 'Content-Type': 'application/json' } : {}) };
+  const res = await fetch(config.bungieBase + urlPath, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+  const data = await res.json().catch(() => ({}));
+  if (data.ErrorCode !== 1) {
     // 1665 = profilo privato; 5 = API in manutenzione.
-    throw Object.assign(new Error(body.Message || `Bungie HTTP ${res.status}`), { status: res.status === 401 ? 401 : 502, code: body.ErrorCode });
+    throw Object.assign(new Error(data.Message || `Bungie HTTP ${res.status}`), { status: res.status === 401 ? 401 : 502, code: data.ErrorCode, throttle: data.ThrottleSeconds });
   }
-  return body.Response;
+  return data.Response;
 }
 
 // Account Destiny da usare: quello del Cross Save se attivo, altrimenti il primario, altrimenti il primo.

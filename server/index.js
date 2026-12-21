@@ -2,13 +2,20 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { config } from './config.js';
 import { ensureManifest, readPointer, cleanupOld } from './manifest.js';
 import { Store } from './db.js';
 import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
-import { sessionOf, loginRedirect, loginCallback, logout } from './auth.js';
-import { rawProfile, buildPlayer } from './player.js';
+import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
+import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
+import { publicToday, personalToday } from './today.js';
+import { planEquip, runPlan } from './equip.js';
+import { challengePool } from './challenges.js';
+import { cosmetics } from './cosmetics.js';
+import { mapList, mapData, savePoint, foundOf } from './maps.js';
+import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey } from './mcp-tools.js';
 
 const isLocal = (req) => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
 
@@ -47,6 +54,53 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
+// Immagini delle mappe, estratte dal gioco: stanno in data/maps, fuori dal codice del sito.
+function serveMap(res, urlPath) {
+  const name = /^\/maps\/([a-z-]+\.jpg)$/.exec(urlPath)?.[1];
+  const file = name && path.join(config.dataDir, 'maps', name);
+  if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Mappa non trovata' });
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
+  fs.createReadStream(file).pipe(res);
+}
+
+// Editor dei punti e collegamento con Claude: solo da questo computer e mai attraverso un proxy.
+const canEditMaps = (req) => isLocal(req) && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
+
+// Claude come Spettro: stato e collegamento dell'account (dalla pagina), esecuzione degli strumenti (da server/mcp.js).
+let mcpLastUse = null;
+async function mcpApi(req, res, what) {
+  const local = canEditMaps(req);
+  if (!what) {
+    if (!local) return send(res, 200, { local });
+    const { account } = mcpConfig(), session = sessionOf(req);
+    return send(res, 200, { local, script: path.join(config.root, 'server', 'mcp.js'), linked: !!account, active: !!(account && sessionOfAccount(account)),
+      user: session?.user.name || null, mine: !!account && session?.membership.membershipId === account, lastUse: mcpLastUse });
+  }
+  if (!local || req.method !== 'POST') return send(res, 403, { error: 'Solo dal computer dove gira BlueGhost' });
+  if (what === 'call') {
+    // La chiave sta in un'intestazione: una pagina web aperta nel browser non può mandarla.
+    if (req.headers.origin || !validKey(req.headers['x-blueghost-key'])) return send(res, 403, { error: 'Chiave non valida' });
+    if (!store) return send(res, 503, { error: 'I dati di Destiny si stanno ancora scaricando: riprova tra poco.' });
+    try {
+      const body = await readJson(req);
+      mcpLastUse = Date.now();
+      return send(res, 200, await runTool(store, body?.name, body?.arguments));
+    } catch (e) {
+      if (!e.status) throw e;
+      return send(res, e.status, { error: e.message });
+    }
+  }
+  let origin = '';
+  try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+  if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+  if (what === 'unlink') { linkAccount(null); return send(res, 200, { ok: true }); }
+  const session = sessionOf(req);
+  if (what !== 'link') return send(res, 404, { error: 'Endpoint sconosciuto' });
+  if (!session) return send(res, 401, { error: 'Accedi con Bungie per collegare il tuo account' });
+  linkAccount(session.membership.membershipId);
+  return send(res, 200, { ok: true });
+}
+
 function serveStatic(res, urlPath) {
   const rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, '');
   const file = path.resolve(config.publicDir, rel);
@@ -54,6 +108,73 @@ function serveStatic(res, urlPath) {
     return send(res, 200, fs.readFileSync(path.join(config.publicDir, 'index.html')), MIME['.html']);
   }
   send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+}
+
+async function readJson(req, max = 20000) {
+  let text = '';
+  for await (const chunk of req) { text += chunk; if (text.length > max) throw Object.assign(new Error('Richiesta troppo grande'), { status: 413 }); }
+  try { return JSON.parse(text); } catch { throw Object.assign(new Error('Richiesta non valida'), { status: 400 }); }
+}
+
+// Equipaggiare: /plan prepara i passi e li tiene sul server, /run esegue solo un piano già mostrato (una volta, entro 5 minuti).
+const demoSession = { demo: true };
+async function equipApi(req, res, session, step) {
+  // Solo dalle pagine del sito: un'altra pagina non deve poter muovere oggetti con la tua sessione.
+  let origin = '';
+  try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+  if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+  const body = await readJson(req);
+  const s = session || demoSession;
+  if (step === 'plan') {
+    const id = (x) => /^\d{1,20}$/.test(String(x));
+    const request = {
+      character: String(body.character || ''),
+      items: (Array.isArray(body.items) ? body.items : []).map(String).filter(id).slice(0, 8),
+      subclass: body.subclass && id(body.subclass.hash) ? {
+        hash: String(body.subclass.hash),
+        plugs: (Array.isArray(body.subclass.plugs) ? body.subclass.plugs : []).slice(0, 30).map(p => ({ i: Number(p.i), hashes: (Array.isArray(p.hashes) ? p.hashes : []).map(String).filter(id).slice(0, 10) })),
+      } : null,
+      mods: (Array.isArray(body.mods) ? body.mods : []).map(Number).filter(m => Number.isInteger(m) && m >= 0 && m < 6).slice(0, 5),
+    };
+    const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
+    s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
+    return send(res, 200, { id: s.plan.id, demo: !session, steps: steps.map(x => ({ type: x.type, text: x.text })), problems });
+  }
+  if (s.running) return send(res, 409, { error: 'Sto già equipaggiando una build: aspetta che finisca.' });
+  const plan = s.plan;
+  if (!plan || plan.id !== body.id || Date.now() - plan.at > 5 * 60e3) return send(res, 409, { error: 'Il piano è scaduto: controlla di nuovo cosa cambia.' });
+  s.plan = null;
+  s.running = true;
+  // Una riga JSON per ogni passo finito, così la pagina mostra l'avanzamento.
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+  const line = (o) => { if (!res.destroyed) res.write(JSON.stringify(o) + '\n'); };
+  try {
+    if (!session) {
+      for (const [n] of plan.steps.entries()) { await new Promise(r => setTimeout(r, 150)); line({ step: n, ok: true }); }
+      line({ end: true, demo: true });
+    } else {
+      const { blocked } = await runPlan(session, plan.steps, (n, r) => line({ step: n, ...r }));
+      // Controllo finale sul profilo vero. Cambiando gli aspetti il gioco può svuotare dei frammenti: si rimettono una volta sola.
+      let left = null;
+      try {
+        await new Promise(r => setTimeout(r, 1500));
+        left = planEquip(store, await rawProfile(session, true), plan.request).steps;
+        const again = left.filter(x => x.type === 'plug');
+        if (!blocked && again.length && again.length === left.length) {
+          await runPlan(session, again, () => {});
+          await new Promise(r => setTimeout(r, 1500));
+          left = planEquip(store, await rawProfile(session, true), plan.request).steps;
+        }
+      } catch { left = null; }
+      line({ end: true, left: left && left.map(x => x.text) });
+    }
+  } catch (e) {
+    line({ end: true, error: e.message });
+  } finally {
+    s.running = false;
+    if (session) session.cache = null;
+    res.end();
+  }
 }
 
 async function api(req, res, url) {
@@ -68,6 +189,7 @@ async function api(req, res, url) {
   if (parts[0] === 'status') {
     return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
+  if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
   if (parts[0] === 'me') {
     const session = sessionOf(req);
@@ -79,11 +201,34 @@ async function api(req, res, url) {
         user: session ? { ...session.user, membership: session.membership && { type: session.membership.membershipType, name: session.membership.displayName } } : null,
       });
     }
-    if (parts[1] === 'profile') {
+    if (parts[1] === 'owned') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per vedere la tua collezione' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      try {
+        return send(res, 200, { demo, ...buildOwned(store, await rawCollection(session), 'estetica') });
+      } catch (e) {
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
+    if (parts[1] === 'equip' && req.method === 'POST' && ['plan', 'run'].includes(parts[2])) {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per equipaggiare' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      try { return await equipApi(req, res, session, parts[2]); } catch (e) {
+        if (!e.status) throw e;
+        return send(res, e.status, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
+    if (parts[1] === 'found') {
+      if (!session && !demo) return send(res, 401, { error: 'Accesso necessario' });
+      return send(res, 200, foundOf(await rawProfile(session)));
+    }
+    if (parts[1] === 'profile' || parts[1] === 'today') {
       if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per vedere i tuoi personaggi' });
       if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
       try {
-        return send(res, 200, { demo, ...buildPlayer(store, await rawProfile(session, q.refresh === '1')) });
+        const raw = await rawProfile(session, q.refresh === '1');
+        if (parts[1] === 'today') return send(res, 200, { demo, ...(await personalToday(store, session, raw, q.c)) });
+        return send(res, 200, { demo, ...buildPlayer(store, raw) });
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
@@ -97,6 +242,23 @@ async function api(req, res, url) {
     case 'facets': return send(res, 200, store.facets(q));
     case 'lookup': return send(res, 200, store.lookup(parts[1]));
     case 'sections': return send(res, 200, store.sections());
+    case 'today': return send(res, 200, await publicToday(store));
+    case 'maps': {
+      if (!parts[1]) return send(res, 200, mapList(store));
+      if (parts[2] === 'points' && req.method === 'POST') {
+        let origin = '';
+        try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+        if (!canEditMaps(req) || origin !== req.headers.host) return send(res, 403, { error: 'I punti si modificano solo dal computer dove gira il sito' });
+        try { return send(res, 200, savePoint(store, parts[1], await readJson(req))); } catch (e) {
+          if (!e.status) throw e;
+          return send(res, e.status, { error: e.message });
+        }
+      }
+      const map = mapData(store, parts[1], canEditMaps(req));
+      return map ? send(res, 200, map) : send(res, 404, { error: 'Mappa sconosciuta' });
+    }
+    case 'cosmetics': return send(res, 200, cosmetics(store));
+    case 'challenges': return send(res, 200, challengePool(store));
     case 'keywords': return send(res, 200, store.keywords());
     // Builder: sottoclassi ed esotiche di una classe (0 Titano, 1 Cacciatore, 2 Stregone).
     case 'builder': {
@@ -154,6 +316,7 @@ async function handler(req, res) {
     }
     if (url.pathname === '/auth/callback') return await loginCallback(req, res, url);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
+    else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
     else serveStatic(res, url.pathname);
   } catch (e) {
     console.error(e);
@@ -166,6 +329,8 @@ const server = config.https
   ? https.createServer({ key: fs.readFileSync(config.httpsKey), cert: fs.readFileSync(config.httpsCert) }, handler)
   : http.createServer(handler);
 server.listen(config.port, () => console.log(`BlueGhost su ${config.https ? 'https' : 'http'}://localhost:${config.port}${config.loginEnabled ? ' (accesso con Bungie attivo)' : ''}`));
+
+ensureMcpKey();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.
 updateClarity().then(() => updateCompendium());

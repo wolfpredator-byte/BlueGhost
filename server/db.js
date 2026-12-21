@@ -180,7 +180,7 @@ export class Store {
     const orderArgs = (order === sorts.relevance && p.q) ? [p.q.toLowerCase(), `${p.q.toLowerCase()}%`] : [];
     const limit = Math.min(Number(p.limit) || 60, 500);
     const offset = Number(p.offset) || 0;
-    const cols = 'tbl, id, name, description, icon, type_name, tier_name, tier_type, item_type, class_type, damage_type_hash, base_name, image';
+    const cols = 'tbl, id, name, description, icon, type_name, tier_name, tier_type, item_type, class_type, damage_type_hash, base_name, image, sec';
     if (p.dedupe) {
       // Una sola voce per gruppo di versioni (stesso nome/tipo/rarità), scegliendo la principale.
       const total = this.cat.prepare(`SELECT COUNT(DISTINCT base_key) AS n FROM catalog ${w}`).get(...args).n;
@@ -225,6 +225,21 @@ export class Store {
     const secTab = tab.all ? '' : tab.id;
     const data = this.search({ ...p, tbl: sec.tbl, sec: secId, secTab, dedupe: sec.dedupe && !p.variants, sort: p.sort || sec.sort });
     return { ...data, tab: tab.id, facets: this.facetsFor(secId, secTab, !!p.all) };
+  }
+
+  // Voci di una sezione raggruppate per nome, con ciò che serve a sapere se un giocatore le ha sbloccate.
+  collectionIndex(secId) {
+    if (!this.collectionCache) this.collectionCache = new Map();
+    if (!this.collectionCache.has(secId)) {
+      const groups = new Map();
+      for (const r of this.cat.prepare('SELECT tbl, id, base_key FROM catalog WHERE sec = ?').all(secId)) {
+        const d = this.getDef(r.tbl, r.id), key = r.base_key || r.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ id: String(r.id), collectible: d?.collectibleHash ? String(d.collectibleHash >>> 0) : null, universal: !!d?.plug?.plugCategoryIdentifier?.startsWith('armor_skins_') });
+      }
+      this.collectionCache.set(secId, [...groups.values()]);
+    }
+    return this.collectionCache.get(secId);
   }
 
   facetsFor(secId, secTab, all) {

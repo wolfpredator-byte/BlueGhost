@@ -1,4 +1,17 @@
 import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
+import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
+import { viewList } from './weapons-lists.js';
+import { viewArmorPiece } from './armor-piece.js';
+import { viewWeaponPiece } from './weapon-piece.js';
+import { viewSubIdea, isSubIdea } from './subclass-ideas.js';
+import { viewLookIdea, viewLookMap, isLookIdea, isLook, lookFor, lookName } from './look-ideas.js';
+import { viewCosmo, isCosmo, cosmoUrl } from './cosmetics-modes.js';
+import { SHADER_STUDIES, shaderHero, wireShaderPalette } from './shader-piece.js';
+import { createChallenges } from './sfide.js';
+import { viewHomeIdea, isHomeIdea } from './home-ideas.js';
+import { viewSearchPage } from './search.js';
+import { createMaps } from './mappe.js';
+import { createClaude } from './claude.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -158,11 +171,30 @@ const LOGO_GRADIENT = '<svg width="0" height="0" style="position:absolute" aria-
   + '<stop stop-color="#0645E8"/><stop offset=".48" stop-color="#199BF5"/><stop offset="1" stop-color="#46F0F5"/></linearGradient></defs></svg>';
 const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>';
 
+// Hero della home, uguale anche nelle proposte di home-ideas.js.
+function homeHero(status) {
+  const shortVer = String(status.version || '').split('.')[0];
+  // Ogni riga contiene due metà identiche: scorrendo di metà larghezza il giro si chiude senza salti.
+  const half = '<i>BLUEGHOST</i>'.repeat(5);
+  const rows = Array.from({ length: 9 }, (_, i) =>
+    `<div class="h-row" style="--d:${80 + (i * 17) % 50}s;--o:-${(i * 23) % 60}s">${half}${half}</div>`).join('');
+  return `<section class="h-hero">
+      <div class="h-words" aria-hidden="true">${rows}</div>
+      <div class="h-words glint" aria-hidden="true">${rows}</div>
+      <div class="h-meta h-anim" style="--i:3" aria-hidden="true">Manifest ${esc(shortVer)} // ${esc(String(status.locale).toUpperCase())}</div>
+      <div class="h-center">
+        ${GHOST_GLYPH}
+        <h1 class="h-mark h-anim" style="--i:0">BlueGhost</h1>
+        <p class="h-kicker h-anim" style="--i:1">Il database di Destiny 2</p>
+      </div>
+      <i class="h-tick l" aria-hidden="true"></i><i class="h-tick r" aria-hidden="true"></i>
+    </section>`;
+}
+
 async function viewHome() {
   const [S, status] = await Promise.all([getSections(), api('status')]);
   const exo = await api('section/armi?tab=armi&tier=6').catch(() => ({ total: 0, rows: [] }));
   const featured = exo.rows.filter(x => x.image).sort(() => Math.random() - .5).slice(0, 4);
-  const shortVer = String(status.version || '').split('.')[0];
 
   const features = [
     ['armi', 'Armi', '#/s/armi', S.counts.armi, 'Ogni arma del gioco con statistiche, perk possibili e schemi di creazione.'],
@@ -178,23 +210,8 @@ async function viewHome() {
     ['altro', 'Altro', '#/s/altro', S.counts.altro, 'Missioni, taglie, consumabili e artefatti stagionali.'],
     ['cerca', 'Ricerca', '#/search', null, 'Cerca qualsiasi cosa per nome. Premi / da qualsiasi pagina.'],
   ];
-  // Ogni riga contiene due metà identiche: scorrendo di metà larghezza il giro si chiude senza salti.
-  const half = '<i>BLUEGHOST</i>'.repeat(5);
-  const rows = Array.from({ length: 9 }, (_, i) =>
-    `<div class="h-row" style="--d:${80 + (i * 17) % 50}s;--o:-${(i * 23) % 60}s">${half}${half}</div>`).join('');
-
   $app.innerHTML = `${LOGO_GRADIENT}
-    <section class="h-hero">
-      <div class="h-words" aria-hidden="true">${rows}</div>
-      <div class="h-words glint" aria-hidden="true">${rows}</div>
-      <div class="h-meta h-anim" style="--i:3" aria-hidden="true">Manifest ${esc(shortVer)} // ${esc(String(status.locale).toUpperCase())}</div>
-      <div class="h-center">
-        ${GHOST_GLYPH}
-        <h1 class="h-mark h-anim" style="--i:0">BlueGhost</h1>
-        <p class="h-kicker h-anim" style="--i:1">Il database di Destiny 2</p>
-      </div>
-      <i class="h-tick l" aria-hidden="true"></i><i class="h-tick r" aria-hidden="true"></i>
-    </section>
+    ${homeHero(status)}
 
     <section class="h-band">
       <div class="h-wrap h-band-in">
@@ -202,6 +219,10 @@ async function viewHome() {
         <button class="h-btn h-find" type="button" data-focus-search>Cerca nel database <kbd>/</kbd></button>
       </div>
     </section>
+
+    <section class="h-wrap h-today" id="today"><h2>Cosa faccio oggi</h2><p class="muted">Carico le rotazioni di oggi…</p></section>
+
+    <section class="h-wrap" id="homeSfide"></section>
 
     <section class="h-wrap h-about">
       <h2>BlueGhost</h2>
@@ -244,6 +265,8 @@ async function viewHome() {
     </section>`;
 
   $app.querySelectorAll('[data-focus-search]').forEach(el => { el.onclick = (ev) => { ev.preventDefault(); focusSearch(); }; });
+  loadToday();
+  challenges.homeBox();
 }
 
 function tabBar(base, tabs, current) {
@@ -254,33 +277,6 @@ function tabBar(base, tabs, current) {
 const FILTER_LABELS = { typeName: 'Tipo', tier: 'Rarità', cls: 'Classe', dmg: 'Danno' };
 // Colori degli elementi come in gioco, per hash del tipo di danno.
 const ELEMENT_COLORS = { 2303181850: '#7aecf3', 1847026933: '#f0631e', 3454344768: '#b185df', 151347233: '#4d88ff', 3949783978: '#35e366' };
-
-// Scheda di un'arma: icona, elemento e tipo; l'immagine grande (data-shot) si carica solo al passaggio del mouse.
-function weaponCard(e, dmg, group) {
-  const el = dmg.get(String(e.damage_type_hash));
-  const name = (e.variants > 1 && e.base_name) ? e.base_name : e.name;
-  const sub = [group === 'type' ? '' : e.type_name, group === 'tier' ? '' : e.tier_name].filter(Boolean).join(' · ');
-  return `<a class="w-card" href="${defLink(e.tbl, e.id)}" data-shot="${esc(img(e.image))}" style="--tier:${TIER_COLORS[e.tier_type] || 'var(--line2)'};--el:${ELEMENT_COLORS[e.damage_type_hash] || '#dfe8f3'}">
-    ${e.icon ? `<img class="w-ic" loading="lazy" src="${img(e.icon)}" alt="" width="72" height="72">` : '<span class="w-ic"></span>'}
-    <span class="w-body">
-      <b>${esc(name || `#${e.id}`)}</b>
-      <span class="w-sub">${el?.icon ? `<img src="${img(el.icon)}" alt="${esc(el.name)}" title="${esc(el.name)}" width="16" height="16">` : ''}<span>${esc(sub)}</span></span>
-    </span>
-    ${e.variants > 1 ? `<span class="w-var" title="${e.variants} versioni con lo stesso nome">×${e.variants}</span>` : ''}
-  </a>`;
-}
-
-// Armi divise in gruppi quando l'ordine lo permette (per rarità o per tipo).
-function weaponGrid(rows, damageTypes, sort) {
-  const dmg = new Map(damageTypes.map(d => [String(d.v), d]));
-  const key = { tier: 'tier_name', type: 'type_name' }[sort];
-  let last;
-  return rows.map(e => {
-    const head = key && e[key] !== last ? `<h2 class="w-group" style="--tier:${sort === 'tier' ? TIER_COLORS[e.tier_type] : 'var(--accent2)'}">${esc(e[key] || 'Altro')}</h2>` : '';
-    last = e[key];
-    return head + weaponCard(e, dmg, key ? sort : '');
-  }).join('');
-}
 
 async function viewSection(secId, params) {
   const seq = routeSeq;
@@ -344,7 +340,6 @@ async function viewSection(secId, params) {
         ${active.length ? `<div class="b-active">${active.map(([k, l]) => `<a href="${esc(href({ [k]: '' }))}" aria-label="Togli il filtro ${esc(l)}">${esc(l)}<i></i></a>`).join('')}
           <a class="b-reset" href="${esc(href({ q: '', dmg: '', cls: '', tier: '', typeName: '' }))}">Azzera filtri</a></div>` : ''}
         ${!data.rows.length ? '<div class="empty">Nessun risultato con questi filtri.</div>'
-          : secId === 'armi' ? `<div class="w-grid">${weaponGrid(data.rows, fc.damageTypes, sort)}</div>`
           : `<div class="cards ${sec.wide ? 'wide' : ''}">${data.rows.map(e => card(e, { wide: sec.wide })).join('')}</div>`}
         ${pager(data.total, offset, base, params)}
       </div>
@@ -361,22 +356,6 @@ async function viewSection(secId, params) {
   const apply = () => { location.hash = href(typed()); };
   form.onchange = apply;
   form.onsubmit = (e) => { e.preventDefault(); apply(); };
-  wireShots($app.querySelector('.w-grid'));
-}
-
-// Immagine dell'arma in gioco dietro la scheda: una alla volta, solo per quella sotto il mouse o col focus.
-function wireShots(grid) {
-  if (!grid) return;
-  const show = (c) => {
-    if (!c?.dataset.shot || c.querySelector('.w-shot')) return;
-    const im = new Image();
-    im.className = 'w-shot'; im.alt = '';
-    im.onload = () => requestAnimationFrame(() => im.classList.add('in'));
-    im.src = c.dataset.shot;
-    c.prepend(im);
-  };
-  grid.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') show(e.target.closest('.w-card')); });
-  grid.addEventListener('focusin', (e) => show(e.target.closest('.w-card')));
 }
 
 // ---------- alberi: Trionfi, Titoli, Collezioni, Distintivi, Lore ----------
@@ -499,6 +478,7 @@ async function viewTables() {
     </div>`).join('')}`;
 }
 
+// Elenco semplice con il filtro per tabella: serve solo in modalità sviluppatore. La pagina di ricerca è in search.js.
 async function viewSearch(params) {
   const q = params.get('q') || '';
   document.querySelector('#topSearch input').value = q;
@@ -516,7 +496,7 @@ async function viewSearch(params) {
     </div>
     <div class="cards">${data.rows.map(card).join('') || '<div class="empty">Nessun risultato.</div>'}</div>
     ${pager(data.total, offset, '/search', params)}`;
-  document.getElementById('tblSel').onchange = (e) => setParams('/search', [['q', q], ['tbl', e.target.value]]);
+  document.getElementById('tblSel').onchange = (e) => setParams('/search', [['q', q], ['tbl', e.target.value], ['vista', 'tabelle']]);
 }
 
 async function viewTable(tbl, params) {
@@ -686,7 +666,7 @@ function loginPanel(params) {
     <section class="panel">
       <p>Accedi con il tuo account Bungie per vedere qui i tuoi personaggi: la build che hai addosso, le statistiche, le taglie e le missioni in corso,
         il punteggio dei trionfi e tutto il deposito, con i perk reali di ogni arma.</p>
-      <p class="muted">BlueGhost legge solo i dati del tuo profilo: non sposta oggetti e non cambia niente nel gioco. Il database del sito resta consultabile anche senza accesso.</p>
+      <p class="muted">BlueGhost legge i dati del tuo profilo. Sposta ed equipaggia oggetti solo quando lo chiedi tu dal builder, dopo averti mostrato cosa cambia; non smonta mai niente. Il database del sito resta consultabile anche senza accesso.</p>
       ${setup}
       ${ME?.loginEnabled ? `<p><a class="btn" href="/auth/login">Accedi con Bungie</a></p>` : ''}
     </section>`;
@@ -807,8 +787,145 @@ async function viewVault(params) {
   let t; f.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { apply(); }, 400); };
 }
 
+// ---------- cosa faccio oggi (home) ----------
+// Parte pubblica da /api/today, parte personale da /api/me/today. Si carica dopo la home, senza rallentarla.
+const until = (iso) => {
+  const m = Math.max(0, Math.round((new Date(iso) - Date.now()) / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} g ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+};
+const whenIt = (iso) => new Date(iso).toLocaleString('it-IT', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+const todayPlug = (it, small, href) => `<a class="plug" href="${href || defLink(ITEM_TBL, it.hash)}">${icon(it, 'sm')}<span><b>${esc(it.name)}</b><small>${small}</small></span></a>`;
+const priceOf = (it) => (it.costs || []).map(c => `${fmt(c.quantity)} ${esc(c.name)}`).join(' + ');
+
+function todayDone(w) {
+  if (!w) return '';
+  if (w.challenges.total && w.challenges.done === w.challenges.total) return '<span class="tag ok">Sfida fatta</span>';
+  return w.phases.total ? `<span class="tag">${w.phases.done} di ${w.phases.total} fasi</span>` : '';
+}
+
+async function loadToday(charId = '') {
+  const box = document.getElementById('today');
+  if (!box) return;
+  if (!ME) await loadMe();
+  const logged = !!(ME?.user || ME?.demo);
+  const [t, mine] = await Promise.all([
+    api('today').catch(e => ({ error: e.message })),
+    logged ? api(`me/today${charId ? `?c=${encodeURIComponent(charId)}` : ''}`).catch(e => ({ error: e.message })) : null,
+  ]);
+  if (!box.isConnected) return; // nel frattempo si è cambiata pagina
+  const me = mine && !mine.error && mine.character ? mine : null;
+  const owned = new Set(me?.owned || []);
+  const raids = t.raids || [], main = raids.filter(r => r.featured), rest = raids.filter(r => !r.featured);
+  const pursuits = me ? [
+    ['Pronte da riscuotere', me.ready], ['Scadono entro un giorno', me.expiring], ['Quasi finite', me.almost],
+  ].filter(([, l]) => l.length) : [];
+
+  box.innerHTML = `<div class="h-head"><h2>Cosa faccio oggi</h2>
+      ${me && me.characters.length > 1 ? `<div class="tabs">${me.characters.map(c => `<button type="button" class="btn-sm ${c.id === me.character ? 'on' : ''}" data-today-char="${c.id}" aria-pressed="${c.id === me.character}">${esc(c.className)}</button>`).join('')}</div>` : ''}</div>
+    ${mine?.demo ? '<p><span class="tag">Profilo di prova: i progressi qui sotto sono finti</span></p>' : ''}
+    ${t.resets ? `<p class="muted">Reset giornaliero tra <b>${until(t.resets.daily)}</b> · settimanale tra <b>${until(t.resets.weekly)}</b> (${whenIt(t.resets.weekly)})</p>` : ''}
+    ${t.error ? `<p class="muted">${esc(t.error)}</p>` : ''}
+    ${mine?.error ? `<p class="muted">Dati del tuo profilo non disponibili: ${esc(mine.error)}</p>` : ''}
+    ${!logged ? '<p class="muted"><a href="#/me">Accedi con Bungie</a> per vedere anche le attività in evidenza, le armi in vendita oggi e cosa hai già fatto questa settimana.</p>' : ''}
+    <div class="today-grid">
+      ${pursuits.length ? `<section class="panel"><h3>Le tue imprese</h3>${pursuits.map(([label, l]) => `<h4>${label}</h4>${l.map(p => `<div class="pursuit">
+        <a href="${defLink(ITEM_TBL, p.hash)}">${icon(p, 'sm')}<b>${esc(p.name)}</b></a>${p.expires ? `<small class="muted">Scade tra ${until(p.expires)}</small>` : ''}${p.ready ? '' : progressList(p.objectives)}</div>`).join('')}`).join('')}</section>` : ''}
+      ${me?.activities.length ? `<section class="panel"><h3>Attività con ricompense in evidenza</h3>${me.activities.map(a => `<div class="today-act${a.done ? ' done' : ''}">
+        <a class="plug" href="${defLink('DestinyActivityDefinition', a.activity)}">${icon(a, 'sm')}<span><b>${esc(a.name)}</b><small>${esc(a.type)}${a.focused ? ' · in evidenza' : ''}${a.done ? ' · fatta' : ''}</small></span></a>
+        ${a.done ? '' : progressList(a.objectives)}
+        ${a.rewards.length ? `<div class="perk-icons">${a.rewards.map(r => `<a href="${defLink(ITEM_TBL, r.hash)}" title="${esc(r.name)}"><img class="ic xs" src="${img(r.icon)}" alt="${esc(r.name)}" loading="lazy"></a>`).join('')}</div>` : ''}</div>`).join('')}</section>` : ''}
+      ${main.length ? `<section class="panel"><h3>Incursioni con sfida settimanale</h3>${main.map(r => `<div class="today-act">
+        ${`<a class="plug" href="${defLink('DestinyActivityDefinition', r.activity)}">${icon(r, 'sm')}<span><b>${esc(r.name)}</b><small>${esc(r.challenges.join(' '))}</small></span></a>`} ${todayDone(me?.weekly[r.milestone])}</div>`).join('')}
+        ${rest.length ? `<h4>Le altre incursioni</h4><div class="tags">${rest.map(r => { const w = me?.weekly[r.milestone]; return `<a class="tag" href="${defLink('DestinyActivityDefinition', r.activity)}">${esc(r.name)}${w?.phases.total ? ` <small>${w.phases.done}/${w.phases.total}</small>` : ''}</a>`; }).join('')}</div>` : ''}</section>` : ''}
+      ${t.xur ? `<section class="panel"><h3>Xûr</h3>
+        <p class="muted">${t.xur.here ? `È alla Torre ancora per <b>${until(t.xur.change)}</b>.` : `Torna tra <b>${until(t.xur.change)}</b> (${whenIt(t.xur.change)}).`}</p>
+        ${t.xur.here ? (t.xur.items.length ? `<div class="today-items">${t.xur.items.map(it => todayPlug(it, [it.classType < 3 ? CLASSES[it.classType] : it.type, priceOf(it), me && [2, 3].includes(it.itemType) ? (owned.has(it.name) ? 'ce l\'hai' : '<b class="new">non ce l\'hai</b>') : ''].filter(Boolean).join(' · '))).join('')}</div>` : '<p class="muted">Bungie non ha ancora pubblicato le sue offerte.</p>') : ''}</section>` : ''}
+      ${me?.vendors.length ? `<section class="panel"><h3>Armi in vendita oggi</h3>${me.vendors.map(v => `<h4>${esc(v.name)}</h4><div class="today-items">${v.items.map(it => todayPlug(it, `${esc(it.type || '')}${it.perks.length ? ` · ${it.perks.map(p => esc(p.name)).join(', ')}` : ''}${it.costs.length ? `<br>${priceOf(it)}` : ''}`, rollLink(it))).join('')}</div>`).join('')}</section>` : ''}
+      ${me?.vendorsError ? `<section class="panel"><h3>Armi in vendita oggi</h3><p class="muted">Venditori non disponibili: ${esc(me.vendorsError)}</p></section>` : ''}
+    </div>`;
+  // Alcune icone di attività vecchie non esistono più sui server di Bungie: al loro posto il riquadro vuoto.
+  box.querySelectorAll('img.ic').forEach(i => { i.onerror = () => { i.outerHTML = `<span class="ic ic-empty ${i.classList.contains('xs') ? 'xs' : 'sm'}"></span>`; }; });
+  box.querySelectorAll('[data-today-char]').forEach(b => { b.onclick = () => { b.disabled = true; loadToday(b.dataset.todayChar); }; });
+}
+
+// ---------- equipaggia la build ----------
+// Pezzi da equipaggiare: quelli del set scelto (ids), più le esotiche scelte nel builder se le possiedi.
+// Un'esotica scelta prende il posto del pezzo nello stesso slot e di un'altra esotica dello stesso tipo.
+function buildPieces(profile, cls, ids, exoticNames) {
+  const all = [...profile.vault, ...profile.characters.flatMap(c => [...c.weapons, ...c.armor, ...c.carried])]
+    .filter(it => it.instanceId && SLOT_LABEL[it.slot] && (it.classType === cls || it.classType === 3));
+  const byId = new Map(all.map(it => [it.instanceId, it]));
+  let list = ids.map(id => byId.get(id)).filter(Boolean);
+  const lost = ids.length - list.length;
+  const strength = (it) => it.base ? it.base.reduce((a, v) => a + v, 0) : it.power || 0;
+  for (const name of exoticNames) {
+    if (!name || list.some(it => it.name === name)) continue;
+    const best = all.filter(it => it.name === name).sort((a, b) => strength(b) - strength(a))[0];
+    if (best) list = [...list.filter(it => it.slot !== best.slot && !(it.tierType === 6 && it.itemType === best.itemType)), best];
+  }
+  const order = Object.keys(SLOT_LABEL);
+  return { list: list.sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot)), lost };
+}
+
+const postJson = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+// Prima il piano, poi la conferma: finché non si preme "Equipaggia adesso" non si sposta niente.
+async function equipFlow(out, request) {
+  out.innerHTML = '<p class="muted">Controllo dove sono i pezzi…</p>';
+  let plan;
+  try {
+    const res = await postJson('me/equip/plan', request);
+    plan = await res.json();
+    if (!res.ok) throw new Error(plan.error);
+  } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  out.innerHTML = `${plan.problems.length ? `<h4>Non si può fare da qui</h4><ul class="syn">${plan.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+    ${plan.steps.length ? `<h4>Cosa cambia</h4><ol class="equip-steps">${plan.steps.map(s => `<li><span>${esc(s.text)}</span> <small></small></li>`).join('')}</ol>
+      <p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. Aspetti, frammenti e mod che sostituisci restano tuoi.</p>
+      <p><button type="button" class="btn" data-run>Equipaggia adesso</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
+    : plan.problems.length ? '' : '<p>Hai già addosso tutta la build: non c\'è niente da cambiare.</p>'}<div data-end aria-live="polite"></div>`;
+  const run = out.querySelector('[data-run]'), cancel = out.querySelector('[data-cancel]'), end = out.querySelector('[data-end]');
+  if (!run) return;
+  cancel.onclick = () => { out.innerHTML = ''; };
+  run.onclick = async () => {
+    run.disabled = true; cancel.hidden = true; run.textContent = 'Sto equipaggiando…';
+    const rows = [...out.querySelectorAll('.equip-steps li')];
+    let bad = 0, last = null;
+    const read = (line) => {
+      if (!line.trim()) return;
+      const m = JSON.parse(line);
+      if (m.end) { last = m; return; }
+      const li = rows[m.step];
+      li.classList.add(m.ok ? 'ok' : 'no');
+      li.querySelector('small').textContent = m.ok ? '✓ fatto' : `✗ ${m.message}`;
+      if (!m.ok) bad++;
+    };
+    try {
+      const res = await postJson('me/equip/run', { id: plan.id });
+      if (!res.ok) throw new Error((await res.json()).error);
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        buf += dec.decode(value, { stream: !done });
+        const lines = buf.split('\n');
+        buf = done ? '' : lines.pop();
+        lines.forEach(read);
+        if (done) break;
+      }
+      if (!last) throw new Error('collegamento interrotto: controlla in gioco cosa è cambiato');
+      if (last.error) throw new Error(last.error);
+      end.innerHTML = last.demo ? '<p>Profilo di prova: ho solo simulato i passi, non si è spostato niente.</p>'
+        : last.left == null ? '<p>Passi finiti, ma non sono riuscito a rileggere il profilo: controlla in gioco.</p>'
+        : last.left.length ? `<p><b>${bad ? 'Non tutto è riuscito.' : 'Bungie risulta ancora indietro su qualche pezzo.'}</b> Manca ancora:</p><ul class="syn">${last.left.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="muted">Se in gioco è già a posto, è solo il profilo di Bungie che si aggiorna in ritardo.</p>`
+        : '<p><b>Build equipaggiata</b>, controllata sul tuo profilo.</p>';
+    } catch (e) { end.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    run.hidden = true;
+  };
+}
+
 // ---------- builder ----------
-// Tutta la build sta nell'indirizzo (#/b?c=classe&s=sottoclasse&p=plug&x=esotica armatura&w=esotica arma&t=obiettivi),
+// Tutta la build sta nell'indirizzo (#/b?c=classe&s=sottoclasse&p=plug&x=esotica armatura&w=esotica arma&t=obiettivi
+// &a=pezzi posseduti scelti&m=mod da +10),
 // così si condivide con un link. "Salva" la tiene anche in questo browser (localStorage).
 const BUILD_CLASSES = { 0: 'Titano', 1: 'Cacciatore', 2: 'Stregone' };
 const ARMOR_STATS = ['2996146975', '392767087', '1943323491', '1735777505', '144602215', '4244567218'];
@@ -837,6 +954,8 @@ function builderLinkFor(c) {
   const exo = c.armor.find(a => a.tierType === 6), exw = c.weapons.find(w => w.tierType === 6);
   if (exo) q.set('x', exo.hash);
   if (exw) q.set('w', exw.hash);
+  const ids = [...c.weapons, ...c.armor].map(it => it.instanceId).filter(Boolean);
+  if (ids.length) q.set('a', ids.join('.'));
   return `#/b?${q}`;
 }
 
@@ -931,12 +1050,14 @@ async function viewBuilder(params) {
       <form id="bTargets" class="targets">${ARMOR_STAT_NAMES.map((n, i) => `<label>${n}<input type="number" min="0" max="200" step="10" name="t${i}" value="${targets[i]}"></label>`).join('')}</form>
       ${profile ? `<p><button class="btn" id="bOpt">Trova le armature tra le tue</button></p><div id="bOptOut"></div>`
         : `<p class="muted">Per cercare tra le tue armature <a href="#/me">accedi con Bungie</a>.</p>`}</section>
+    ${profile ? `<section class="panel"><h3>7 · Equipaggia</h3><div id="bEq"></div><div id="bEqOut"></div></section>` : ''}
     <section class="panel"><h3>Salva e condividi</h3>
       <form id="bSave" class="filters"><input name="name" placeholder="Nome della build (es. Cacciatore Vuoto invisibile)" value="${esc(params.get('n') || '')}">
       <button class="btn">Salva in questo browser</button><button type="button" class="btn" id="bCopy">Copia link</button></form></section>`;
 
   // Stato e indirizzo.
-  const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', t: targets.join('.') };
+  const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', t: targets.join('.'),
+    a: /^[\d.]+$/.test(params.get('a') || '') ? params.get('a') : '', m: /^[0-5](\.[0-5]){0,4}$/.test(params.get('m') || '') ? params.get('m') : '' };
   const query = () => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(state)) if (v !== '' && v != null && !(k === 't' && /^0(\.0)*$/.test(v))) q.set(k, v);
@@ -950,6 +1071,7 @@ async function viewBuilder(params) {
   const plugOf = new Map(sockets.flatMap(s => s.plugs.map(p => [`${sockKey(s)}:${p.hash}`, p])));
   const groupOf = new Map(sockets.flatMap(s => (s.indexes || [s.index]).map(i => [String(i), sockKey(s)])));
   const sel = new Map();
+  let touched = !!state.p;
   if (state.p) for (const part of state.p.split(',')) {
     const [i, hs] = part.split(':'), k = groupOf.get(i);
     if (k) sel.set(k, [...new Set([...(sel.get(k) || []), ...(hs || '').split('.').filter(h => plugOf.has(`${k}:${h}`))])].slice(0, byKey.get(k).count || 1));
@@ -973,9 +1095,11 @@ async function viewBuilder(params) {
     const fr = document.getElementById('bFrag');
     if (fr) fr.textContent = b.some(Boolean) ? `Effetto sulle statistiche: ${b.map((v, i) => v ? `${ARMOR_STAT_NAMES[i]} ${signed(v)}` : '').filter(Boolean).join(' · ')}` : 'Nessun effetto sulle statistiche con queste scelte.';
     // Indirizzo: indice del primo socket del gruppo e hash scelti.
-    state.p = [...sel.entries()].filter(([, hs]) => hs.length).map(([k, hs]) => `${k}:${hs.join('.')}`).join(',');
+    state.p = !touched ? '' : [...sel.entries()].filter(([, hs]) => hs.length).map(([k, hs]) => `${k}:${hs.join('.')}`).join(',');
     sync();
     renderSynergies();
+    const eq = document.getElementById('bEqOut');
+    if (eq) eq.innerHTML = '';
   };
   document.querySelectorAll('#bSub [data-s][data-h]').forEach(b => b.onclick = () => {
     const s = byKey.get(b.dataset.s), k = b.dataset.s, list = [...(sel.get(k) || [])];
@@ -985,6 +1109,7 @@ async function viewBuilder(params) {
     else if (maxFor(s) === 1) list.splice(0, 1, b.dataset.h);
     else return;
     sel.set(k, list);
+    touched = true;
     renderSub();
   });
 
@@ -996,7 +1121,7 @@ async function viewBuilder(params) {
       const parts = [...chosen().map(p => ({ id: p.hash, name: p.name, from: p.type || 'Sottoclasse' })),
         ...(x ? [{ id: x.id, name: x.name, from: 'Armatura esotica' }] : []), ...(w ? [{ id: w.id, name: w.name, from: 'Arma esotica' }] : [])];
       const box = document.getElementById('bSyn');
-      if (!parts.length) return;
+      if (!box || !parts.length) return; // nel frattempo la pagina può essere cambiata
       const kws = await api(`kwfor?ids=${parts.map(p => p.id).join(',')}`);
       const by = new Map();
       for (const p of parts) for (const k of kws[p.id] || []) {
@@ -1018,7 +1143,7 @@ async function viewBuilder(params) {
   };
 
   // Esotiche.
-  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { state[b.dataset.pick] = b.dataset.id; location.hash = `#/b?${query()}`; });
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { if (b.dataset.pick === 'x') state.m = ''; state[b.dataset.pick] = b.dataset.id; location.hash = `#/b?${query()}`; });
   document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { state[b.dataset.clear] = ''; location.hash = `#/b?${query()}`; });
   document.querySelectorAll('.pick-filter').forEach(inp => inp.oninput = () => {
     const q = inp.value.trim().toLowerCase();
@@ -1045,8 +1170,39 @@ async function viewBuilder(params) {
         <div class="cards">${r.pieces.map(p => ownedCard(p, { where: p.base.map((v, i) => v ? `${ARMOR_STAT_NAMES[i]} ${v}` : '').filter(Boolean).join(' ') })).join('')}</div>
         <div class="opt-stats">${r.final.map((v, i) => `<span class="${v < t[i] ? 'low' : ''}"><small>${ARMOR_STAT_NAMES[i]}</small><b>${v}</b></span>`).join('')}</div>
         ${r.modList.length ? `<p class="muted">Mod: ${Object.entries(r.modList.reduce((a, i) => ({ ...a, [i]: (a[i] || 0) + 1 }), {})).map(([i, n]) => `${n} × ${ARMOR_STAT_NAMES[i]} +10`).join(', ')}.</p>` : ''}
-        ${setBonusesOf(r.pieces).map(s => `<p class="muted">Set ${esc(s.name)}: ${s.n} pezzi${s.n >= 4 ? ' (bonus da 2 e da 4)' : ' (bonus da 2)'}.</p>`).join('')}</div>`).join('')}`;
+        ${setBonusesOf(r.pieces).map(s => `<p class="muted">Set ${esc(s.name)}: ${s.n} pezzi${s.n >= 4 ? ' (bonus da 2 e da 4)' : ' (bonus da 2)'}.</p>`).join('')}
+        <p><button type="button" class="btn-sm" data-set="${n}">Scegli questo set</button></p></div>`).join('')}`;
+    // Il set scelto sostituisce le armature nella build; le armi già scelte restano.
+    out.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
+      const r = results[Number(b.dataset.set)];
+      const weapons = buildPieces(profile, cls, state.a ? state.a.split('.') : [], []).list.filter(it => it.itemType === 3);
+      state.a = [...weapons, ...r.pieces].map(it => it.instanceId).join('.');
+      state.m = r.modList.slice(0, 5).join('.');
+      sync(); renderEquip();
+      document.getElementById('bEq').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }; });
   };
+
+  // Equipaggia: mostra i pezzi, poi il piano da confermare.
+  const renderEquip = () => {
+    const box = document.getElementById('bEq');
+    if (!box) return;
+    document.getElementById('bEqOut').innerHTML = '';
+    const mine = profile.characters.filter(c => c.classType === cls);
+    if (!mine.length) { box.innerHTML = `<p class="muted">Non hai un personaggio ${BUILD_CLASSES[cls]}.</p>`; return; }
+    const { list, lost } = buildPieces(profile, cls, state.a ? state.a.split('.') : [], [x?.name, w?.name]);
+    const mods = state.m ? state.m.split('.').map(Number) : [];
+    box.innerHTML = `${list.length ? `<div class="cards">${list.map(it => ownedCard(it)).join('')}</div>` : `<p class="muted">${sub ? 'Per ora solo la sottoclasse. ' : ''}Scegli un set qui sopra, oppure parti da <a href="#/me">Il mio Guardiano</a> con "Apri questa build nel builder".</p>`}
+      ${lost ? `<p class="muted">${lost === 1 ? 'Un pezzo di questa build non è' : `${lost} pezzi di questa build non sono`} più tra i tuoi oggetti.</p>` : ''}
+      ${mods.length ? `<p class="muted">Mod da inserire: ${mods.map(m => `${ARMOR_STAT_NAMES[m]} +10`).join(', ')}.</p>` : ''}
+      ${list.length || sub ? `<p>${mine.length > 1 ? `<select id="bEqChar" aria-label="Personaggio">${mine.map(c => `<option value="${c.id}">${esc(c.className)} ◆ ${c.light}</option>`).join('')}</select> ` : ''}<button type="button" class="btn" id="bEqPlan">Controlla cosa cambia</button></p>` : ''}`;
+    const btn = document.getElementById('bEqPlan');
+    if (btn) btn.onclick = () => equipFlow(document.getElementById('bEqOut'), {
+      character: document.getElementById('bEqChar')?.value || mine[0].id, items: list.map(it => it.instanceId), mods,
+      subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null,
+    });
+  };
+  renderEquip();
 
   // Salva e condividi.
   document.getElementById('bSave').onsubmit = (e) => {
@@ -1058,8 +1214,10 @@ async function viewBuilder(params) {
     route();
   };
   document.getElementById('bCopy').onclick = async (e) => {
-    await navigator.clipboard?.writeText(location.href).catch(() => {});
-    e.target.textContent = 'Link copiato';
+    const q = new URLSearchParams(query());
+    q.delete('a'); q.delete('m'); // i pezzi posseduti valgono solo per te
+    const ok = await navigator.clipboard?.writeText(`${location.origin}/#/b?${q}`).then(() => true, () => false);
+    e.target.textContent = ok ? 'Link copiato' : 'Copia non riuscita';
   };
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     const list = savedBuilds(); list.splice(Number(b.dataset.del), 1);
@@ -1130,7 +1288,7 @@ function calcPanel(item) {
 // Tempo di tensione e tempo di carica: più bassi sono, meglio è.
 const LOWER_IS_BETTER = new Set(['447667954', '2961396640']);
 
-function wireCalc(item, base, params) {
+function wireCalc(item, base, params, onPick) {
   const sockets = item.sockets.flatMap(c => c.sockets).filter(s => pickable(item, s));
   const byKey = new Map(sockets.map(s => [sockKey(s), s]));
   const plugOf = new Map(sockets.flatMap(s => s.plugs.map(p => [`${sockKey(s)}:${p.hash}`, p])));
@@ -1206,6 +1364,7 @@ function wireCalc(item, base, params) {
         ${p.compendium ? compendiumText(p.compendium) : ''}</article>`;
     }).join('')}</div>${picked.some(p => p.clarity) ? CLARITY_CREDIT : ''}${picked.some(p => p.compendium) ? COMPENDIUM_CREDIT : ''}` : '';
     box?.toggleAttribute('hidden', !picked.length);
+    onPick?.(picked, enhBox.checked);
 
     // L'indirizzo tiene la combinazione, così si può condividere.
     const q = new URLSearchParams();
@@ -1274,8 +1433,14 @@ function detailCrumbs(tbl, data, S) {
   const info = tableInfo(tbl);
   const sec = data.item?.section;
   if (sec) {
-    const s = S.sections[sec[0]], t = s.tabs.find(x => x.id === sec[1]);
-    return `<a href="#/s/${sec[0]}">${esc(s.label)}</a>${t && s.tabs.length > 1 ? ` › <a href="#/s/${sec[0]}?tab=${t.id}">${esc(t.label)}</a>` : ''}`;
+    const [section, tab] = sec;
+    const s = S.sections[section];
+    const link = `<a href="#/s/${section}">${esc(s.label)}</a>`;
+    if (section === 'sottoclassi') return link;
+    const look = section === 'estetica' && lookFor(tab, tab === 'navi' || tab === 'spettri' ? data.def.itemTypeDisplayName : '');
+    if (look) return `${link} › <a href="#/s/estetica/${look}">${esc(lookName(look))}</a>`;
+    const t = s.tabs.find(x => x.id === tab);
+    return `${link}${t && s.tabs.length > 1 ? ` › <a href="#/s/${section}?tab=${t.id}">${esc(t.label)}</a>` : ''}`;
   }
   if (data.activity) return `<a href="#/s/attivita">Attività</a>${data.activity.type?.name ? ` › <a href="#/s/attivita?typeName=${encodeURIComponent(data.activity.type.name)}">${esc(data.activity.type.name)}</a>` : ''}`;
   if (data.crumbs?.length) return data.crumbs.map((c, i) => `<a href="${i === 0 ? treeLinkForRoot(c.hash, S) : `#/n/${c.hash}`}">${esc(c.name)}</a>`).join(' › ');
@@ -1307,102 +1472,12 @@ function recordBlock(r) {
     ${r.rewards.length ? `<section class="panel"><h3>Ricompense</h3><div class="cards">${r.rewards.map(card).join('')}</div></section>` : ''}`;
 }
 
-// ---------- scheda arma ----------
-// Immagine dell'arma in testa, perk a colonne come nel gioco, statistiche sempre visibili a lato mentre si scelgono.
-const SOCKETS_PERKS = '4241085061', SOCKETS_INTRINSIC = '3956125808', SOCKETS_COSMETIC = '2048875504';
-
-function weaponSockets(item) {
-  const plug = (p, s, tile) => {
-    const notes = [p.tiered ? 'Tutti i livelli' : '', p.canRoll ? '' : 'Non più ottenibile'].filter(Boolean).join(' · ');
-    const body = `${icon(p, 'sm')}<span><b>${esc(p.name)}</b>${notes ? `<small>${notes}</small>` : ''}</span>${p.enhanced ? '<i class="wp-enh" title="Ha una versione migliorata"></i>' : ''}`;
-    const cls = `wp-plug ${tile ? 'tile' : ''} ${p.canRoll ? '' : 'retired'}`;
-    return pickable(item, s)
-      ? `<button type="button" class="${cls}" title="${esc(p.description || '')}" data-s="${sockKey(s)}" data-h="${p.hash}" aria-pressed="false">${body}</button>`
-      : `<a class="${cls}" href="${defLink(ITEM_TBL, p.hash)}" title="${esc(p.description || '')}">${body}</a>`;
-  };
-  const more = (s) => s.total > s.plugs.length ? `<p class="muted wp-more">e altri ${fmt(s.total - s.plugs.length)}</p>` : '';
-  const kind = (s) => { const t = new Set(s.plugs.map(p => p.type)); return t.size === 1 ? [...t][0] : s.label; };
-  const PICKED = '<section class="panel" id="calcPicked" hidden></section>';
-  // Nel manifest i nomi delle categorie sono tutti maiuscoli.
-  const title = (cat) => { const t = String(cat.category || '').toLocaleLowerCase('it'); return esc(t.charAt(0).toLocaleUpperCase('it') + t.slice(1)); };
-  // Telaio, perk, spiegazione dei perk scelti, modifiche e per ultima l'estetica.
-  const rank = (c) => [SOCKETS_INTRINSIC, SOCKETS_PERKS].indexOf(String(c.categoryHash)) + 1 || (String(c.categoryHash) === SOCKETS_COSMETIC ? 4 : 3);
-  const out = [...item.sockets].sort((a, b) => rank(a) - rank(b)).map(cat => {
-    const h = String(cat.categoryHash), sockets = cat.sockets.filter(s => s.plugs?.length);
-    if (!sockets.length) return '';
-    if (h === SOCKETS_INTRINSIC) return `<section class="panel wp-frame"><h3>${title(cat)}</h3>
-      ${sockets.flatMap(s => s.plugs.map(p => `<div class="wp-intr">${plug(p, s)}${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>`)).join('')}</section>`;
-    if (h === SOCKETS_PERKS) return `<section class="panel"><h3>${title(cat)}</h3>
-      <div class="wp-cols">${sockets.map(s => `<div class="wp-col"><h4>${esc(kind(s) || '')}</h4>${s.plugs.map(p => plug(p, s)).join('')}${more(s)}</div>`).join('')}</div></section>${PICKED}`;
-    return `<section class="panel"><h3>${title(cat)}</h3>
-      ${sockets.map(s => `<div class="wp-tiles">${s.plugs.map(p => plug(p, s, true)).join('')}</div>${more(s)}`).join('')}</section>`;
-  }).join('');
-  return out.includes(PICKED) ? out : out + PICKED;
-}
-
-function weaponStats(item) {
-  const attr = (s) => `title="${esc(s.description)}" data-stat="${s.hash}"`;
-  const nums = item.stats.filter(s => !s.bar), bars = item.stats.filter(s => s.bar);
-  return `<section class="wp-stats" id="calcStats"><h3>Statistiche <label class="b-switch calc-enh" hidden><input type="checkbox" id="calcEnh"><i></i>Perk migliorati</label></h3>
-    ${nums.length ? `<div class="wp-nums">${nums.map(s => `<div ${attr(s)}><span class="stat-v">${fmt(s.value)}</span><span>${esc(s.name)}</span></div>`).join('')}</div>` : ''}
-    <div class="wp-bars">${bars.map(s => `<div class="stat" ${attr(s)}><span class="stat-n">${esc(s.name)}</span>
-      <span class="bar"><i style="width:${Math.min(100, (s.value / (s.max || 100)) * 100)}%"></i></span><span class="stat-v">${fmt(s.value)}</span></div>`).join('')}</div></section>`;
-}
-
-async function weaponPage(id, { def, item, refs }, params) {
-  const dp = def.displayProperties || {}, tier = def.inventory?.tierType, type = def.itemTypeDisplayName || 'Arma';
-  const dmg = item.damageType, el = ELEMENT_COLORS[dmg?.id ?? dmg?.hash ?? def.defaultDamageTypeHash] || '#dfe8f3';
-  const facts = [
-    dmg?.name && `<span class="wp-el">${dmg.icon ? `<img src="${img(dmg.icon)}" alt="" width="22" height="22">` : ''}${esc(dmg.name)}</span>`,
-    def.inventory?.tierTypeName && `<span class="wp-tier">${esc(def.inventory.tierTypeName)}</span>`,
-    def.equippingBlock?.ammoType && AMMO[def.equippingBlock.ammoType] && `<span>Munizioni ${AMMO[def.equippingBlock.ammoType].toLowerCase()}</span>`,
-    item.breakerType?.name && `<span>${esc(item.breakerType.name)}</span>`,
-    item.season?.name && `<span>${esc(item.season.name)}</span>`,
-  ].filter(Boolean);
-  const src = item.collectible?.source;
-  $app.innerHTML = `<div class="wp" style="--tier:${TIER_COLORS[tier] || 'var(--line2)'};--el:${el}">
-    <header class="wp-hero">
-      ${def.screenshot ? `<img class="wp-art" src="${img(def.screenshot)}" alt="">` : ''}
-      <div class="wp-hero-in">
-        <div class="crumbs"><a href="#/s/armi">Armi</a> › <a href="#/s/armi?tab=armi&typeName=${encodeURIComponent(type)}">${esc(type)}</a></div>
-        <div class="wp-title">
-          ${dp.icon ? `<img class="wp-ic" src="${img(dp.icon)}" alt="" width="84" height="84">` : ''}
-          <div><h1>${esc(dp.name || `#${id}`)}</h1><p>${esc(type)}</p></div>
-        </div>
-        <div class="wp-facts">${facts.join('')}</div>
-        ${def.flavorText ? `<p class="wp-flavor">${esc(def.flavorText)}</p>` : ''}
-        ${src ? `<a class="wp-src" href="${defLink('DestinyCollectibleDefinition', item.collectible.hash)}">${esc(src)}</a>` : ''}
-      </div>
-    </header>
-    <div class="wp-grid">
-      <aside class="wp-side"><div>${weaponStats(item)}
-        ${item.keywords?.length ? `<section class="wp-kw"><h3>Sinergie</h3><div class="tags">${item.keywords.map(kwChip).join('')}</div></section>` : ''}</div>
-      </aside>
-      <div class="wp-main">
-        ${weaponSockets(item)}
-        ${clarityPanel(item.clarity)}
-        ${compendiumPanel(item.compendium)}
-        ${item.perks?.length ? `<section class="panel"><h3>Perk intrinseci</h3>${item.perks.map(p => `<a class="plug" href="${defLink('DestinySandboxPerkDefinition', p.id)}">${icon(p, 'sm')}<span><b>${esc(p.name)}</b><small>${esc(p.description)}</small></span></a>`).join('')}</section>` : ''}
-        ${item.lore ? `<section class="panel"><h3><a href="${defLink('DestinyLoreDefinition', item.lore.hash)}">Lore</a></h3>${item.lore.subtitle ? `<p class="muted">${esc(item.lore.subtitle)}</p>` : ''}<p class="lore">${esc(item.lore.text)}</p></section>` : ''}
-        ${variantsBlock(item.variants, 'Altre versioni')}
-        <div id="usedBy"></div>
-        ${item.categories?.length ? `<section class="panel"><h3>Categorie</h3><div class="tags">${item.categories.map(c => `<a class="tag" href="${defLink('DestinyItemCategoryDefinition', c.id)}">${esc(c.name || c.id)}</a>`).join('')}</div></section>` : ''}
-        <section class="panel" id="sameHash" hidden></section>
-        ${DEV ? `<section class="panel"><h3>Tutti i dati <small class="muted">hash ${esc(id)}</small></h3><div class="json">${jsonTree(def, refs)}</div></section>` : ''}
-      </div>
-    </div></div>`;
-  wireCalc(item, `/d/${ITEM_TBL}/${id}`, params);
-  loadUsedBy(ITEM_TBL, id, 60);
-  // Voci collegate: senza nome (icone, schemi interni) servono solo a chi sviluppa; il lore è già nella pagina.
-  const same = (await api(`lookup/${id}`)).filter(e => e.tbl !== ITEM_TBL && (DEV || (e.name && !(item.lore && e.tbl === 'DestinyLoreDefinition'))));
-  const box = document.getElementById('sameHash');
-  if (same.length && box) { box.hidden = false; box.innerHTML = `<h3>Voci collegate</h3><div class="cards">${same.map(card).join('')}</div>`; }
-}
-
-async function viewDetail(tbl, id, params = new URLSearchParams()) {
+async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
+  const seq = routeSeq;
   const data = await api(`def/${tbl}/${id}`);
   const { def, refs, item, activity, record } = data;
   const S = await getSections();
+  if (seq !== routeSeq) return;
   const dp = def.displayProperties || {};
   const info = tableInfo(tbl);
   const name = (activity && def.originalDisplayProperties?.name && activity.variants.length ? dp.name : null) || dp.name || def.progressDescription || def.statName || def.title || `#${id}`;
@@ -1416,10 +1491,21 @@ async function viewDetail(tbl, id, params = new URLSearchParams()) {
   if (item?.breakerType?.name) facts.push(esc(item.breakerType.name));
   if (item?.season?.name) facts.push(esc(item.season.name));
 
-  if (item?.section?.[0] === 'armi' && item.calc?.kind === 'interp') return weaponPage(id, data, params);
+  const isWeapon = item?.section?.[0] === 'armi' && item.calc?.kind === 'interp';
+  if (isWeapon || item?.section?.[0] === 'armature') {
+    return (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
+  }
 
-  $app.innerHTML = `
-    <div class="crumbs">${detailCrumbs(tbl, data, S)}</div>
+  const isShader = tbl === ITEM_TBL && def.plug?.plugCategoryIdentifier === 'shader';
+  const crumbs = detailCrumbs(tbl, data, S);
+  if (isShader) {
+    const layout = study ?? 'galleria';
+    $app.innerHTML = `<article class="sh-page sh-${layout}">${shaderHero({ def, item, name, crumbs, esc, img, study: layout })}</article>`;
+    wireShaderPalette($app.querySelector('.sh-page'), { api, img, esc, study, id });
+    return;
+  }
+  const header = `
+    <div class="crumbs">${crumbs}</div>
     <section class="detail-head" style="${tier != null ? `--tier:${TIER_COLORS[tier]};` : ''}${banner ? `--banner:url('${img(banner)}')` : ''}">
       ${dp.icon || def.iconPath ? `<img class="big-ic" src="${img(dp.icon || def.iconPath)}" alt="">` : ''}
       <div>
@@ -1429,7 +1515,9 @@ async function viewDetail(tbl, id, params = new URLSearchParams()) {
         ${def.flavorText ? `<p class="flavor">${esc(def.flavorText)}</p>` : ''}
         ${dp.description ? `<p class="desc">${esc(dp.description)}</p>` : ''}
       </div>
-    </section>
+    </section>`;
+  $app.innerHTML = `
+    ${header}
     <div class="detail-grid">
       <div class="col-main">
         ${activity ? activityBlock(activity) : ''}
@@ -1463,10 +1551,11 @@ async function viewDetail(tbl, id, params = new URLSearchParams()) {
   if (item?.calc) wireCalc(item, `/d/${tbl}/${id}`, params);
   loadUsedBy(tbl, id, 60);
   // Altre definizioni con lo stesso hash (es. oggetto ↔ collezionabile ↔ lore).
-  const same = (await api(`lookup/${id}`)).filter(e => e.tbl !== tbl);
   const box = document.getElementById('sameHash');
-  if (same.length && box) box.innerHTML = `<h3>${DEV ? 'Stesso hash in altre tabelle' : 'Voci collegate'}</h3><div class="cards one">${same.map(card).join('')}</div>`;
-  else box?.remove();
+  const same = (await api(`lookup/${id}`)).filter(e => e.tbl !== tbl);
+  if (!box?.isConnected) return;
+  if (same.length) box.innerHTML = `<h3>${DEV ? 'Stesso hash in altre tabelle' : 'Voci collegate'}</h3><div class="cards one">${same.map(card).join('')}</div>`;
+  else box.remove();
 }
 
 // ---------- schermata di caricamento ----------
@@ -1538,14 +1627,17 @@ function bootMessage(st) {
 let bootPhase = null;
 
 let routeSeq = 0, routePath = '';
+const isTableSearch = (params) => params.has('tbl') || params.get('vista') === 'tabelle';
 async function route() {
   const seq = ++routeSeq;
   const { parts, params } = parseHash();
   // Cambiando un filtro nella stessa sezione l'elenco resta a schermo, attenuato, finché arriva quello nuovo.
-  const samePage = parts[0] === 's' && routePath === parts.join('/') && $app.querySelector('.b-main');
+  const samePage = parts[0] === 's' && routePath === parts.join('/') && $app.querySelector('.b-main, .wl-out');
   routePath = parts.join('/');
   window.scrollTo(0, 0);
-  document.body.classList.toggle('is-home', !parts.length);
+  document.body.classList.toggle('is-home', !parts.length || (parts[0] === 'w' && (parts[1] === 'home-prima' || isHomeIdea(parts[1]))));
+  document.body.classList.toggle('is-search', parts[0] === 'search' && !isTableSearch(params));
+  if (document.body.classList.contains('is-search')) setCompact(false);
   $app.classList.toggle('busy', !!samePage);
   if (!samePage) $app.innerHTML = '<div class="loading">Caricamento…</div>';
   markNav();
@@ -1571,9 +1663,35 @@ async function route() {
   boot.finish();
 }
 
+function weaponIdeas(sec, view) {
+  const seq = routeSeq;
+  return viewWeaponIdeas(sec, view, { $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, stale: () => seq !== routeSeq });
+}
+
+// ---------- sfide (sfide.js) ----------
+const challenges = createChallenges({ $app, api, esc, icon, defLink, ITEM_TBL, loggedIn: () => !!(ME?.user || ME?.demo),
+  profile: async (fresh) => fresh ? loadProfile(true) : profileOrNull() });
+
+// ---------- mappe (mappe.js) ----------
+const maps = createMaps({ $app, api, esc, loggedIn: () => !!(ME?.user || ME?.demo),
+  found: async () => { if (!ME) await loadMe(); return ME?.user || ME?.demo ? api('me/found').catch(() => null) : null; } });
+
+// ---------- Claude come Spettro (claude.js) ----------
+const claude = createClaude({ $app, api, esc });
+
+// ---------- home (home-ideas.js, home-fusion.js) ----------
+function homeIdea(id) {
+  const seq = routeSeq;
+  return viewHomeIdea(id, { $app, api, esc, img, fmt, until, whenIt, priceOf, rollLink, defLink, ITEM_TBL, CLASSES, ARROW, homeIcon, hero: homeHero, gradient: LOGO_GRADIENT, challenges, focusSearch,
+    sections: getSections, logged: async () => { if (!ME) await loadMe(); return !!(ME?.user || ME?.demo); }, stale: () => seq !== routeSeq });
+}
+
 async function dispatch(parts, params) {
   const [p0, p1, p2] = parts;
-  if (!p0) return viewHome();
+  if (!p0) return homeIdea('home-fusione');
+  // La home di prima resta qui per confronto.
+  if (p0 === 'w' && p1 === 'home-prima') return viewHome();
+  if (p0 === 'w' && p1 === 'home-fusione') return location.replace('#/');
   if (p0 === 'dev') {
     DEV = p1 !== 'off';
     localStorage.setItem('bg-dev', DEV ? '1' : '0');
@@ -1582,15 +1700,59 @@ async function dispatch(parts, params) {
   }
   if (p0 === 'k') return p1 ? viewKeyword(p1) : viewKeywords();
   if (p0 === 'b') return viewBuilder(params);
+  if (p0 === 'sfide') return challenges.view(p1);
+  if (p0 === 'mappe') return maps.view(p1);
+  if (p0 === 'claude') return claude.view();
   if (p0 === 'me') return p1 === 'deposito' ? viewVault(params) : viewMe(params);
   if (p0 === 'accesso') return viewMe(params);
   if (p0 === 'tables') return viewTables();
-  if (p0 === 'search') return viewSearch(params);
+  if (p0 === 'search') {
+    if (isTableSearch(params)) return viewSearch(params);
+    const seq = routeSeq;
+    return viewSearchPage(params, { $app, api, esc, img, fmt, defLink, tableInfo, ARROW, ITEM_TBL, AMMO, DEV, stale: () => seq !== routeSeq });
+  }
+  // Armi apre sugli elementi e Armature sulle classi; con un filtro o una scheda nell'indirizzo mostra l'elenco.
+  if (p0 === 's' && hasPanels(p1) && (isGroup(p1, p2) || (!p2 && !params.size))) return weaponIdeas(p1, p2 || 'elementi');
+  if (p0 === 's' && hasPanels(p1)) {
+    const seq = routeSeq;
+    return viewList(p1, params, { $app, api, esc, img, fmt, defLink, pager, PAGE, ARROW, ELEMENT_COLORS, TIER_COLORS, stale: () => seq !== routeSeq });
+  }
+  const subclasses = p0 === 's' && p1 === 'sottoclassi';
+  if (subclasses || (p0 === 'w' && isSubIdea(p1))) {
+    const seq = routeSeq;
+    await viewSubIdea(subclasses ? 'sub-mano' : p1, p2, { $app, api, esc, img, ITEM_TBL, stale: () => seq !== routeSeq });
+    if (seq === routeSeq && p0 === 'w' && p1 === 'sub-mano') markNav();
+    return;
+  }
+  const look = p0 === 's' && p1 === 'estetica';
+  if (p0 === 'w' && isCosmo(p1)) return location.replace(cosmoUrl(p1, params));
+  if (look && !p2 && params.size === 1 && params.get('tab') === 'tutto') return location.replace(cosmoUrl('est-componi'));
+  if (look && p2 === 'catalogo') return location.replace(cosmoUrl('est-componi'));
+  if (look && isCosmo(`est-${p2}`)) {
+    const seq = routeSeq;
+    return viewCosmo(`est-${p2}`, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq });
+  }
+  // I primi indirizzi di galleria e mappe portano a quelli definitivi.
+  if (p0 === 'w' && p1 === 'est-galleria') return location.replace('#/s/estetica');
+  if (p0 === 'w' && p1 === 'est-mappa') return location.replace(`#/s/estetica${isLook(p2) ? `/${p2}` : ''}`);
+  // Estetica apre la galleria e ogni categoria la sua mappa.
+  if (look && !p2 && params.size && [...params.keys()].every(k => k === 'tab' || k === 'typeName')) {
+    const id = lookFor(params.get('tab'), params.get('typeName'));
+    if (id) return location.replace(`#/s/estetica/${id}`);
+  }
+  if ((look && (isLook(p2) || !params.size)) || (p0 === 'w' && isLookIdea(p1))) {
+    const seq = routeSeq;
+    const ctx = { TIERS: TIER_COLORS, $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq };
+    return look && isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea(look ? 'est-galleria' : p1, ctx);
+  }
+  if (p0 === 'w' && isHomeIdea(p1)) return homeIdea(p1);
   if (p0 === 's' && p1) return viewSection(p1, params);
+  if (p0 === 'w' && p1) return weaponIdeas('armi', p1);
   if (p0 === 't' && p1) return viewTree(p1, params);
   if (p0 === 'n' && p1) return renderNode(p1, params);
   if (p0 === 'items') { location.hash = { 3: '#/s/armi', 2: '#/s/armature' }[params.get('type')] || '#/s/estetica'; return; }
   if (p0 === 'table' && p1) return viewTable(p1, params);
+  if (p0 === 'shader' && SHADER_STUDIES.includes(p1) && p2) return viewDetail(ITEM_TBL, p2, params, p1);
   if (p0 === 'd' && p1 && p2) return viewDetail(p1, p2, params);
   $app.innerHTML = '<div class="empty">Pagina non trovata.</div>';
 }
@@ -1614,7 +1776,7 @@ form.q.oninput = () => {
 document.addEventListener('click', (e) => { if (!form.contains(e.target) || e.target.closest('.suggest a')) box.hidden = true; });
 
 // "/" porta alla ricerca da qualsiasi pagina.
-function focusSearch() { form.q.focus(); form.q.select(); }
+function focusSearch() { const el = document.getElementById('bigSearch') || form.q; el.focus(); el.select(); }
 document.addEventListener('keydown', (e) => {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
@@ -1650,6 +1812,7 @@ const searchEl = document.getElementById('topSearch');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let lastY = window.scrollY, compact = false;
 function setCompact(on) {
+  if (document.body.classList.contains('is-search')) on = false; // lì la ricerca è già nella pagina
   if (on === compact) return;
   compact = on;
   const before = searchEl.getBoundingClientRect();

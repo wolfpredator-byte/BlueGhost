@@ -12,6 +12,7 @@
     "update": "node --disable-warning=ExperimentalWarning server/update.js",
     "update:force": "node --disable-warning=ExperimentalWarning server/update.js --force",
     "rebuild": "node --disable-warning=ExperimentalWarning server/update.js --rebuild",
+    "mcp": "node server/mcp.js",
     "cert": "node scripts/cert.mjs",
     "demo-profile": "node scripts/demo-profile.mjs"
   }

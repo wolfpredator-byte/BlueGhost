@@ -1,3 +1,5 @@
 node_modules/
 data/
 .env
+scripts/mapdump/bin/
+scripts/mapdump/obj/

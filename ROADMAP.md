@@ -76,3 +76,15 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    builder". Manca: armi non esotiche e mod di combattimento, mod di calibrazione delle armature di livello 5, costo di energia
    delle mod, artefatto.
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
+   *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
+   evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da
+   farmare (serve una lista curata: Bungie dice cosa è disponibile, non cosa vale la pena).
+   *Loadout equipaggiabili: prima versione* (`server/equip.js`): dal builder, armi, armature, sottoclasse con aspetti e frammenti e
+   mod da +10; prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti, mod di
+   combattimento, loadout del gioco.
+   *Sfide: prima versione* (`public/sfide.js`, `server/challenges.js`): build e attività a caso (anche solo tra la propria roba), "da zero
+   a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
+   *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.
+   Manca: mettere i punti; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
+   *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, solo sul
+   proprio computer. Manca, per il sito pubblico: connettore remoto con accesso OAuth e sessioni che sopravvivono al riavvio.
