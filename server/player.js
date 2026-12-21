@@ -1,0 +1,171 @@
+// Profilo del giocatore: legge GetProfile da Bungie e lo traduce con il manifest in una forma pronta per la pagina.
+import fs from 'node:fs';
+import { config } from './config.js';
+import { bungie } from './auth.js';
+
+const ITEM = 'DestinyInventoryItemDefinition';
+// 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
+// 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 900 trionfi.
+const COMPONENTS = '100,102,103,200,201,205,300,301,304,305,900';
+const CACHE_MS = 30e3;
+
+export const BUCKETS = {
+  subclass: 3284755031,
+  kinetic: 1498876634, energy: 2465295065, power: 953998645,
+  helmet: 3448274439, arms: 3551918588, chest: 14239492, legs: 20886954, classItem: 1585787867,
+  ghost: 4023194814, vehicle: 2025709351, ship: 284967655, emblem: 4274335291,
+  pursuits: 1345459588, consumables: 1469714392, mods: 3313201758, vault: 138197802,
+};
+const WEAPON_SLOTS = ['kinetic', 'energy', 'power'];
+const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
+const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) => [v, k]));
+// Le sei statistiche delle armature (Armor 3.0), nell'ordine del gioco.
+export const ARMOR_STATS = [2996146975, 392767087, 1943323491, 1735777505, 144602215, 4244567218];
+
+// Profilo grezzo: da Bungie (con la sessione) o, in sviluppo, dal file di prova DEMO_PROFILE.
+export async function rawProfile(session, refresh = false) {
+  if (!session) return JSON.parse(fs.readFileSync(config.demoProfile, 'utf8'));
+  if (!refresh && session.cache && Date.now() - session.cache.at < CACHE_MS) return session.cache.data;
+  const m = session.membership;
+  const data = await bungie(session, `/Platform/Destiny2/${m.membershipType}/Profile/${m.membershipId}/?components=${COMPONENTS}`);
+  session.cache = { at: Date.now(), data };
+  return data;
+}
+
+export function buildPlayer(store, raw) {
+  const entry = (h) => store.entry(ITEM, h >>> 0);
+  const def = (tbl, h) => store.getDef(tbl, h >>> 0);
+  const nameOf = (tbl, h) => def(tbl, h)?.displayProperties?.name || '';
+  const ic = raw.itemComponents || {};
+  const instances = ic.instances?.data || {}, sockets = ic.sockets?.data || {}, stats = ic.stats?.data || {}, objectives = ic.objectives?.data || {};
+  const statName = new Map();
+  const statLabel = (h) => {
+    if (!statName.has(h)) statName.set(h, store.entry('DestinyStatDefinition', h >>> 0)?.name || '');
+    return statName.get(h);
+  };
+
+  const objectiveList = (list) => (list || []).map(o => {
+    const d = def('DestinyObjectiveDefinition', o.objectiveHash);
+    return {
+      label: d?.progressDescription || '', progress: o.progress ?? 0, total: o.completionValue ?? d?.completionValue ?? 1,
+      complete: !!o.complete, percent: d?.valueStyle === 6 || d?.inProgressValueStyle === 6,
+    };
+  }).filter(o => o.label || o.total > 1);
+
+  // Un oggetto posseduto: definizione + istanza (potere, elemento, perk scelti, statistiche).
+  const item = (it, charObjectives) => {
+    const e = entry(it.itemHash);
+    if (!e?.name) return null;
+    const d = def(ITEM, it.itemHash);
+    const inst = it.itemInstanceId ? instances[it.itemInstanceId] : null;
+    const out = {
+      hash: e.id, instanceId: it.itemInstanceId || null, name: e.name, icon: e.icon, type: e.type_name, tier: e.tier_name,
+      tierType: e.tier_type, itemType: e.item_type, quantity: it.quantity > 1 ? it.quantity : undefined,
+      slot: SLOT_OF[d?.inventory?.bucketTypeHash] || null,
+      classType: d?.classType ?? 3,
+    };
+    if (inst) {
+      if (inst.primaryStat?.value) out.power = inst.primaryStat.value;
+      if (inst.damageTypeHash) out.element = nameOf('DestinyDamageTypeDefinition', inst.damageTypeHash);
+      if (inst.energy) out.energy = { used: inst.energy.energyUsed, capacity: inst.energy.energyCapacity };
+      if (it.state & 4) out.masterwork = true;
+      if (it.state & 8) out.crafted = true;
+      if (it.state & 1) out.locked = true;
+    }
+    const sk = it.itemInstanceId && sockets[it.itemInstanceId]?.sockets;
+    if (sk) {
+      // Plug scelti, per indice di socket: la pagina dell'oggetto li usa per mostrare il "tuo" roll nel calcolatore.
+      out.plugs = sk.map((s, i) => s.plugHash && s.isEnabled !== false ? { i, hash: String(s.plugHash >>> 0) } : null).filter(Boolean);
+      out.perks = out.plugs.map(p => {
+        const pe = entry(p.hash);
+        return pe?.name && /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/.test(pe.plug_cat || '')
+          && !/vuot|empty/i.test(pe.name) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
+      }).filter(Boolean);
+    }
+    // Armature: statistiche di base, cioè senza le mod (che il builder aggiunge da sé). Si sommano i plug dei tiri casuali,
+    // dell'archetipo, del capolavoro e della calibrazione; se non ci sono (armature vecchie) si parte dal totale e si tolgono le mod.
+    if (out.itemType === 2 && ARMOR_SLOTS.includes(out.slot) && sk) {
+      const base = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
+      const modStats = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
+      for (const s of sk) {
+        if (!s.plugHash || s.isEnabled === false) continue;
+        const pd = def(ITEM, s.plugHash), cat = pd?.plug?.plugCategoryIdentifier || '';
+        for (const inv of pd?.investmentStats || []) {
+          const h = inv.statTypeHash >>> 0;
+          if (!(h in base) || inv.isConditionallyActive) continue;
+          if (cat.startsWith('enhancements.')) modStats[h] += inv.value; else base[h] += inv.value;
+        }
+      }
+      if (!Object.values(base).some(Boolean)) {
+        const total = it.itemInstanceId && stats[it.itemInstanceId]?.stats;
+        for (const h of ARMOR_STATS) base[h] = Math.max(0, (total?.[h]?.value || 0) - modStats[h]);
+      }
+      out.base = ARMOR_STATS.map(h => base[h]);
+      const setHash = d?.equippingBlock?.equipableItemSetHash;
+      if (setHash) out.set = { hash: String(setHash >>> 0), name: nameOf('DestinyEquipableItemSetDefinition', setHash) };
+    }
+    const st = it.itemInstanceId && stats[it.itemInstanceId]?.stats;
+    if (st) out.stats = Object.values(st).map(s => ({ name: statLabel(s.statHash), value: s.value })).filter(s => s.name);
+    const ob = (it.itemInstanceId && objectives[it.itemInstanceId]?.objectives) || charObjectives?.[it.itemHash]?.objectives;
+    if (ob) out.objectives = objectiveList(ob);
+    if (d?.inventory?.expirationTooltip && it.expirationDate) out.expires = it.expirationDate;
+    return out;
+  };
+
+  const profile = raw.profile?.data || {};
+  const characters = Object.values(raw.characters?.data || {})
+    .sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
+    .map(c => {
+      const id = c.characterId;
+      const uninst = raw.characterUninstancedItemComponents?.[id]?.objectives?.data;
+      const equipped = (raw.characterEquipment?.data?.[id]?.items || []).map(it => item(it, uninst)).filter(Boolean);
+      const inv = (raw.characterInventories?.data?.[id]?.items || []).map(it => ({ it, bucket: it.bucketHash }));
+      const pursuits = inv.filter(x => x.bucket === BUCKETS.pursuits).map(x => item(x.it, uninst)).filter(Boolean);
+      const carried = inv.filter(x => x.bucket !== BUCKETS.pursuits && x.bucket !== BUCKETS.consumables && x.bucket !== BUCKETS.mods)
+        .map(x => item(x.it, uninst)).filter(Boolean);
+      const titleDef = c.titleRecordHash ? def('DestinyRecordDefinition', c.titleRecordHash) : null;
+      const bySlot = Object.fromEntries(equipped.map(e => [e.slot, e]));
+      return {
+        id, classType: c.classType,
+        className: nameOf('DestinyClassDefinition', c.classHash),
+        race: nameOf('DestinyRaceDefinition', c.raceHash),
+        light: c.light, lastPlayed: c.dateLastPlayed, minutesPlayed: Number(c.minutesPlayedTotal) || 0,
+        emblem: c.emblemBackgroundPath || '', emblemIcon: c.emblemPath || '',
+        title: titleDef?.titleInfo?.titlesByGender?.Male || titleDef?.displayProperties?.name || '',
+        stats: Object.entries(c.stats || {}).map(([h, v]) => ({ hash: h, name: statLabel(Number(h)), value: v }))
+          .filter(s => s.name && !/potere|power|luce/i.test(s.name)),
+        subclass: bySlot.subclass || null,
+        weapons: WEAPON_SLOTS.map(s => bySlot[s]).filter(Boolean),
+        armor: ARMOR_SLOTS.map(s => bySlot[s]).filter(Boolean),
+        extras: equipped.filter(e => !['subclass', ...WEAPON_SLOTS, ...ARMOR_SLOTS].includes(e.slot)),
+        // Taglie: oggetti con obiettivi da 'Taglia'; il resto delle "Imprese" sono missioni e oggetti delle missioni.
+        bounties: pursuits.filter(p => p.itemType === 26),
+        quests: pursuits.filter(p => p.itemType !== 26),
+        carried,
+      };
+    });
+
+  const vault = (raw.profileInventory?.data?.items || [])
+    .filter(it => it.bucketHash === BUCKETS.vault)
+    .map(it => item(it)).filter(Boolean);
+
+  const currencies = (raw.profileCurrencies?.data?.items || []).map(it => {
+    const e = entry(it.itemHash);
+    return e?.name ? { hash: e.id, name: e.name, icon: e.icon, quantity: it.quantity } : null;
+  }).filter(Boolean);
+
+  const rec = raw.profileRecords?.data || {};
+  const tracked = rec.trackedRecordHash ? (() => {
+    const r = def('DestinyRecordDefinition', rec.trackedRecordHash);
+    const state = rec.records?.[rec.trackedRecordHash];
+    return r ? { hash: String(rec.trackedRecordHash >>> 0), name: r.displayProperties?.name, description: r.displayProperties?.description,
+      icon: r.displayProperties?.icon, objectives: objectiveList(state?.objectives || state?.intervalObjectives) } : null;
+  })() : null;
+
+  return {
+    name: profile.userInfo ? `${profile.userInfo.bungieGlobalDisplayName || profile.userInfo.displayName}${profile.userInfo.bungieGlobalDisplayNameCode ? '#' + String(profile.userInfo.bungieGlobalDisplayNameCode).padStart(4, '0') : ''}` : '',
+    lastPlayed: profile.dateLastPlayed,
+    characters, vault, currencies,
+    triumphs: { active: rec.activeScore ?? null, legacy: rec.legacyScore ?? null, lifetime: rec.lifetimeScore ?? null, tracked },
+  };
+}

@@ -1,0 +1,112 @@
+// Crea data/demo_profile.json: un profilo finto nella stessa forma della risposta GetProfile di Bungie,
+// con oggetti veri presi dal manifest. Serve a provare la pagina del giocatore senza accesso (DEMO_PROFILE nel .env).
+// Uso: node scripts/demo-profile.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { config } from '../server/config.js';
+
+const pointer = JSON.parse(fs.readFileSync(path.join(config.dataDir, `current_${config.locale}.json`), 'utf8'));
+const world = new DatabaseSync(pointer.world, { readOnly: true });
+const parse = (r) => JSON.parse(typeof r.json === 'string' ? r.json : Buffer.from(r.json).toString('utf8'));
+const items = [];
+for (const r of world.prepare('SELECT json FROM DestinyInventoryItemDefinition').iterate()) {
+  const d = parse(r);
+  if (d.displayProperties?.name && !d.redacted) items.push(d);
+}
+const plugSets = new Map();
+const plugSet = (h) => {
+  if (!plugSets.has(h)) {
+    const r = world.prepare('SELECT json FROM DestinyPlugSetDefinition WHERE id = ?').get(h | 0);
+    plugSets.set(h, r ? parse(r).reusablePlugItems || [] : []);
+  }
+  return plugSets.get(h);
+};
+
+let seed = 7;
+const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+const pick = (list) => list[rnd(list.length)];
+let nextId = 6917529000000000000n;
+const instances = {}, sockets = {}, stats = {}, objectives = {};
+
+const B = { kinetic: 1498876634, energy: 2465295065, power: 953998645, helmet: 3448274439, arms: 3551918588, chest: 14239492,
+  legs: 20886954, classItem: 1585787867, subclass: 3284755031, ghost: 4023194814, pursuits: 1345459588, vault: 138197802 };
+const wanted = (d) => d.collectibleHash && d.inventory?.tierType >= 5 && d.sockets && d.inventory.bucketTypeHash;
+const ofBucket = (bucket, cls, tier) => items.filter(d => wanted(d) && d.inventory.bucketTypeHash === bucket
+  && (cls == null || d.classType === cls) && (tier == null || d.inventory.tierType === tier) && d.inventory.tierType !== 3);
+
+function own(d, bucket, power) {
+  const id = String(nextId++);
+  instances[id] = { primaryStat: d.itemType === 3 || d.itemType === 2 ? { statHash: 1480404414, value: power } : undefined,
+    damageTypeHash: d.defaultDamageTypeHash || undefined, isEquipped: false, canEquip: true };
+  // Plug: quello di serie, altrimenti uno a caso tra quelli possibili.
+  sockets[id] = { sockets: (d.sockets?.socketEntries || []).map(s => {
+    const options = [...(s.reusablePlugItems || []), ...plugSet(s.randomizedPlugSetHash || s.reusablePlugSetHash)];
+    // Sottoclasse: al posto degli alloggiamenti vuoti di serie, un aspetto o frammento qualunque.
+    const h = (s.randomizedPlugSetHash || (bucket === B.subclass && options.length > 1)) && options.length
+      ? pick(bucket === B.subclass ? options.slice(1) : options).plugItemHash : s.singleInitialItemHash || options[0]?.plugItemHash;
+    return h ? { plugHash: h >>> 0, isEnabled: true, isVisible: true } : { isEnabled: false, isVisible: false };
+  }) };
+  stats[id] = { stats: Object.fromEntries(Object.entries(d.stats?.stats || {}).map(([h, s]) => [h, { statHash: Number(h), value: s.value }])) };
+  return { itemHash: d.hash >>> 0, itemInstanceId: id, quantity: 1, bucketHash: bucket, state: rnd(3) === 0 ? 5 : 1 };
+}
+
+function character(classType, classHash, subclassHash, id) {
+  const equipment = [];
+  const sub = items.find(d => (d.hash >>> 0) === subclassHash);
+  if (sub) equipment.push(own(sub, B.subclass, 0));
+  equipment.push(own(pick(ofBucket(B.kinetic, null, 6)), B.kinetic, 2010));
+  equipment.push(own(pick(ofBucket(B.energy, null, 5)), B.energy, 2008));
+  equipment.push(own(pick(ofBucket(B.power, null, 5)), B.power, 2011));
+  for (const [i, slot] of ['helmet', 'arms', 'chest', 'legs', 'classItem'].entries()) {
+    equipment.push(own(pick(ofBucket(B[slot], classType, i === 1 ? 6 : 5)), B[slot], 2005 + i));
+  }
+  const ghost = items.find(d => d.inventory?.bucketTypeHash === B.ghost && d.inventory.tierType === 5 && d.collectibleHash);
+  if (ghost) equipment.push(own(ghost, B.ghost, 0));
+  // Imprese: alcune taglie e missioni con obiettivi, a metà strada.
+  const withObjectives = (type) => items.filter(d => d.itemType === type && d.objectives?.objectiveHashes?.length && d.inventory?.bucketTypeHash === B.pursuits);
+  const pursuits = [...Array.from({ length: 4 }, () => pick(withObjectives(26))), ...Array.from({ length: 3 }, () => pick(withObjectives(12)))].map(d => {
+    const it = { itemHash: d.hash >>> 0, itemInstanceId: String(nextId++), quantity: 1, bucketHash: B.pursuits, state: 0 };
+    objectives[it.itemInstanceId] = { objectives: d.objectives.objectiveHashes.map(h => {
+      const o = world.prepare('SELECT json FROM DestinyObjectiveDefinition WHERE id = ?').get(h | 0);
+      const total = (o && parse(o).completionValue) || 1;
+      const progress = rnd(total + 1);
+      return { objectiveHash: h >>> 0, progress, completionValue: total, complete: progress >= total };
+    }) };
+    return it;
+  });
+  return {
+    character: { characterId: id, classType, classHash, raceHash: pick([898834093, 2803282938, 3887404748]), light: 2012,
+      dateLastPlayed: new Date(Date.now() - rnd(5) * 86400e3).toISOString(), minutesPlayedTotal: String(30000 + rnd(90000)),
+      emblemBackgroundPath: '/common/destiny2_content/icons/0f5b6a1fbc1c5a8a5f7a4b1e8b6c4a4b.jpg', emblemPath: '',
+      stats: { 2996146975: 70, 392767087: 100, 1943323491: 45, 1735777505: 30, 144602215: 60, 4244567218: 85, 1935470627: 2012 } },
+    equipment, pursuits,
+  };
+}
+
+const hunter = character(1, 671679327, 4282591831, '2305843009000000001');
+const warlock = character(2, 2271682572, items.find(d => d.itemType === 16 && d.classType === 2)?.hash >>> 0, '2305843009000000002');
+const vault = [];
+for (let i = 0; i < 200; i++) {
+  const slot = pick(['kinetic', 'energy', 'power', 'helmet', 'arms', 'chest', 'legs', 'classItem']);
+  const options = ofBucket(B[slot], ['kinetic', 'energy', 'power'].includes(slot) ? null : pick([0, 1, 2]), rnd(5) === 0 ? 6 : 5);
+  if (options.length) vault.push(own(pick(options), B.vault, 1950 + rnd(60)));
+}
+const currencies = [[3159615086, 182340], [2817410917, 1342], [3467984096, 87]].map(([h, q]) => ({ itemHash: h, quantity: q }));
+const triumph = items.length && world.prepare('SELECT json FROM DestinyRecordDefinition').all().map(parse).find(r => r.objectiveHashes?.length && r.displayProperties?.name);
+
+const profile = {
+  profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },
+    dateLastPlayed: new Date().toISOString(), characterIds: [hunter.character.characterId, warlock.character.characterId] } },
+  characters: { data: { [hunter.character.characterId]: hunter.character, [warlock.character.characterId]: warlock.character } },
+  characterEquipment: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, { items: c.equipment }])) },
+  characterInventories: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, { items: c.pursuits }])) },
+  profileInventory: { data: { items: vault } },
+  profileCurrencies: { data: { items: currencies } },
+  profileRecords: { data: { activeScore: 41230, legacyScore: 98110, lifetimeScore: 139340, trackedRecordHash: triumph?.hash >>> 0,
+    records: triumph ? { [triumph.hash >>> 0]: { objectives: triumph.objectiveHashes.map(h => ({ objectiveHash: h, progress: 3, completionValue: 10, complete: false })) } } : {} } },
+  itemComponents: { instances: { data: instances }, sockets: { data: sockets }, stats: { data: stats }, objectives: { data: objectives } },
+};
+const out = path.join(config.dataDir, 'demo_profile.json');
+fs.writeFileSync(out, JSON.stringify(profile));
+console.log(`Profilo di prova scritto in ${out}: 2 personaggi, ${vault.length} oggetti nel deposito`);

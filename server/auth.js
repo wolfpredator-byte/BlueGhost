@@ -1,0 +1,120 @@
+// Accesso con Bungie (OAuth 2.0, https://github.com/Bungie-net/api/wiki/OAuth-Documentation).
+// I token restano sul server: il browser ha solo un cookie di sessione casuale (HttpOnly).
+// Le sessioni stanno in memoria: riavviando il server bisogna rientrare. Per il sito pubblico servirà un archivio.
+import crypto from 'node:crypto';
+import { config } from './config.js';
+
+const AUTHORIZE = 'https://www.bungie.net/it/OAuth/Authorize';
+const TOKEN = 'https://www.bungie.net/platform/app/oauth/token/';
+const COOKIE = 'bg_sid';
+const STATE_COOKIE = 'bg_state';
+const SESSION_DAYS = 30;
+
+const sessions = new Map(); // sid → { access, accessExp, refresh, refreshExp, user, memberships, membership, cache }
+
+export function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function cookie(name, value, maxAge) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.https ? '; Secure' : ''}`;
+}
+
+export const sessionOf = (req) => sessions.get(parseCookies(req)[COOKIE]) || null;
+
+// 1. Il browser va su Bungie con uno "state" casuale, che torna indietro e si confronta col cookie (contro le richieste false).
+export function loginRedirect(res) {
+  const state = crypto.randomBytes(16).toString('hex');
+  res.writeHead(302, {
+    Location: `${AUTHORIZE}?client_id=${encodeURIComponent(config.clientId)}&response_type=code&state=${state}`,
+    'Set-Cookie': cookie(STATE_COOKIE, state, 600),
+  });
+  res.end();
+}
+
+async function tokenRequest(params) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-API-Key': config.apiKey };
+  const body = new URLSearchParams(params);
+  // Client "Confidential": credenziali nell'intestazione. "Public": solo l'id nel corpo (e niente token di rinnovo).
+  if (config.clientSecret) headers.Authorization = 'Basic ' + Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');
+  else body.set('client_id', config.clientId);
+  const res = await fetch(TOKEN, { method: 'POST', headers, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || `token HTTP ${res.status}`);
+  const now = Date.now();
+  return {
+    access: data.access_token, accessExp: now + (data.expires_in - 60) * 1000,
+    refresh: data.refresh_token || null, refreshExp: data.refresh_token ? now + (data.refresh_expires_in - 60) * 1000 : 0,
+  };
+}
+
+// Chiamata all'API Bungie per conto dell'utente, rinnovando il token se è scaduto.
+export async function bungie(session, urlPath) {
+  if (Date.now() > session.accessExp) {
+    if (!session.refresh || Date.now() > session.refreshExp) throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
+    Object.assign(session, await tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh }));
+  }
+  const res = await fetch(config.bungieBase + urlPath, { headers: { 'X-API-Key': config.apiKey, Authorization: `Bearer ${session.access}` } });
+  const body = await res.json().catch(() => ({}));
+  if (body.ErrorCode !== 1) {
+    // 1665 = profilo privato; 5 = API in manutenzione.
+    throw Object.assign(new Error(body.Message || `Bungie HTTP ${res.status}`), { status: res.status === 401 ? 401 : 502, code: body.ErrorCode });
+  }
+  return body.Response;
+}
+
+// Account Destiny da usare: quello del Cross Save se attivo, altrimenti il primario, altrimenti il primo.
+function pickMembership(r) {
+  const list = r.destinyMemberships || [];
+  const cross = list.find(m => m.crossSaveOverride && m.crossSaveOverride === m.membershipType);
+  return cross || list.find(m => m.membershipId === r.primaryMembershipId) || list[0] || null;
+}
+
+// 2. Bungie torna con ?code&state: si scambia il codice con i token e si crea la sessione.
+export async function loginCallback(req, res, url) {
+  const state = parseCookies(req)[STATE_COOKIE];
+  const fail = (msg) => {
+    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': cookie(STATE_COOKIE, '', 0) });
+    res.end();
+  };
+  if (!state || state !== url.searchParams.get('state')) return fail('Richiesta di accesso non valida o scaduta: riprova.');
+  const code = url.searchParams.get('code');
+  if (!code) return fail(url.searchParams.get('error_description') || 'Accesso annullato.');
+  try {
+    const session = { ...(await tokenRequest({ grant_type: 'authorization_code', code })), cache: null };
+    const r = await bungie(session, '/Platform/User/GetMembershipsForCurrentUser/');
+    session.user = {
+      name: r.bungieNetUser?.cachedBungieGlobalDisplayName
+        ? `${r.bungieNetUser.cachedBungieGlobalDisplayName}#${String(r.bungieNetUser.cachedBungieGlobalDisplayNameCode ?? '').padStart(4, '0')}`
+        : r.bungieNetUser?.displayName || '',
+      avatar: r.bungieNetUser?.profilePicturePath || '',
+    };
+    session.memberships = (r.destinyMemberships || []).map(m => ({ type: m.membershipType, id: m.membershipId, name: m.displayName }));
+    session.membership = pickMembership(r);
+    if (!session.membership) return fail('Nessun account Destiny 2 collegato a questo account Bungie.');
+    const sid = crypto.randomBytes(32).toString('hex');
+    sessions.set(sid, session);
+    res.writeHead(302, { Location: '/#/me', 'Set-Cookie': [cookie(COOKIE, sid, SESSION_DAYS * 86400), cookie(STATE_COOKIE, '', 0)] });
+    res.end();
+  } catch (e) {
+    console.error('Accesso Bungie non riuscito:', e.message);
+    fail(`Accesso non riuscito: ${e.message}`);
+  }
+}
+
+export function logout(req, res) {
+  sessions.delete(parseCookies(req)[COOKIE]);
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': cookie(COOKIE, '', 0) });
+  res.end('{"ok":true}');
+}
+
+// Sessioni scadute: via ogni ora.
+setInterval(() => {
+  const now = Date.now();
+  for (const [sid, s] of sessions) if (now > s.accessExp && (!s.refresh || now > s.refreshExp)) sessions.delete(sid);
+}, 3600e3).unref();

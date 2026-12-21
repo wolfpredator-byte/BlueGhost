@@ -1,0 +1,78 @@
+# BlueGhost · Roadmap
+
+Decisioni prese il 21 dicembre 2026. La visione del prodotto è in [DESTINY_BUILDER_PRODUCT_SPEC.md](DESTINY_BUILDER_PRODUCT_SPEC.md).
+
+## Principi
+
+- **Per tutti**: deve servire a chi ha appena iniziato e a chi gioca da anni. Il builder è la parte più elaborata, ma non l'unica.
+- **Niente di nascosto**: nessun menu "tre puntini" come su Braytech. Le cose meno importanti si **accorpano** e si mettono più in basso, non si nascondono.
+- **Il login non è obbligatorio**: la parte database (armi, armature, attività, come si ottengono le cose…) si usa senza account.
+  Il login Bungie serve a personalizzare: inventario, build, statistiche del giocatore.
+- **Nome**: BlueGhost. **Lingua**: per ora solo italiano. **Hosting**: sito pubblico (per ora si sviluppa in locale).
+- **Costi**: nessun servizio a pagamento oltre all'abbonamento Claude dell'autore.
+
+## Cosa cambia nel sito attuale
+
+| Cosa | Decisione |
+| --- | --- |
+| Tabelle, vista JSON grezza, ricerca per hash | Fuori dalla navigazione, solo in modalità sviluppatore (`#/dev`) |
+| Estetica | Resta, bassa priorità |
+| Valute e materiali | Restano: fanno parte del gioco |
+| Taglie, missioni attive | Nella pagina del giocatore (serve il login); nel database restano consultabili |
+| Medaglie | Nelle statistiche del giocatore |
+| Trionfi e titoli storici | Dentro Trionfi, sotto quelli attivi, come in gioco |
+| Attività | Una voce per attività (es. "Campo di battaglia"); aprendola si vedono le versioni (esperto, privata, matchmaking…) e cosa può dare |
+| Sottoclassi | Sezione principale, con super, aspetti, frammenti e abilità |
+| Armi, armature, mod, artefatto, "Dove compare", "Può comparire su" | Da potenziare |
+
+## Pilastri
+
+1. **Enciclopedia** (alla light.gg): perk per colonna, calcolatore di statistiche, versioni a confronto, come si ottiene.
+2. **Pagina del giocatore** (login): personaggio con la build attuale, taglie, missioni attive, trionfi, medaglie, statistiche.
+3. **Inventario e Vault** (alla DIM): il minimo che serve al builder, poi loadout equipaggiabili.
+4. **Builder**: pianificatore, ottimizzatore di statistiche armature, proposte con quello che possiedi, spiegazione delle sinergie.
+5. **Cosa faccio oggi** (in home): rotazioni giornaliere e settimanali, Xûr, venditori, build consigliate, arma consigliata da farmare,
+   percorso per i pezzi mancanti di una build.
+6. **Sfide**: sfide personalizzate e casuali. Esempio: "da zero a eroe" in una campagna (si parte con equipaggiamento grigio e si usa solo
+   quello che si ottiene), classe o sottoclasse casuale, come il randomizer di DIM.
+7. **Mappe** (alla Braytech, ma di più): collezionabili e anche attività, venditori, punti di interesse, come una Google Maps di Destiny.
+8. **Lore**: lettura comoda dei libri.
+
+## Dati oltre il manifest
+
+Il manifest non contiene i numeri reali dei perk, le sinergie né la popolarità dei roll. Fonti:
+- descrizioni della community (quelle che usa DIM, da Clarity) per gli effetti reali di perk ed esotiche;
+- wiki di Destiny;
+- fogli di calcolo della community con le statistiche reali (l'autore li sta cercando);
+- curati a mano da noi: roll consigliati e build di riferimento;
+- un **livello di parole chiave** su perk, aspetti, frammenti ed esotiche (Volatile, Incendio, Scossa, Orbi…) per far ragionare il builder.
+
+## Il "compagno che parla": Claude come Spettro
+
+Nessun LLM a pagamento dentro il sito. BlueGhost espone i suoi dati tramite un **server MCP**: chi usa Claude collega BlueGhost
+come connettore e parla con Claude, che legge database, inventario e build dal sito. Claude diventa il proprio Spettro.
+Il sito funziona comunque anche senza: il builder si basa su regole e parole chiave, non sull'LLM.
+
+## Ordine di lavoro
+
+1. Pulizia: fatto quanto descritto in "Cosa cambia nel sito attuale" (sviluppatore, sottoclassi, trionfi storici, attività raggruppate).
+2. Schede arma, armatura e sottoclasse da companion: perk per colonna e calcolatore di statistiche. *Fatto*: perk selezionabili
+   con perk migliorati, statistiche ricalcolate come in gioco, roll condivisibile nell'indirizzo (`?r=`), set e archetipi delle
+   armature, sottoclassi con aspetti che sbloccano gli slot dei frammenti.
+3. Livello di parole chiave e sinergie, e importazione dei dati della community. *Fatto*: 31 parole chiave (`server/keywords.js`),
+   pagine Sinergie con "cosa la genera / cosa ne approfitta", descrizioni Clarity su perk, esotiche e abilità.
+   **Prima di andare online**: chiedere la partnership a Clarity (gratuita per hobbisti) dal loro Discord,
+   perché oltre 150 utenti è richiesta. Il Destiny Data Compendium è importato (1.188 voci collegate) ma acceso solo in locale (`COMPENDIUM=1`):
+   **prima di andare online** serve il permesso dell'autore (Discord: destinydatacompendium).
+4. Login Bungie e lettura dell'inventario; pagina del giocatore. *Fatto, da provare con un account vero*: accesso OAuth con sessione
+   sul server, pagina `#/me` (personaggi, statistiche, build addosso con i perk reali, taglie e missioni con il progresso,
+   trionfi, valute, zaino) e `#/me/deposito` (tutti gli oggetti, cerca anche per perk). Ogni oggetto si apre nel calcolatore
+   con il proprio roll. Manca: medaglie e statistiche di gioco (API delle statistiche storiche), sessioni che sopravvivono
+   al riavvio (serve per il sito pubblico).
+5. Builder. *Fatto (prima versione)*: pagina `#/b` con classe, sottoclasse (super, abilità, aspetti, frammenti con gli slot
+   giusti), armatura ed arma esotica, sinergie della build ("si alimentano a vicenda", "manca chi la genera", "generate ma non
+   sfruttate"), obiettivi per le sei statistiche e ottimizzatore sulle armature possedute (statistiche di base + frammenti +
+   fino a 5 mod da +10, con i bonus dei set). Build nell'indirizzo, salvabili nel browser; dal profilo "Apri questa build nel
+   builder". Manca: armi non esotiche e mod di combattimento, mod di calibrazione delle armature di livello 5, costo di energia
+   delle mod, artefatto.
+6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.

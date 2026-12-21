@@ -1,0 +1,18 @@
+{
+  "name": "blueghost",
+  "version": "0.1.0",
+  "description": "Database di Destiny 2 basato sul manifest ufficiale dell'API Bungie",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "update": "node --disable-warning=ExperimentalWarning server/update.js",
+    "update:force": "node --disable-warning=ExperimentalWarning server/update.js --force",
+    "rebuild": "node --disable-warning=ExperimentalWarning server/update.js --rebuild",
+    "cert": "node scripts/cert.mjs",
+    "demo-profile": "node scripts/demo-profile.mjs"
+  }
+}

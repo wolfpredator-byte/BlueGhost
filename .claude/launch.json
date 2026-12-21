@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "blueghost",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3000
+    },
+    {
+      "name": "blueghost-dev",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set PORT=3001&& set HTTPS=0&& set COMPENDIUM=1&& set DEMO_PROFILE=data/demo_profile.json&& npm start"],
+      "port": 3001
+    }
+  ]
+}
