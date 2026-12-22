@@ -22,6 +22,9 @@ import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from '
 import { chaptersOf, loreIndex, loreMentions } from './lore.js';
 import { loreArchive, loreEntry } from './lore-archive.js';
 import { loreCategories } from './lore-categories.js';
+import { triumphPage, triumphNode, triumphHome } from './triumph.js';
+import { activityPage } from './activity.js';
+import { activityHub, activityWeek, activityMode, activitySearch } from './activity-hub.js';
 import { loreTimeline } from './lore-timeline.js';
 
 const isLocal = (req) => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
@@ -363,6 +366,46 @@ async function api(req, res, url) {
       const { chapterItems } = loreIndex(store);
       const record = entry.book ? loreArchive(store).books.find(b => b.hash === entry.book.hash)?.chapters[entry.n - 1]?.record : null;
       return send(res, 200, { ...entry, categories: C.list.filter(c => ids.includes(c.id)), items: record ? chapterItems.get(String(record)) || [] : [] });
+    }
+    // One triumph for its page, with the player's progress when signed in.
+    case 'trionfo': {
+      const session = sessionOf(req);
+      const raw = session ? await rawProfile(session).catch(() => null) : null;
+      const page = triumphPage(store, parts[1], raw, !!session);
+      return page ? send(res, 200, page) : send(res, 404, { error: 'Trionfo non trovato' });
+    }
+    // Every activity grouped by mode, for the activities landing.
+    // ?q= searches every activity; /<mode> is one mode with all its activities.
+    case 'attivita-hub': {
+      if (q.q != null) return send(res, 200, activitySearch(store, String(q.q)));
+      if (!parts[1]) return send(res, 200, activityHub(store));
+      const mode = activityMode(store, parts[1]);
+      return mode ? send(res, 200, mode) : send(res, 404, { error: 'Modalità non trovata' });
+    }
+    // This week's activities: public raid rotation, plus the Nightfall and featured activities when signed in (or the local demo).
+    case 'attivita-settimana': {
+      const session = sessionOf(req), demo = !session && !!config.demoProfile && isLocal(req);
+      const pub = await publicToday(store).catch(() => null);
+      let mine = null;
+      if (session || demo) mine = await rawProfile(session).then(raw => personalToday(store, session, raw)).catch(() => null);
+      return send(res, 200, activityWeek(store, pub, mine));
+    }
+    // One activity for its page: difficulties, challenges, loot and its triumphs.
+    case 'attivita': {
+      const page = activityPage(store, parts[1]);
+      return page ? send(res, 200, page) : send(res, 404, { error: 'Attività non trovata' });
+    }
+    // The triumph section: its landing (no hash) or one category or title, with art and the player's progress.
+    case 'trionfi': {
+      const session = sessionOf(req);
+      const raw = session ? await rawProfile(session).catch(() => null) : null;
+      if (!parts[1]) {
+        if (raw) return send(res, 200, triumphHome(store, raw, true));
+        if (store._triumphHome?.store !== store) store._triumphHome = { store, data: triumphHome(store, null, false) };
+        return send(res, 200, store._triumphHome.data);
+      }
+      const page = triumphNode(store, parts[1], raw, !!session);
+      return page ? send(res, 200, page) : send(res, 404, { error: 'Categoria non trovata' });
     }
     // Categorie: people, factions and places, and every entry that names one.
     case 'lorecategorie': return send(res, 200, loreCategories(store).list);
