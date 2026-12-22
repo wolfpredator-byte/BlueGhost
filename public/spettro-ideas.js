@@ -1,6 +1,8 @@
 // Claude come Spettro — two studies side by side:
 //   spettro-vivo  : the BlueGhost mark as a living Ghost (opens when Claude reads), live feed, personal questions, setup in one panel
 //   spettro-guida : the same pieces as a premium three-step guide
+import { onlineBody, wireOnline } from './claude-online.js';
+
 const VIEWS = new Set(['spettro-vivo', 'spettro-guida']);
 export const isSpettroIdea = (v) => VIEWS.has(v);
 
@@ -102,7 +104,8 @@ export async function viewSpettroIdea(view, { $app, api, esc, img, stale }) {
 
   if (!s.local) {
     $app.innerHTML = `<article class="sp-page sp-${vivo ? 'vivo' : 'guida'}"><div class="sp-wrap"><p class="sp-eyebrow">Compagno</p><h1 class="sp-title">Claude come Spettro</h1>
-      <p class="sp-lede">Per ora funziona solo dal computer dove gira BlueGhost.</p></div></article>`;
+      <p class="sp-lede">${s.url ? 'Collega Claude: legge il database, i tuoi personaggi e il deposito da BlueGhost e ci ragiona con te.' : 'Per ora funziona solo dal computer dove gira BlueGhost.'}</p>${s.url ? onlineBody(s, esc) : ''}</div></article>`;
+    if (s.url) wireOnline($app, () => viewSpettroIdea(view, { $app, api, esc, img, stale }));
     return;
   }
 

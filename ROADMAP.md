@@ -67,8 +67,8 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
 4. Login Bungie e lettura dell'inventario; pagina del giocatore. *Fatto, da provare con un account vero*: accesso OAuth con sessione
    sul server, pagina `#/me` (personaggi, statistiche, build addosso con i perk reali, taglie e missioni con il progresso,
    trionfi, valute, zaino) e `#/me/deposito` (tutti gli oggetti, cerca anche per perk). Ogni oggetto si apre nel calcolatore
-   con il proprio roll. Manca: medaglie e statistiche di gioco (API delle statistiche storiche), sessioni che sopravvivono
-   al riavvio (serve per il sito pubblico).
+   con il proprio roll. Manca: medaglie e statistiche di gioco (API delle statistiche storiche).
+   Le sessioni sopravvivono ai riavvii (`server/sessions.js`).
 5. Builder. *Fatto (prima versione)*: pagina `#/b` con classe, sottoclasse (super, abilità, aspetti, frammenti con gli slot
    giusti), armatura ed arma esotica, sinergie della build ("si alimentano a vicenda", "manca chi la genera", "generate ma non
    sfruttate"), obiettivi per le sei statistiche e ottimizzatore sulle armature possedute (statistiche di base + frammenti +
@@ -86,5 +86,5 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
    *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.
    Manca: mettere i punti; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
-   *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, solo sul
-   proprio computer. Manca, per il sito pubblico: connettore remoto con accesso OAuth e sessioni che sopravvivono al riavvio.
+   *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, sul
+   proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`). Manca: nomi inglesi online (oggi arrivano con il Compendium).

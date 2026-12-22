@@ -1,16 +1,16 @@
 // Accesso con Bungie (OAuth 2.0, https://github.com/Bungie-net/api/wiki/OAuth-Documentation).
 // I token restano sul server: il browser ha solo un cookie di sessione casuale (HttpOnly).
-// Le sessioni stanno in memoria: riavviando il server bisogna rientrare. Per il sito pubblico servirà un archivio.
+// Le sessioni sopravvivono ai riavvii in un file cifrato (server/sessions.js).
 import crypto from 'node:crypto';
 import { config } from './config.js';
+import { getSession, addSession, removeSession, saveSessions, endSession, allSessions } from './sessions.js';
 
 const AUTHORIZE = 'https://www.bungie.net/it/OAuth/Authorize';
 const TOKEN = 'https://www.bungie.net/platform/app/oauth/token/';
 const COOKIE = 'bg_sid';
 const STATE_COOKIE = 'bg_state';
+const NEXT_COOKIE = 'bg_next'; // dove tornare dopo l'accesso: solo la pagina di consenso per Claude
 const SESSION_DAYS = 30;
-
-const sessions = new Map(); // sid → { access, accessExp, refresh, refreshExp, user, memberships, membership, cache }
 
 export function parseCookies(req) {
   const out = {};
@@ -21,21 +21,29 @@ export function parseCookies(req) {
   return out;
 }
 
-function cookie(name, value, maxAge) {
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.https ? '; Secure' : ''}`;
+// Online il sito sta dietro un proxy (Railway) che riceve https e lo segnala in un'intestazione.
+const isHttps = (req) => config.https || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+function cookie(req, name, value, maxAge) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps(req) ? '; Secure' : ''}`;
 }
 
-export const sessionOf = (req) => sessions.get(parseCookies(req)[COOKIE]) || null;
+export const sessionOf = (req) => getSession(parseCookies(req)[COOKIE]);
+// Impronta del cookie di sessione, per legare un modulo a chi l'ha aperto.
+export const sessionTag = (req) => crypto.createHash('sha256').update(`modulo ${parseCookies(req)[COOKIE] || ''}`).digest('hex');
+const nextOf = (req) => {
+  const to = Buffer.from(parseCookies(req)[NEXT_COOKIE] || '', 'base64url').toString('utf8');
+  return /^\/oauth\/authorize\?[\x21-\x7e]*$/.test(to) ? to : '/#/me';
+};
 
 // Sessione aperta di un account preciso, la più recente: la usano gli strumenti per Claude, che non hanno il cookie.
-export const sessionOfAccount = (id) => [...sessions.values()].filter(s => s.membership?.membershipId === id).at(-1) || null;
+export const sessionOfAccount = (id) => allSessions().filter(s => s.membership?.membershipId === id).at(-1) || null;
 
 // 1. Il browser va su Bungie con uno "state" casuale, che torna indietro e si confronta col cookie (contro le richieste false).
-export function loginRedirect(res) {
+export function loginRedirect(req, res, next = '') {
   const state = crypto.randomBytes(16).toString('hex');
   res.writeHead(302, {
     Location: `${AUTHORIZE}?client_id=${encodeURIComponent(config.clientId)}&response_type=code&state=${state}`,
-    'Set-Cookie': cookie(STATE_COOKIE, state, 600),
+    'Set-Cookie': [cookie(req, STATE_COOKIE, state, 600), cookie(req, NEXT_COOKIE, Buffer.from(next).toString('base64url'), next ? 600 : 0)],
   });
   res.end();
 }
@@ -48,7 +56,9 @@ async function tokenRequest(params) {
   else body.set('client_id', config.clientId);
   const res = await fetch(TOKEN, { method: 'POST', headers, body });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || `token HTTP ${res.status}`);
+  if (!res.ok || !data.access_token) {
+    throw Object.assign(new Error(data.error_description || data.error || `token HTTP ${res.status}`), { rejected: res.status === 400 || res.status === 401 });
+  }
   const now = Date.now();
   return {
     access: data.access_token, accessExp: now + (data.expires_in - 60) * 1000,
@@ -56,12 +66,25 @@ async function tokenRequest(params) {
   };
 }
 
+// Rinnovo del token: uno solo alla volta per sessione, perché Bungie può cambiare anche il token di rinnovo.
+function renew(session) {
+  session.renewing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh })
+    .then(t => { Object.assign(session, t); saveSessions(); })
+    .catch(e => {
+      if (!e.rejected) throw e;
+      endSession(session);
+      throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
+    })
+    .finally(() => { session.renewing = null; });
+  return session.renewing;
+}
+
 // Chiamata all'API Bungie per conto dell'utente, rinnovando il token se è scaduto.
 // Con body la chiamata è un'azione (POST): sposta, equipaggia, inserisci.
 export async function bungie(session, urlPath, body = null) {
   if (Date.now() > session.accessExp) {
     if (!session.refresh || Date.now() > session.refreshExp) throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
-    Object.assign(session, await tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh }));
+    await renew(session);
   }
   const headers = { 'X-API-Key': config.apiKey, Authorization: `Bearer ${session.access}`, ...(body ? { 'Content-Type': 'application/json' } : {}) };
   const res = await fetch(config.bungieBase + urlPath, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
@@ -84,7 +107,7 @@ function pickMembership(r) {
 export async function loginCallback(req, res, url) {
   const state = parseCookies(req)[STATE_COOKIE];
   const fail = (msg) => {
-    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': cookie(STATE_COOKIE, '', 0) });
+    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': [cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
     res.end();
   };
   if (!state || state !== url.searchParams.get('state')) return fail('Richiesta di accesso non valida o scaduta: riprova.');
@@ -102,9 +125,8 @@ export async function loginCallback(req, res, url) {
     session.memberships = (r.destinyMemberships || []).map(m => ({ type: m.membershipType, id: m.membershipId, name: m.displayName }));
     session.membership = pickMembership(r);
     if (!session.membership) return fail('Nessun account Destiny 2 collegato a questo account Bungie.');
-    const sid = crypto.randomBytes(32).toString('hex');
-    sessions.set(sid, session);
-    res.writeHead(302, { Location: '/#/me', 'Set-Cookie': [cookie(COOKIE, sid, SESSION_DAYS * 86400), cookie(STATE_COOKIE, '', 0)] });
+    const sid = addSession(session, SESSION_DAYS);
+    res.writeHead(302, { Location: nextOf(req), 'Set-Cookie': [cookie(req, COOKIE, sid, SESSION_DAYS * 86400), cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
     res.end();
   } catch (e) {
     console.error('Accesso Bungie non riuscito:', e.message);
@@ -113,13 +135,7 @@ export async function loginCallback(req, res, url) {
 }
 
 export function logout(req, res) {
-  sessions.delete(parseCookies(req)[COOKIE]);
-  res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': cookie(COOKIE, '', 0) });
+  removeSession(parseCookies(req)[COOKIE]);
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': cookie(req, COOKIE, '', 0) });
   res.end('{"ok":true}');
 }
-
-// Sessioni scadute: via ogni ora.
-setInterval(() => {
-  const now = Date.now();
-  for (const [sid, s] of sessions) if (now > s.accessExp && (!s.refresh || now > s.refreshExp)) sessions.delete(sid);
-}, 3600e3).unref();

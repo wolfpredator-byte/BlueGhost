@@ -59,14 +59,21 @@ online va deciso come usarle. Nomi, venditori, attività e collezionabili vengon
 
 ## Claude come Spettro (server MCP)
 
-Chi usa Claude può collegarlo a BlueGhost: la pagina `#/claude` mostra i passaggi e il comando già pronto. Funziona dal computer dove gira
-il sito, che deve restare acceso.
+Chi usa Claude può collegarlo a BlueGhost: la pagina `#/claude` mostra i passaggi già pronti.
+
+**Sito online**: l'indirizzo da aggiungere a Claude è `https://<dominio>/mcp`. La persona accede con Bungie, dà il consenso e Claude legge solo il suo account.
+
+- `server/mcp-remote.js`: accesso OAuth 2.1 (registrazione, consenso, token) e strumenti su `/mcp`. Accetta solo Claude: claude.ai e i programmi sul
+  computer della persona, come Claude Code. Al massimo 60 richieste al minuto per account.
+- `server/grants.js`: i permessi, cifrati in `grants.enc` accanto alle sessioni. Durano 90 giorni dall'ultimo rinnovo e si revocano dalla pagina.
+- L'indirizzo del sito viene da `PUBLIC_URL` o, su Railway, dal dominio pubblico: con un dominio proprio va impostata `PUBLIC_URL`.
+
+**Sul proprio computer**, con il sito acceso:
 
 - `server/mcp.js` è il programma che Claude avvia (protocollo MCP su stdin/stdout). Passa le richieste al sito, con la chiave di `data/mcp.json`.
 - `server/mcp-tools.js` contiene gli strumenti: `cerca`, `scheda`, `sinergie`, `oggi`, `personaggi`, `inventario`, `imprese`, `titoli`, `mappe`, `crea_build`.
 - **Sola lettura**: per equipaggiare, `crea_build` dà un link al builder e la conferma resta alla persona.
-- I dati personali si leggono solo per l'account collegato dalla pagina e solo finché la sua sessione è aperta: dopo un riavvio basta
-  accedere di nuovo. I token di Bungie non escono dal sito.
+- I dati personali si leggono solo per l'account collegato e solo finché la sua sessione è aperta (30 giorni; online si allunga finché Claude la usa). I token di Bungie non escono dal sito.
 
 ## Comandi
 
@@ -83,6 +90,16 @@ il sito, che deve restare acceso.
 ## Configurazione
 
 Copia `.env.example` in `.env`: porta, lingua (`LOCALE`, predefinita `it`), chiave API facoltativa e intervallo di controllo.
+
+## Pubblicazione su Railway
+
+Railway pubblica da solo ogni modifica che arriva in `main`.
+
+- **Volume** montato in `/app/storage`: conserva solo le sessioni, quindi basta il più piccolo. Senza, a ogni pubblicazione tutti devono
+  rientrare. In `/api/status` la voce `sessions` deve valere `volume`. Non montarlo in `/app/data`: il manifest occupa circa 500 MB (il doppio durante gli aggiornamenti) e si riscarica da solo.
+- **Variabili**: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `BUNGIE_CLIENT_SECRET`, `PUBLIC_URL` (solo con un dominio proprio) e `SESSION_SECRET` (un testo lungo a caso; cambiandolo tutti
+  devono rientrare). `HTTPS` e `DEMO_PROFILE` non servono; `COMPENDIUM` va lasciato spento finché manca il permesso dell'autore.
+- **App Bungie**: l'indirizzo di ritorno è `https://<dominio>/auth/callback`.
 
 ## Accesso con Bungie
 
@@ -102,8 +119,8 @@ dal builder, dopo aver mostrato l'elenco dei passi e avuto la conferma; non smon
    il browser avvisa che il certificato non è verificato, è normale in locale.
 4. In alto a destra, **Accedi** → pagina di Bungie → si torna su `#/me`.
 
-I token restano sul server (il browser ha solo un cookie di sessione casuale); le sessioni stanno in memoria, quindi dopo un
-riavvio del server bisogna rientrare. Il client_secret non va mai condiviso. Per provare senza accesso: `npm run demo-profile` e
+I token restano sul server (il browser ha solo un cookie di sessione casuale); le sessioni durano 30 giorni
+e sopravvivono ai riavvii in `data/sessions.enc`, cifrato con `SESSION_SECRET` (se manca, con il client_secret). Il client_secret non va mai condiviso. Per provare senza accesso: `npm run demo-profile` e
 `DEMO_PROFILE=data/demo_profile.json` nel `.env` (funziona solo da localhost).
 
 ## API interna
