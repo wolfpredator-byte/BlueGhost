@@ -87,7 +87,7 @@ async function player(store) {
   const session = account ? sessionOfAccount(account) : null;
   if (!session && !config.demoProfile) {
     throw fail(account
-      ? `Per i dati personali serve l'accesso: il sito è stato riavviato o la sessione è scaduta. La persona deve aprire ${siteUrl('#/me')} e accedere con Bungie.`
+      ? `Per i dati personali serve l'accesso: la sessione è scaduta. La persona deve aprire ${siteUrl('#/me')} e accedere con Bungie.`
       : `Nessun account collegato. La persona deve aprire ${siteUrl('#/claude')}, accedere con Bungie e premere "Collega il mio account".`);
   }
   const raw = await rawProfile(session);
