@@ -4,7 +4,7 @@ const ITEM = 'DestinyInventoryItemDefinition';
 const ICONS = '/common/destiny2_content/icons/', PGCR = '/img/destiny_content/pgcr/';
 
 // Inizio del nome della filigrana (ultimi 20 caratteri del file) → stagione, o evento annuale.
-const MARKS = {
+export const MARKS = {
   '16ac8f62': 28, dc445fb6: 28, '47acf973': 28, f2b8c447: 27, '27bae0d8': 27, '7699c22f': 27, '59eac467': 26, '16ddb15d': 26, '570bffda': 25,
   ef125281: 24, '8a1fc38b': 24, '6bfe6b9d': 24, b7959223: 23, '086d88a9': 23, '4144e76c': 22, c2f68c65: 21, a3f88faa: 20, b6b89f59: 20, '4af07ee9': 19,
   bbf00caf: 18, '237e492d': 17, f2959848: 16, d0e2abc8: 16, '839a5388': 15, b2fc8cb9: 15, '3b95a023': 14, '80168d58': 13, '26140df7': 12, '7f388bd1': 12,
@@ -14,7 +14,7 @@ const MARKS = {
 };
 const EVENTS = { solstizio: 'Solstizio', anime: 'Festa delle Anime Perdute', aurora: 'Aurora', giochi: 'Giochi dei Guardiani', scarlatti: 'Giorni Scarlatti', rievocazione: 'Rievocazione' };
 // Il manifest non ha uno sfondo per ogni stagione: dove manca si usa l'attività simbolo di quel periodo.
-const ART = {
+export const ART = {
   1: 'raid_gluttony', 2: 'raids_leviathan_eater_of_worlds', 3: 'raid_greed', 4: 'raid_beanstalk', 5: 'raids.1305rh0093145r13t5hn10tnz.raid_sunset', 6: 'arena_sundial', 7: 'raid_eclipse',
   8: 'raid_garden_of_salvation', 9: 'sundial_spire', 10: 'mission_labyrinth', 11: 'dungeon_prophecy', 12: 'europa-raid-deep-stone-crypt', 13: 'cosmodrome_fallen_saber', 14: 'vault_of_glass',
   15: '30th-anniversary-grasp-of-avarice', 16: 'raid_nemesis', 17: 'dungeon_duality', 18: 'raid_kings_fall', 19: 'dungeon_spire_of_the_watcher', 20: 'raid_root_of_nightmares', 21: 'dungeon_ghosts_of_the_deep',

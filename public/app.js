@@ -15,6 +15,7 @@ import { createClaude } from './claude.js';
 import { viewGuardianIdea, isGuardianIdea } from './guardian-ideas.js';
 import { viewSpettroIdea, isSpettroIdea } from './spettro-ideas.js';
 import { mountGhostDock, setGhostContext } from './ghost-dock.js';
+import { createLibrary } from './lore.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -208,7 +209,7 @@ async function viewHome() {
     ['trionfi', 'Trionfi', '#/t/trionfi', null, 'Tutti i trionfi attivi e storici, con obiettivi e ricompense.'],
     ['titoli', 'Titoli', '#/t/trionfi?tab=titoli', null, 'I sigilli e i trionfi che servono per sbloccare ogni titolo.'],
     ['collezioni', 'Collezioni', '#/t/collezioni', null, "L'albero delle collezioni come nel gioco, con distintivi e catalizzatori."],
-    ['lore', 'Lore', '#/t/lore', null, 'I libri di lore, pagina per pagina, da leggere con calma.'],
+    ['lore', 'Lore', '#/lore', null, 'Tutta la lore: libri, voci, uscite, categorie e la storia del mondo.'],
     ['altro', 'Sottoclassi', '#/s/sottoclassi', S.counts.sottoclassi, 'Super, aspetti, frammenti, granate, corpo a corpo e abilità di ogni classe.'],
     ['altro', 'Altro', '#/s/altro', S.counts.altro, 'Missioni, taglie, consumabili e artefatti stagionali.'],
     ['cerca', 'Ricerca', '#/search', null, 'Cerca qualsiasi cosa per nome. Premi / da qualsiasi pagina.'],
@@ -1523,8 +1524,11 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
   if (item?.season?.name) facts.push(esc(item.season.name));
 
   const isWeapon = item?.section?.[0] === 'armi' && item.calc?.kind === 'interp';
+  // Weapons and armor: the library chapters that name them, once the page is drawn.
+  const cited = tbl === ITEM_TBL && [2, 3].includes(def.itemType) ? () => library.mountCited(id, () => seq !== routeSeq) : () => {};
   if (isWeapon || item?.section?.[0] === 'armature') {
-    return (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
+    await (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
+    return cited();
   }
 
   const isShader = tbl === ITEM_TBL && def.plug?.plugCategoryIdentifier === 'shader';
@@ -1581,6 +1585,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
     </div>`;
   if (item?.calc) wireCalc(item, `/d/${tbl}/${id}`, params);
   loadUsedBy(tbl, id, 60);
+  cited();
   // Altre definizioni con lo stesso hash (es. oggetto ↔ collezionabile ↔ lore).
   const box = document.getElementById('sameHash');
   const same = (await api(`lookup/${id}`)).filter(e => e.tbl !== tbl);
@@ -1709,6 +1714,7 @@ const maps = createMaps({ $app, api, esc, loggedIn: () => !!(ME?.user || ME?.dem
 
 // ---------- Claude come Spettro (claude.js) ----------
 const claude = createClaude({ $app, api, esc });
+const library = createLibrary({ $app, api, esc, img, fmt });
 
 // ---------- home (home-ideas.js, home-fusion.js) ----------
 function homeIdea(id) {
@@ -1792,8 +1798,14 @@ async function dispatch(parts, params) {
   if (p0 === 'w' && isHomeIdea(p1)) return homeIdea(p1);
   if (p0 === 's' && p1) return viewSection(p1, params);
   if (p0 === 'w' && p1) return weaponIdeas('armi', p1);
+  // Lore: books, entries, releases, categories and history. Old lore addresses land here too.
+  if (p0 === 'lore') { const seq = routeSeq; return library.view(p1, p2, params, () => seq !== routeSeq); }
+  if (p0 === 't' && p1 === 'lore') return location.replace('#/lore');
   if (p0 === 't' && p1) return viewTree(p1, params);
+  if (p0 === 'n' && p1 && await library.owns(p1)) return library.fromNode(p1);
   if (p0 === 'n' && p1) return renderNode(p1, params);
+  if (p0 === 'd' && p1 === 'DestinyRecordDefinition' && p2 && await library.fromRecord(p2)) return;
+  if (p0 === 'd' && p1 === 'DestinyLoreDefinition' && p2 && await library.fromLore(p2)) return;
   if (p0 === 'items') { location.hash = { 3: '#/s/armi', 2: '#/s/armature' }[params.get('type')] || '#/s/estetica'; return; }
   if (p0 === 'table' && p1) return viewTable(p1, params);
   if (p0 === 'shader' && SHADER_STUDIES.includes(p1) && p2) return viewDetail(ITEM_TBL, p2, params, p1);
