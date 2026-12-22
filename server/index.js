@@ -19,6 +19,10 @@ import { mapList, mapData, savePoint, foundOf } from './maps.js';
 import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
 import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
+import { chaptersOf, loreIndex, loreMentions } from './lore.js';
+import { loreArchive, loreEntry } from './lore-archive.js';
+import { loreCategories } from './lore-categories.js';
+import { loreTimeline } from './lore-timeline.js';
 
 const isLocal = (req) => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
 
@@ -334,6 +338,37 @@ async function api(req, res, url) {
     case 'node': {
       const data = store.node(parts[1]);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Nodo non trovato' });
+    }
+    // A lore book with the text of every chapter, for the library reader (one request instead of two per chapter).
+    case 'lore': {
+      const book = store.node(parts[1]);
+      if (!book) return send(res, 404, { error: 'Libro non trovato' });
+      const { chapterItems } = loreIndex(store);
+      const chapters = chaptersOf(store, book).map(c => ({ ...c, items: chapterItems.get(String(c.hash)) || [] }));
+      const shelf = book.crumbs?.at(-1) || null;
+      const cover = store.getDef('DestinyPresentationNodeDefinition', book.hash)?.displayProperties?.iconSequences?.[1]?.frames?.[0] || null;
+      return send(res, 200, { hash: book.hash, name: book.name, icon: book.icon, cover, description: book.description, shelf, chapters });
+    }
+    // Chapters of the library that name this item, for its page.
+    case 'lorefor': return send(res, 200, loreMentions(store, parts[1]));
+    // L'Archivio: books and item lore, each with its release.
+    case 'lorearchivio': return send(res, 200, loreArchive(store));
+    // La storia di Destiny: eras and events, each with the lore that tells it.
+    case 'lorestoria': return send(res, 200, loreTimeline(store));
+    // One lore entry (book chapter or item lore), with its book, release, categories and neighbours.
+    case 'lorevoce': {
+      const entry = loreEntry(store, parts[1]);
+      if (!entry) return send(res, 404, { error: 'Voce non trovata' });
+      const C = loreCategories(store), ids = C.byEntry.get(entry.lore) || [];
+      const { chapterItems } = loreIndex(store);
+      const record = entry.book ? loreArchive(store).books.find(b => b.hash === entry.book.hash)?.chapters[entry.n - 1]?.record : null;
+      return send(res, 200, { ...entry, categories: C.list.filter(c => ids.includes(c.id)), items: record ? chapterItems.get(String(record)) || [] : [] });
+    }
+    // Categorie: people, factions and places, and every entry that names one.
+    case 'lorecategorie': return send(res, 200, loreCategories(store).list);
+    case 'lorecategoria': {
+      const C = loreCategories(store), cat = C.list.find(c => c.id === parts[1]);
+      return cat ? send(res, 200, { ...cat, entries: C.byCat.get(cat.id) }) : send(res, 404, { error: 'Categoria non trovata' });
     }
     case 'usedby': {
       const [, tbl, id] = parts;
