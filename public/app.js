@@ -1840,7 +1840,7 @@ form.q.oninput = () => {
   if (q.length < 2) { box.hidden = true; return; }
   timer = setTimeout(async () => {
     const { rows } = await api(`search?${new URLSearchParams({ q, limit: 10 })}`);
-    box.innerHTML = rows.map(r => `<a href="${defLink(r.tbl, r.id)}">${icon(r, 'sm')}<span><b>${esc(r.name)}</b><small>${esc(r.type_name || tableInfo(r.tbl).label)}</small></span></a>`).join('')
+    box.innerHTML = rows.map(r => `<a href="${defLink(r.tbl, r.id)}">${icon(r, 'sm')}<span><b>${esc(r.name)}</b><small>${esc(r.name_en ? `${r.name_en} · ` : '')}${esc(r.type_name || tableInfo(r.tbl).label)}</small></span></a>`).join('')
       + `<a class="all" href="#/search?q=${encodeURIComponent(q)}">Tutti i risultati per “${esc(q)}” →</a>`;
     box.hidden = false;
   }, 180);

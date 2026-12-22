@@ -40,7 +40,7 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
 - **Destiny Data Compendium** (foglio Google della community, in inglese): numeri di perk, esotiche, mod, bonus dei set,
   artefatto e abilità di classe. **Non ha una licenza**: si attiva solo con `COMPENDIUM=1` nel `.env`, in locale, finché
   l'autore (Discord: `destinydatacompendium`) non dà il permesso. Il server legge i fogli, collega i nomi inglesi agli oggetti
-  con i nomi inglesi del manifest (`data/names_en.json`) e salva tutto in `data/compendium.json`, aggiornato una volta al giorno.
+  con i nomi inglesi del manifest (`server/english.js`, `data/english.json`) e salva tutto in `data/compendium.json`, aggiornato una volta al giorno.
 
 ## Mappe
 

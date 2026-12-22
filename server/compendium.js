@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
-import { getRemoteManifest } from './manifest.js';
+import { updateEnglish, englishForSheet } from './english.js';
 
 const SHEET = '1WaxvbLx7UoSZaBqdFr1u32F2uWVLo-CJunJB4nlGUE4';
 export const COMPENDIUM_URL = `https://docs.google.com/spreadsheets/d/${SHEET}`;
@@ -13,7 +13,6 @@ export const COMPENDIUM_URL = `https://docs.google.com/spreadsheets/d/${SHEET}`;
 const TABS = ['Weapon Perks', 'Exotic Weapons', 'Exotic Armors', 'Exotic Class', 'Armor Perks', 'Armor Mods',
   'Artifact Perks', 'Class Abilities', 'Arc', 'Solar', 'Void', 'Stasis', 'Strand', 'Prismatic'];
 const FILE = path.join(config.dataDir, 'compendium.json');
-const NAMES_FILE = path.join(config.dataDir, 'names_en.json');
 const MAX_AGE = 24 * 3600e3;
 
 let byHash = new Map(), bySet = new Map(), meta = null;
@@ -27,31 +26,6 @@ function load() {
     bySet = new Map(Object.entries(saved.sets));
     meta = { fetchedAt: saved.fetchedAt, matched: saved.matched, unmatched: saved.unmatched };
   } catch { /* nessuna copia locale */ }
-}
-
-// Nomi inglesi di armi, armature, plug (perk, mod, abilità) e set, per collegare le righe del foglio agli hash.
-async function englishNames(log) {
-  const remote = await getRemoteManifest();
-  try {
-    const saved = JSON.parse(fs.readFileSync(NAMES_FILE, 'utf8'));
-    if (saved.version === remote.version) return saved;
-  } catch { /* da scaricare */ }
-  log('Compendium: scarico i nomi inglesi del manifest…');
-  const paths = remote.jsonWorldComponentContentPaths.en;
-  const get = async (t) => (await fetch(config.bungieBase + paths[t])).json();
-  const items = {}, sets = {};
-  for (const [hash, d] of Object.entries(await get('DestinyInventoryItemLiteDefinition'))) {
-    const n = norm(d.displayProperties?.name);
-    if (!n || d.redacted || ![2, 3, 16, 19].includes(d.itemType)) continue;
-    (items[n] ||= []).push(hash);
-  }
-  for (const [hash, d] of Object.entries(await get('DestinyEquipableItemSetDefinition'))) {
-    const n = norm(d.displayProperties?.name);
-    if (n) sets[n] = hash;
-  }
-  const out = { version: remote.version, items, sets };
-  fs.writeFileSync(NAMES_FILE, JSON.stringify(out));
-  return out;
 }
 
 function parseCsv(t) {
@@ -114,7 +88,8 @@ export async function updateCompendium(log = console.log) {
   if (!byHash.size) load();
   if (meta && Date.now() - new Date(meta.fetchedAt).getTime() < MAX_AGE) return false;
   try {
-    const names = await englishNames(log);
+    const names = await updateEnglish(log) && englishForSheet(norm);
+    if (!names) throw new Error('mancano i nomi inglesi');
     const items = {}, sets = {};
     let matched = 0, unmatched = 0;
     for (const tab of TABS) {
