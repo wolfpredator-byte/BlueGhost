@@ -16,6 +16,9 @@ if (fs.existsSync(envFile)) {
 export const config = {
   root,
   dataDir: path.join(root, 'data'),
+  // Dove stanno le cose che non si possono riscaricare (le sessioni). Su Railway è il volume, che dà da solo il suo percorso:
+  // può essere piccolo, perché il manifest resta in dataDir e si riscarica.
+  persistDir: process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(root, 'data'),
   publicDir: path.join(root, 'public'),
   port: Number(process.env.PORT || 3000),
   locale: process.env.LOCALE || 'it',

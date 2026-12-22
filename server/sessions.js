@@ -1,11 +1,11 @@
-// Archivio delle sessioni: in memoria e, cifrato, in data/sessions.enc, così l'accesso sopravvive ai riavvii.
+// Archivio delle sessioni: in memoria e, cifrato, in sessions.enc (data/, o il volume su Railway), così l'accesso sopravvive ai riavvii.
 // Sul disco non c'è mai niente di leggibile: i token sono cifrati (AES-256-GCM) e del cookie si tiene solo l'impronta.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
 
-const FILE = path.join(config.dataDir, 'sessions.enc');
+const FILE = path.join(config.persistDir, 'sessions.enc');
 // La cache del profilo e dei venditori resta in memoria: si riscarica da Bungie.
 const KEEP = ['access', 'accessExp', 'refresh', 'refreshExp', 'user', 'memberships', 'membership', 'until'];
 
@@ -42,7 +42,7 @@ export function saveSessions() {
     const list = [...all()].map(([id, s]) => [id, Object.fromEntries(KEEP.map(k => [k, s[k]]))]);
     const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
     const body = Buffer.concat([c.update(JSON.stringify(list), 'utf8'), c.final()]);
-    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.mkdirSync(config.persistDir, { recursive: true });
     fs.writeFileSync(`${FILE}.tmp`, Buffer.concat([iv, c.getAuthTag(), body]), { mode: 0o600 });
     fs.renameSync(`${FILE}.tmp`, FILE);
   } catch (e) {
