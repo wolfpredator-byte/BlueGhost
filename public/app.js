@@ -16,6 +16,9 @@ import { viewGuardianIdea, isGuardianIdea } from './guardian-ideas.js';
 import { viewSpettroIdea, isSpettroIdea } from './spettro-ideas.js';
 import { mountGhostDock, setGhostContext } from './ghost-dock.js';
 import { createLibrary } from './lore.js';
+import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
+import { viewActivity } from './activity.js';
+import { viewActivities } from './activities.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -1474,7 +1477,7 @@ function detailCrumbs(tbl, data, S) {
     const t = s.tabs.find(x => x.id === tab);
     return `${link}${t && s.tabs.length > 1 ? ` › <a href="#/s/${section}?tab=${t.id}">${esc(t.label)}</a>` : ''}`;
   }
-  if (data.activity) return `<a href="#/s/attivita">Attività</a>${data.activity.type?.name ? ` › <a href="#/s/attivita?typeName=${encodeURIComponent(data.activity.type.name)}">${esc(data.activity.type.name)}</a>` : ''}`;
+  if (data.activity) return `<a href="#/s/attivita">Attività</a>${data.activity.type?.name ? ` › ${esc(data.activity.type.name)}` : ''}`;
   if (data.crumbs?.length) return data.crumbs.map((c, i) => `<a href="${i === 0 ? treeLinkForRoot(c.hash, S) : `#/n/${c.hash}`}">${esc(c.name)}</a>`).join(' › ');
   return DEV ? `<a href="#/tables">Tabelle</a> › <a href="#/table/${tbl}">${esc(info.label)}</a>` : esc(info.label);
 }
@@ -1761,6 +1764,8 @@ async function dispatch(parts, params) {
     const seq = routeSeq;
     return viewSearchPage(params, { $app, api, esc, img, fmt, defLink, tableInfo, ARROW, ITEM_TBL, AMMO, DEV, stale: () => seq !== routeSeq });
   }
+  // The activities list is a console-style dashboard (activities.js): ?q= searches, ?modo= opens one mode with all its activities.
+  if (p0 === 's' && p1 === 'attivita') { const seq = routeSeq; return viewActivities(params, { $app, api, esc, img, stale: () => seq !== routeSeq }); }
   // Armi apre sugli elementi e Armature sulle classi; con un filtro o una scheda nell'indirizzo mostra l'elenco.
   if (p0 === 's' && hasPanels(p1) && (isGroup(p1, p2) || (!p2 && !params.size))) return weaponIdeas(p1, p2 || 'elementi');
   if (p0 === 's' && hasPanels(p1)) {
@@ -1801,14 +1806,25 @@ async function dispatch(parts, params) {
   // Lore: books, entries, releases, categories and history. Old lore addresses land here too.
   if (p0 === 'lore') { const seq = routeSeq; return library.view(p1, p2, params, () => seq !== routeSeq); }
   if (p0 === 't' && p1 === 'lore') return location.replace('#/lore');
+  // Activity page (activity.js); the old study addresses land on it.
+  if (p0 === 'attivita' && p1) return location.replace(`#/d/DestinyActivityDefinition/${p2 || p1}`);
+  if (p0 === 'd' && p1 === 'DestinyActivityDefinition' && p2) { const seq = routeSeq; if (await viewActivity(p2, { $app, api, esc, img, fmt, stale: () => seq !== routeSeq })) return; }
+  if (p0 === 'titoli') return location.replace('#/t/trionfi?tab=titoli');
+  // The triumph section has its own pages (triumph.js); other trees keep the generic view.
+  if (p0 === 't' && p1 === 'trionfi') { const seq = routeSeq; return viewTriumphHome(params, { $app, api, esc, img, fmt, stale: () => seq !== routeSeq }); }
   if (p0 === 't' && p1) return viewTree(p1, params);
   if (p0 === 'n' && p1 && await library.owns(p1)) return library.fromNode(p1);
+  if (p0 === 'n' && p1) { const seq = routeSeq; if (await viewTriumphNode(p1, params, { $app, api, esc, img, fmt, stale: () => seq !== routeSeq })) return; }
   if (p0 === 'n' && p1) return renderNode(p1, params);
   if (p0 === 'd' && p1 === 'DestinyRecordDefinition' && p2 && await library.fromRecord(p2)) return;
   if (p0 === 'd' && p1 === 'DestinyLoreDefinition' && p2 && await library.fromLore(p2)) return;
   if (p0 === 'items') { location.hash = { 3: '#/s/armi', 2: '#/s/armature' }[params.get('type')] || '#/s/estetica'; return; }
   if (p0 === 'table' && p1) return viewTable(p1, params);
   if (p0 === 'shader' && SHADER_STUDIES.includes(p1) && p2) return viewDetail(ITEM_TBL, p2, params, p1);
+  // Triumph page: #/trionfo/<hash>. Record details open it too; records outside the triumph tree keep the plain detail.
+  if (p0 === 'trionfo' && ['sigillo', 'scheda', 'cammino'].includes(p1) && p2) return location.replace(`#/trionfo/${p2}`);
+  if (p0 === 'trionfo' && p1) { const seq = routeSeq; if (await viewTriumph(p1, { $app, api, esc, img, fmt, stale: () => seq !== routeSeq })) return; $app.innerHTML = '<div class="empty">Trionfo non trovato.</div>'; return; }
+  if (p0 === 'd' && p1 === 'DestinyRecordDefinition' && p2) { const seq = routeSeq; if (await viewTriumph(p2, { $app, api, esc, img, fmt, stale: () => seq !== routeSeq })) return; }
   if (p0 === 'd' && p1 && p2) return viewDetail(p1, p2, params);
   $app.innerHTML = '<div class="empty">Pagina non trovata.</div>';
 }
