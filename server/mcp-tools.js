@@ -43,7 +43,7 @@ const tool = (name, title, description, properties, run, required = []) => ({
 
 const fail = (msg) => Object.assign(new Error(msg), { user: true });
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘`]/g, "'").trim();
-const siteUrl = (hash) => `${config.https ? 'https' : 'http'}://localhost:${config.port}/${hash}`;
+const siteUrl = (hash) => `${config.publicUrl}/${hash}`;
 const link = (tbl, id) => siteUrl(`#/d/${tbl}/${id}`);
 // Toglie le chiavi vuote: meno testo da leggere per Claude.
 const compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length)));
@@ -81,8 +81,12 @@ function effects(p) {
 
 // ---------- profilo ----------
 
-// Chi sta parlando: l'account collegato dalla pagina "Claude come Spettro", oppure (solo sviluppo) il profilo di prova.
-async function player(store) {
+// Chi sta parlando. Online è sempre la sessione del permesso (who), mai altro. Sul proprio computer è l'account collegato dalla pagina "Claude come Spettro", oppure (solo sviluppo) il profilo di prova.
+async function player(store, who) {
+  if (who) {
+    const raw = await rawProfile(who);
+    return { session: who, raw, demo: false, ...buildPlayer(store, raw) };
+  }
   const { account } = mcpConfig();
   const session = account ? sessionOfAccount(account) : null;
   if (!session && !config.demoProfile) {
@@ -94,7 +98,7 @@ async function player(store) {
   return { session, raw, demo: !session, ...buildPlayer(store, raw) };
 }
 // Per gli strumenti che servono anche senza account.
-const playerOrNull = (store) => player(store).catch(() => null);
+const playerOrNull = (store, who) => player(store, who).catch(() => null);
 
 function characterOf(p, classe) {
   if (!classe) return p.characters[0];
@@ -248,7 +252,7 @@ export const TOOLS = [
   tool('scheda', 'Scheda completa', 'Dettagli di un oggetto, un perk, una sottoclasse, un\'attività o un trionfo: statistiche, perk per colonna con gli effetti reali, sinergie, come si ottiene.', {
     nome: text('Nome esatto, oppure id numerico dato da "cerca"'),
     tipo: pick(Object.keys(TABLES), 'Serve se lo stesso nome vale per cose diverse'),
-  }, async (store, a) => {
+  }, async (store, a, who) => {
     let id = a.nome.trim(), tbl, others = [];
     if (/^\d+$/.test(id)) {
       tbl = store.lookup(id).map(r => r.tbl).find(t => a.tipo ? t === TABLES[a.tipo] : Object.values(TABLES).includes(t));
@@ -260,7 +264,7 @@ export const TOOLS = [
     }
     if (!tbl) throw fail(`Nessuna scheda per "${a.nome}". Prova "cerca" con meno parole.`);
     const card = tbl === ITEM ? itemCard(store, id) : tbl === ACTIVITY ? activityCard(store, id)
-      : { ...recordInfo(store, (await playerOrNull(store))?.raw, id), link: link(RECORD, id) };
+      : { ...recordInfo(store, (await playerOrNull(store, who))?.raw, id), link: link(RECORD, id) };
     return others.length ? { ...card, altri_risultati: others } : card;
   }, ['nome']),
 
@@ -277,9 +281,9 @@ export const TOOLS = [
 
   tool('oggi', 'Cosa fare oggi', 'Reset, incursioni con la sfida settimanale, Xûr e, con l\'account collegato, attività in evidenza, taglie da consegnare o in scadenza e armi in vendita.', {
     classe: classArg,
-  }, async (store, a) => {
+  }, async (store, a, who) => {
     let why = '';
-    const pub = await publicToday(store), p = await player(store).catch(e => { why = e.message; return null; });
+    const pub = await publicToday(store), p = await player(store, who).catch(e => { why = e.message; return null; });
     const sale = (i) => compact({ nome: i.name, tipo: i.type, perk: i.perks?.map(x => x.name), costo: i.costs?.map(c => `${c.quantity ?? ''} ${c.name}`.trim()) });
     const out = {
       adesso: new Date().toISOString(), reset_giornaliero: pub.resets.daily, reset_settimanale: pub.resets.weekly,
@@ -296,8 +300,8 @@ export const TOOLS = [
 
   tool('personaggi', 'I miei personaggi', 'I personaggi del giocatore con statistiche, sottoclasse, armi e armature addosso e i perk di ognuna.', {
     classe: pick(Object.keys(CLASSES), 'Solo questa classe'),
-  }, async (store, a) => {
-    const p = await player(store), list = a.classe ? [characterOf(p, a.classe)] : p.characters;
+  }, async (store, a, who) => {
+    const p = await player(store, who), list = a.classe ? [characterOf(p, a.classe)] : p.characters;
     return compact({ nome: p.name, profilo_di_prova: p.demo, trionfi: p.triumphs.active, personaggi: list.map(c => compact({
       classe: CLASS_NAMES[c.classType], potere: c.light, titolo: c.title, ultima_volta: c.lastPlayed, ore: Math.round(c.minutesPlayed / 60),
       statistiche: Object.fromEntries(c.stats.map(s => [s.name, s.value])),
@@ -312,8 +316,8 @@ export const TOOLS = [
     classe: pick(Object.keys(CLASSES), 'Solo armature usabili da questa classe'),
     esotici: { type: 'boolean', description: 'true: solo esotici' },
     limite: count('Quanti oggetti (predefinito 40)', 150), salta: { type: 'integer', minimum: 0, description: 'Quanti saltarne, per vedere i successivi' },
-  }, async (store, a) => {
-    const p = await player(store), words = norm(a.testo).split(/\s+/).filter(Boolean);
+  }, async (store, a, who) => {
+    const p = await player(store, who), words = norm(a.testo).split(/\s+/).filter(Boolean);
     const all = [
       ...p.characters.flatMap(c => [
         ...[...c.weapons, ...c.armor, ...c.extras].map(it => [it, `addosso (${CLASS_NAMES[c.classType]})`]),
@@ -330,16 +334,16 @@ export const TOOLS = [
     return compact({ profilo_di_prova: p.demo, totale: hits.length, oggetti: hits.slice(from, from + (a.limite || 40)).map(([it, dove]) => ({ ...owned(it), dove })) });
   }),
 
-  tool('imprese', 'Taglie e missioni', 'Taglie e missioni attive di un personaggio, con il progresso di ogni obiettivo.', { classe: classArg }, async (store, a) => {
-    const p = await player(store), c = characterOf(p, a.classe);
+  tool('imprese', 'Taglie e missioni', 'Taglie e missioni attive di un personaggio, con il progresso di ogni obiettivo.', { classe: classArg }, async (store, a, who) => {
+    const p = await player(store, who), c = characterOf(p, a.classe);
     return compact({ profilo_di_prova: p.demo, personaggio: CLASS_NAMES[c.classType], taglie: c.bounties.map(pursuit), missioni: c.quests.map(pursuit),
       trionfo_seguito: p.triumphs.tracked && { nome: p.triumphs.tracked.name, obiettivi: goals(p.triumphs.tracked.objectives) } });
   }),
 
   tool('titoli', 'Titoli', 'Titoli (sigilli) attivi: senza argomenti li elenca con quanti trionfi hai fatto; con un nome dice cosa richiede e cosa manca.', {
     nome: text('Nome del titolo o del sigillo'),
-  }, async (store, a) => {
-    const all = titles(store), p = await playerOrNull(store);
+  }, async (store, a, who) => {
+    const all = titles(store), p = await playerOrNull(store, who);
     const done = (r) => recordState(p?.raw, r.hash)?.done;
     if (!a.nome) return compact({ profilo_di_prova: p?.demo, titoli: all.map(t => {
       const known = t.records.filter(r => done(r) != null);
@@ -352,12 +356,12 @@ export const TOOLS = [
 
   tool('mappe', 'Mappe e collezionabili', 'Destinazioni con zone, venditori, attività e collezionabili. Con l\'account collegato dice quali collezionabili mancano.', {
     destinazione: text('Nome della destinazione; se manca, elenca le destinazioni'),
-  }, async (store, a) => {
+  }, async (store, a, who) => {
     const all = mapList(store);
     if (!a.destinazione) return all.map(m => ({ nome: m.name, link: siteUrl(`#/mappe/${m.id}`) }));
     const n = norm(a.destinazione), m = all.find(x => norm(x.name) === n || x.id === n) || all.find(x => norm(x.name).includes(n));
     if (!m) throw fail(`Destinazione sconosciuta. Disponibili: ${all.map(x => x.name).join(', ')}.`);
-    const p = await playerOrNull(store), found = p && foundOf(p.raw);
+    const p = await playerOrNull(store, who), found = p && foundOf(p.raw);
     // Un profilo senza collezionabili noti non vuol dire "mancano tutti".
     const known = found && Object.keys(found).length > 0;
     return compact({ nome: m.name, profilo_di_prova: p?.demo, gruppi: mapData(store, m.id, false).groups.map(g => {
@@ -399,14 +403,14 @@ function check(schema, value, where = '') {
   else if (schema.type === 'string' && value.length > 200) throw fail(`${at}: testo troppo lungo.`);
 }
 
-export async function runTool(store, name, args = {}) {
+export async function runTool(store, name, args = {}, who = null) {
   const t = TOOLS.find(x => x.name === name);
   const error = (msg) => ({ content: [{ type: 'text', text: msg }], isError: true });
   if (!t) return error(`Strumento sconosciuto: ${name}`);
   try {
     check(t.inputSchema, args);
     for (const k of t.inputSchema.required) if (typeof args[k] === 'string' && !args[k].trim()) throw fail(`"${k}" è vuoto.`);
-    let out = JSON.stringify(await t.run(store, args));
+    let out = JSON.stringify(await t.run(store, args, who));
     if (out.length > MAX_TEXT) out = `${out.slice(0, MAX_TEXT)}\n[Risposta tagliata: usa un filtro più stretto]`;
     return { content: [{ type: 'text', text: out }] };
   } catch (e) {

@@ -3,12 +3,13 @@
 // Le sessioni sopravvivono ai riavvii in un file cifrato (server/sessions.js).
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { getSession, addSession, removeSession, saveSessions, allSessions } from './sessions.js';
+import { getSession, addSession, removeSession, saveSessions, endSession, allSessions } from './sessions.js';
 
 const AUTHORIZE = 'https://www.bungie.net/it/OAuth/Authorize';
 const TOKEN = 'https://www.bungie.net/platform/app/oauth/token/';
 const COOKIE = 'bg_sid';
 const STATE_COOKIE = 'bg_state';
+const NEXT_COOKIE = 'bg_next'; // dove tornare dopo l'accesso: solo la pagina di consenso per Claude
 const SESSION_DAYS = 30;
 
 export function parseCookies(req) {
@@ -27,16 +28,22 @@ function cookie(req, name, value, maxAge) {
 }
 
 export const sessionOf = (req) => getSession(parseCookies(req)[COOKIE]);
+// Impronta del cookie di sessione, per legare un modulo a chi l'ha aperto.
+export const sessionTag = (req) => crypto.createHash('sha256').update(`modulo ${parseCookies(req)[COOKIE] || ''}`).digest('hex');
+const nextOf = (req) => {
+  const to = Buffer.from(parseCookies(req)[NEXT_COOKIE] || '', 'base64url').toString('utf8');
+  return /^\/oauth\/authorize\?[\x21-\x7e]*$/.test(to) ? to : '/#/me';
+};
 
 // Sessione aperta di un account preciso, la più recente: la usano gli strumenti per Claude, che non hanno il cookie.
 export const sessionOfAccount = (id) => allSessions().filter(s => s.membership?.membershipId === id).at(-1) || null;
 
 // 1. Il browser va su Bungie con uno "state" casuale, che torna indietro e si confronta col cookie (contro le richieste false).
-export function loginRedirect(req, res) {
+export function loginRedirect(req, res, next = '') {
   const state = crypto.randomBytes(16).toString('hex');
   res.writeHead(302, {
     Location: `${AUTHORIZE}?client_id=${encodeURIComponent(config.clientId)}&response_type=code&state=${state}`,
-    'Set-Cookie': cookie(req, STATE_COOKIE, state, 600),
+    'Set-Cookie': [cookie(req, STATE_COOKIE, state, 600), cookie(req, NEXT_COOKIE, Buffer.from(next).toString('base64url'), next ? 600 : 0)],
   });
   res.end();
 }
@@ -63,7 +70,11 @@ async function tokenRequest(params) {
 function renew(session) {
   session.renewing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh })
     .then(t => { Object.assign(session, t); saveSessions(); })
-    .catch(e => { throw e.rejected ? Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 }) : e; })
+    .catch(e => {
+      if (!e.rejected) throw e;
+      endSession(session);
+      throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
+    })
     .finally(() => { session.renewing = null; });
   return session.renewing;
 }
@@ -96,7 +107,7 @@ function pickMembership(r) {
 export async function loginCallback(req, res, url) {
   const state = parseCookies(req)[STATE_COOKIE];
   const fail = (msg) => {
-    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': cookie(req, STATE_COOKIE, '', 0) });
+    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': [cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
     res.end();
   };
   if (!state || state !== url.searchParams.get('state')) return fail('Richiesta di accesso non valida o scaduta: riprova.');
@@ -115,7 +126,7 @@ export async function loginCallback(req, res, url) {
     session.membership = pickMembership(r);
     if (!session.membership) return fail('Nessun account Destiny 2 collegato a questo account Bungie.');
     const sid = addSession(session, SESSION_DAYS);
-    res.writeHead(302, { Location: '/#/me', 'Set-Cookie': [cookie(req, COOKIE, sid, SESSION_DAYS * 86400), cookie(req, STATE_COOKIE, '', 0)] });
+    res.writeHead(302, { Location: nextOf(req), 'Set-Cookie': [cookie(req, COOKIE, sid, SESSION_DAYS * 86400), cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
     res.end();
   } catch (e) {
     console.error('Accesso Bungie non riuscito:', e.message);

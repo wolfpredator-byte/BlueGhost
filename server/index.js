@@ -16,6 +16,8 @@ import { planEquip, runPlan } from './equip.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, foundOf } from './maps.js';
+import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
+import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
 
 const isLocal = (req) => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
@@ -68,48 +70,71 @@ function serveMap(res, urlPath) {
 const canEditMaps = (req) => isLocal(req) && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
 
 // Claude come Spettro: stato e collegamento dell'account (dalla pagina), esecuzione degli strumenti (da server/mcp.js).
-let mcpLastUse = null;
-// The last few things Claude looked up, for the page's activity feed. Memory only, never on disk.
-const mcpRecent = [];
-const noteMcpCall = (name, args) => {
+// The last few things Claude looked up and the last build it prepared, for the page's feed and the site's Ghost.
+// Memory only, never on disk, and one per account: online nobody sees what someone else's Claude is doing.
+const mcpActivity = new Map(); // account, or 'local' for Claude on this computer
+const activityOf = (who) => { const a = mcpActivity.get(who); return { lastUse: a?.at || null, recent: a?.recent || [], build: a?.build || null }; };
+function noteMcpCall(who, name, args) {
+  const a = mcpActivity.get(who) || { recent: [], build: null };
   const title = TOOLS.find(t => t.name === name)?.annotations.title || name;
   const hint = Object.values(args || {}).find(v => typeof v === 'string' && v.trim())?.trim().slice(0, 48) || '';
-  mcpRecent.unshift({ tool: name, title, hint, at: Date.now() });
-  mcpRecent.length = Math.min(mcpRecent.length, 8);
-};
-// The last build Claude prepared, so the site's Ghost can open it in the builder in one click. Memory only.
-let mcpLastBuild = null;
-const noteMcpBuild = (out) => {
+  a.at = Date.now();
+  a.recent = [{ tool: name, title, hint, at: a.at }, ...a.recent].slice(0, 8);
+  mcpActivity.delete(who);
+  mcpActivity.set(who, a);
+  if (mcpActivity.size > 500) mcpActivity.delete(mcpActivity.keys().next().value);
+}
+function noteMcpBuild(who, out) {
   try {
     const r = JSON.parse(out?.content?.[0]?.text || 'null');
-    const hash = /#\/b\?[^\s"]*/.exec(r?.link || '')?.[0];
-    if (out.isError || !hash) return;
+    const hash = /#\/b\?[^\s"]*/.exec(r?.link || '')?.[0], a = mcpActivity.get(who);
+    if (out.isError || !hash || !a) return;
     const b = r.build || {};
-    mcpLastBuild = { at: Date.now(), hash, nome: new URLSearchParams(hash.split('?')[1]).get('n') || '',
+    a.build = { at: Date.now(), hash, nome: new URLSearchParams(hash.split('?')[1]).get('n') || '',
       classe: b.classe || '', sottoclasse: b.sottoclasse || '', esotiche: [b.armatura_esotica, b.arma_esotica].filter(Boolean),
       scelte: (b.scelte || []).length, avvisi: (r.avvisi || []).length };
   } catch { /* not a build */ }
-};
+}
+async function runMcp(who, name, args, session = null) {
+  noteMcpCall(who, name, args);
+  const out = await runTool(store, name, args, session);
+  if (name === 'crea_build') noteMcpBuild(who, out);
+  return out;
+}
+// Claude collegato al sito online (server/mcp-remote.js): legge solo i dati della sessione legata al suo permesso.
+const NOT_READY = 'I dati di Destiny si stanno ancora scaricando: riprova tra poco.';
+const callRemote = async (name, args, session) => store ? runMcp(session.membership.membershipId, name, args, session)
+  : { content: [{ type: 'text', text: NOT_READY }], isError: true };
 async function mcpApi(req, res, what) {
   const local = canEditMaps(req);
   if (!what) {
-    if (!local) return send(res, 200, { local });
-    const { account } = mcpConfig(), session = sessionOf(req);
+    const session = sessionOf(req);
+    if (!local) {
+      const mine = session?.membership.membershipId;
+      return send(res, 200, { local, url: config.loginEnabled ? `${config.publicUrl}/mcp` : null, user: session?.user.name || null,
+        ...(mine ? { grants: grantsOf(mine), ...activityOf(mine) } : {}) });
+    }
+    const { account } = mcpConfig();
     return send(res, 200, { local, script: path.join(config.root, 'server', 'mcp.js'), linked: !!account, active: !!(account && sessionOfAccount(account)),
-      user: session?.user.name || null, mine: !!account && session?.membership.membershipId === account, lastUse: mcpLastUse, recent: mcpRecent, build: mcpLastBuild });
+      user: session?.user.name || null, mine: !!account && session?.membership.membershipId === account, ...activityOf('local') });
+  }
+  if (what === 'revoke' && req.method === 'POST') {
+    let from = '';
+    try { from = new URL(req.headers.origin).host; } catch { /* assente */ }
+    if (from !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+    const session = sessionOf(req);
+    if (!session) return send(res, 401, { error: 'Accedi con Bungie per gestire i collegamenti' });
+    const body = await readJson(req);
+    return revokeGrant(String(body?.id || ''), session.membership.membershipId) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Collegamento non trovato' });
   }
   if (!local || req.method !== 'POST') return send(res, 403, { error: 'Solo dal computer dove gira BlueGhost' });
   if (what === 'call') {
     // La chiave sta in un'intestazione: una pagina web aperta nel browser non può mandarla.
     if (req.headers.origin || !validKey(req.headers['x-blueghost-key'])) return send(res, 403, { error: 'Chiave non valida' });
-    if (!store) return send(res, 503, { error: 'I dati di Destiny si stanno ancora scaricando: riprova tra poco.' });
+    if (!store) return send(res, 503, { error: NOT_READY });
     try {
       const body = await readJson(req);
-      mcpLastUse = Date.now();
-      noteMcpCall(body?.name, body?.arguments);
-      const out = await runTool(store, body?.name, body?.arguments);
-      if (body?.name === 'crea_build') noteMcpBuild(out);
-      return send(res, 200, out);
+      return send(res, 200, await runMcp('local', body?.name, body?.arguments));
     } catch (e) {
       if (!e.status) throw e;
       return send(res, e.status, { error: e.message });
@@ -340,6 +365,7 @@ async function handler(req, res) {
       return loginRedirect(req, res);
     }
     if (url.pathname === '/auth/callback') return await loginCallback(req, res, url);
+    if (isRemotePath(url.pathname)) return await remote(req, res, url, callRemote);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
     else serveStatic(res, url.pathname);
@@ -356,7 +382,8 @@ const server = config.https
 server.listen(config.port, () => console.log(`BlueGhost su ${config.https ? 'https' : 'http'}://localhost:${config.port}${config.loginEnabled ? ' (accesso con Bungie attivo)' : ''}`));
 
 ensureMcpKey();
-setInterval(cleanSessions, 3600e3).unref();
+setInterval(() => { cleanSessions(); cleanGrants(); }, 3600e3).unref();
+setInterval(cleanRemote, 60e3).unref();
 const sessionStorage = checkStorage();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.

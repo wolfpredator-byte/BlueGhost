@@ -6,12 +6,12 @@ import http from 'node:http';
 import https from 'node:https';
 import readline from 'node:readline';
 import { config } from './config.js';
-import { TOOLS, INSTRUCTIONS, mcpConfig } from './mcp-tools.js';
+import { mcpConfig } from './mcp-tools.js';
+import { answer, rpcError } from './mcp-protocol.js';
 
-const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const OFF = 'BlueGhost non è acceso: la persona deve avviarlo con "npm start" nella cartella del progetto, poi si può riprovare.';
 
-const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 const problem = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
 function callSite(body) {
@@ -42,33 +42,16 @@ function callSite(body) {
 }
 
 async function handle(msg) {
-  if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.method !== 'string') {
-    // Le risposte (senza method) non si aspettano niente; il resto non è valido.
-    if (!msg || !('result' in msg || 'error' in msg)) send({ id: null, error: { code: -32600, message: 'Richiesta non valida' } });
-    return;
-  }
-  if (msg.id === undefined) return; // notifica
-  const { id, method, params = {} } = msg;
-  switch (method) {
-    case 'initialize': return send({ id, result: {
-      protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0],
-      capabilities: { tools: {} }, serverInfo: { name: 'blueghost', title: 'BlueGhost', version: '0.1.0' }, instructions: INSTRUCTIONS,
-    } });
-    case 'ping': return send({ id, result: {} });
-    case 'tools/list': return send({ id, result: { tools: TOOLS.map(({ run, ...t }) => t) } });
-    case 'tools/call':
-      if (!TOOLS.some(t => t.name === params.name)) return send({ id, error: { code: -32602, message: `Strumento sconosciuto: ${params.name}` } });
-      return send({ id, result: await callSite({ name: params.name, arguments: params.arguments || {} }) });
-    default: return send({ id, error: { code: -32601, message: `Metodo non supportato: ${method}` } });
-  }
+  const out = await answer(msg, (name, args) => callSite({ name, arguments: args }));
+  if (out) send(out);
 }
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;
   let msg;
-  try { msg = JSON.parse(line); } catch { return send({ id: null, error: { code: -32700, message: 'JSON non valido' } }); }
+  try { msg = JSON.parse(line); } catch { return send(rpcError(null, -32700, 'JSON non valido')); }
   handle(msg).catch((e) => {
     console.error(e);
-    if (msg?.id !== undefined) send({ id: msg.id, error: { code: -32603, message: 'Errore interno' } });
+    if (msg?.id !== undefined) send(rpcError(msg.id, -32603, 'Errore interno'));
   });
 });
