@@ -40,4 +40,7 @@ export const config = {
   demoProfile: process.env.DEMO_PROFILE || '',
 };
 config.https = process.env.HTTPS === '1' && fs.existsSync(config.httpsKey) && fs.existsSync(config.httpsCert);
+// Indirizzo con cui il sito si vede da fuori: per i link dati a Claude e per il suo accesso. Railway dà da solo il dominio.
+config.publicUrl = (process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+  : `${config.https ? 'https' : 'http'}://localhost:${config.port}`)).replace(/\/+$/, '');
 config.loginEnabled = !!(config.apiKey && config.clientId);

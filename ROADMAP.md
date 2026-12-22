@@ -86,5 +86,5 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
    *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.
    Manca: mettere i punti; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
-   *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, solo sul
-   proprio computer. Manca, per il sito pubblico: connettore remoto con accesso OAuth.
+   *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, sul
+   proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`). Manca: nomi inglesi online (oggi arrivano con il Compendium).

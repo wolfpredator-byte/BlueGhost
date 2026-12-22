@@ -1,9 +1,12 @@
 // Pagina "Claude come Spettro": collega BlueGhost a Claude con il server MCP locale (server/mcp.js).
+import { onlineBody, wireOnline } from './claude-online.js';
+
 export function createClaude({ $app, api, esc }) {
   async function view(error = '') {
     const s = await api('mcp');
     const head = `<h1 class="page-title">Claude come Spettro</h1>
       <p class="muted">Se usi Claude, può leggere il database, i tuoi personaggi e il deposito da BlueGhost e ragionarci con te: build, roll da tenere, cosa fare oggi, cosa manca per un titolo.</p>`;
+    if (!s.local && s.url) { $app.innerHTML = head + onlineBody(s, esc); wireOnline($app, () => view()); return; }
     if (!s.local) { $app.innerHTML = `${head}<div class="empty">Per ora funziona solo dal computer dove gira BlueGhost.</div>`; return; }
     const code = `claude mcp add --scope user blueghost -- node "${s.script}"`;
     const json = JSON.stringify({ mcpServers: { blueghost: { command: 'node', args: [s.script] } } }, null, 2);

@@ -1,35 +1,17 @@
 // Archivio delle sessioni: in memoria e, cifrato, in sessions.enc (data/, o il volume su Railway), così l'accesso sopravvive ai riavvii.
 // Sul disco non c'è mai niente di leggibile: i token sono cifrati (AES-256-GCM) e del cookie si tiene solo l'impronta.
 import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
+import { vault, hasSecret, sha256 as idOf } from './vault.js';
 
-const FILE = path.join(config.persistDir, 'sessions.enc');
+const box = vault('sessions.enc', 'sessions-v1', 'Sessioni');
 // La cache del profilo e dei venditori resta in memoria: si riscarica da Bungie.
 const KEEP = ['access', 'accessExp', 'refresh', 'refreshExp', 'user', 'memberships', 'membership', 'until'];
 
-// Senza un segreto non si salva niente: tenere la chiave accanto al file non proteggerebbe i token.
-const secret = config.sessionSecret || config.clientSecret;
-const key = secret ? Buffer.from(crypto.hkdfSync('sha256', secret, 'blueghost', 'sessions-v1', 32)) : null;
-
-const idOf = (sid) => crypto.createHash('sha256').update(sid).digest('hex');
 const expired = (s, now = Date.now()) => now > s.until || (now > s.accessExp && (!s.refresh || now > s.refreshExp));
 
-function load() {
-  if (!key || !fs.existsSync(FILE)) return new Map();
-  try {
-    const b = fs.readFileSync(FILE);
-    const d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12), { authTagLength: 16 });
-    d.setAuthTag(b.subarray(12, 28));
-    const list = JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
-    return new Map(list.filter(([, s]) => !expired(s)).map(([id, s]) => [id, { ...s, cache: null }]));
-  } catch (e) {
-    // File rovinato o segreto cambiato: si riparte da zero, bisogna solo accedere di nuovo.
-    console.error('Sessioni salvate non leggibili, si riparte da zero:', e.message);
-    return new Map();
-  }
-}
+const load = () => new Map(box.read().filter(([, s]) => !expired(s)).map(([id, s]) => [id, { ...s, cache: null }]));
 
 // Si leggono solo quando servono: server/mcp.js importa questo codice ma non deve né aprire né riscrivere il file del sito.
 let loaded = null;
@@ -37,17 +19,17 @@ const all = () => loaded ??= load();
 
 // Da chiamare dopo ogni cambiamento da ricordare (accesso, uscita, token rinnovati).
 export function saveSessions() {
-  if (!key) return;
-  try {
-    const list = [...all()].map(([id, s]) => [id, Object.fromEntries(KEEP.map(k => [k, s[k]]))]);
-    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const body = Buffer.concat([c.update(JSON.stringify(list), 'utf8'), c.final()]);
-    fs.mkdirSync(config.persistDir, { recursive: true });
-    fs.writeFileSync(`${FILE}.tmp`, Buffer.concat([iv, c.getAuthTag(), body]), { mode: 0o600 });
-    fs.renameSync(`${FILE}.tmp`, FILE);
-  } catch (e) {
-    console.error('Sessioni non salvate:', e.message); // il sito continua a funzionare con quelle in memoria
-  }
+  box.write([...all()].map(([id, s]) => [id, Object.fromEntries(KEEP.map(k => [k, s[k]]))]));
+}
+// Allunga una sessione ancora in uso (da Claude, che non ha il cookie).
+export function extendSession(session, days) {
+  session.until = Math.max(session.until, Date.now() + days * 86400e3);
+  saveSessions();
+}
+// Bungie non accetta più i suoi token: la sessione non serve più.
+export function endSession(session) {
+  session.until = 0;
+  saveSessions();
 }
 
 export function getSession(sid) {
@@ -70,9 +52,9 @@ export const allSessions = () => [...all().values()].filter(s => !expired(s));
 // 'volume' e 'disco' resistono ai riavvii; gli altri valori dicono perché l'accesso si perde.
 export function checkStorage() {
   let state = process.env.RAILWAY_VOLUME_MOUNT_PATH ? 'volume' : process.env.RAILWAY_ENVIRONMENT_ID ? 'manca il volume' : 'disco';
-  if (!key) state = 'manca il segreto';
+  if (!hasSecret) state = 'manca il segreto';
   else {
-    const probe = `${FILE}.prova`;
+    const probe = `${box.file}.prova`;
     try {
       fs.mkdirSync(config.persistDir, { recursive: true });
       fs.writeFileSync(probe, 'ok');
