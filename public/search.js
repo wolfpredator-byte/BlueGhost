@@ -63,7 +63,7 @@ export async function viewSearchPage(params, ctx) {
     return words.length ? String(name).split(new RegExp(`(${words.join('|')})`, 'gi')).map((t, i) => i % 2 ? `<mark>${esc(t)}</mark>` : esc(t)).join('') : esc(name);
   };
   const row = (r) => `<a class="sr-row" href="${defLink(r.tbl, r.id)}" data-key="${r.tbl}/${r.id}">${r.icon ? `<img src="${img(r.icon)}" alt="" loading="lazy">` : `<i aria-hidden="true">${esc((nameOf(r) || '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1).toUpperCase())}</i>`}
-    <span><b>${mark(nameOf(r) || r.id)}</b><small>${esc(sub(r))}${r.n > 1 ? `${sub(r) ? ', ' : ''}${r.n} versioni` : ''}</small></span></a>`;
+    <span><b>${mark(nameOf(r) || r.id)}</b><small>${r.name_en ? `${esc(r.name_en)}${sub(r) ? ' · ' : ''}` : ''}${esc(sub(r))}${r.n > 1 ? `${sub(r) ? ', ' : ''}${r.n} versioni` : ''}</small></span></a>`;
 
   // ---------- dati chiave ----------
   const clean = (t) => String(t || '').replace(/\[[^\]]+\]\s*/g, '').trim();

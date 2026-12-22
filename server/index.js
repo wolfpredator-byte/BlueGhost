@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { ensureManifest, readPointer, cleanupOld } from './manifest.js';
 import { Store } from './db.js';
 import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
+import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
 import { cleanSessions, checkStorage } from './sessions.js';
@@ -244,7 +245,7 @@ async function api(req, res, url) {
     return send(res, 200, await update(q.force === '1'));
   }
   if (parts[0] === 'status') {
-    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
+    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
   if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
@@ -465,8 +466,14 @@ setInterval(cleanRemote, 60e3).unref();
 const sessionStorage = checkStorage();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.
-updateClarity().then(() => updateCompendium());
-setInterval(() => updateClarity().then(() => updateCompendium()), config.checkIntervalHours * 3600e3);
+// I nomi inglesi vengono prima: servono al Compendium. Se Bungie non risponde si riprova dopo dieci minuti.
+const extras = async () => {
+  if (!await updateEnglish()) setTimeout(updateEnglish, 600e3).unref();
+  await updateClarity();
+  await updateCompendium();
+};
+extras();
+setInterval(extras, config.checkIntervalHours * 3600e3);
 
 // Usa subito i dati già scaricati, poi controlla se c'è una versione nuova.
 const existing = readPointer();
