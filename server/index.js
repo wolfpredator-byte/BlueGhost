@@ -9,7 +9,7 @@ import { Store } from './db.js';
 import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
-import { cleanSessions } from './sessions.js';
+import { cleanSessions, checkStorage } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
@@ -212,7 +212,7 @@ async function api(req, res, url) {
     return send(res, 200, await update(q.force === '1'));
   }
   if (parts[0] === 'status') {
-    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
+    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
   if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
@@ -357,6 +357,7 @@ server.listen(config.port, () => console.log(`BlueGhost su ${config.https ? 'htt
 
 ensureMcpKey();
 setInterval(cleanSessions, 3600e3).unref();
+const sessionStorage = checkStorage();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.
 updateClarity().then(() => updateCompendium());

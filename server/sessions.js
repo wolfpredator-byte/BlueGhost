@@ -66,6 +66,26 @@ export function removeSession(sid) {
 }
 export const allSessions = () => [...all().values()].filter(s => !expired(s));
 
+// Dove finiscono le sessioni, provando davvero a scrivere: si vede in /api/status e nel log all'avvio.
+// 'volume' e 'disco' resistono ai riavvii; gli altri valori dicono perché l'accesso si perde.
+export function checkStorage() {
+  let state = process.env.RAILWAY_VOLUME_MOUNT_PATH ? 'volume' : process.env.RAILWAY_ENVIRONMENT_ID ? 'manca il volume' : 'disco';
+  if (!key) state = 'manca il segreto';
+  else {
+    const probe = `${FILE}.prova`;
+    try {
+      fs.mkdirSync(config.persistDir, { recursive: true });
+      fs.writeFileSync(probe, 'ok');
+      fs.rmSync(probe);
+    } catch (e) {
+      state = 'non scrivibile';
+      console.error('Cartella delle sessioni non scrivibile:', e.message);
+    }
+  }
+  console.log(`Sessioni: ${state}, ${all().size} recuperate`);
+  return state;
+}
+
 // Sessioni scadute: via ogni ora. Lo avvia solo il sito.
 export function cleanSessions() {
   const before = all().size;

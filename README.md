@@ -88,7 +88,7 @@ Copia `.env.example` in `.env`: porta, lingua (`LOCALE`, predefinita `it`), chia
 Railway pubblica da solo ogni modifica che arriva in `main`.
 
 - **Volume** montato in `/app/storage`: conserva solo le sessioni, quindi basta il più piccolo. Senza, a ogni pubblicazione tutti devono
-  rientrare. Non montarlo in `/app/data`: il manifest occupa circa 500 MB (il doppio durante gli aggiornamenti) e si riscarica da solo.
+  rientrare. In `/api/status` la voce `sessions` deve valere `volume`. Non montarlo in `/app/data`: il manifest occupa circa 500 MB (il doppio durante gli aggiornamenti) e si riscarica da solo.
 - **Variabili**: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `BUNGIE_CLIENT_SECRET` e `SESSION_SECRET` (un testo lungo a caso; cambiandolo tutti
   devono rientrare). `HTTPS` e `DEMO_PROFILE` non servono; `COMPENDIUM` va lasciato spento finché manca il permesso dell'autore.
 - **App Bungie**: l'indirizzo di ritorno è `https://<dominio>/auth/callback`.
