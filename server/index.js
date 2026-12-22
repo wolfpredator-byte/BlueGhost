@@ -9,6 +9,7 @@ import { Store } from './db.js';
 import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
+import { cleanSessions } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
@@ -336,7 +337,7 @@ async function handler(req, res) {
   try {
     if (url.pathname === '/auth/login') {
       if (!config.loginEnabled) return send(res, 503, { error: 'Accesso con Bungie non configurato (BUNGIE_API_KEY e BUNGIE_CLIENT_ID nel .env)' });
-      return loginRedirect(res);
+      return loginRedirect(req, res);
     }
     if (url.pathname === '/auth/callback') return await loginCallback(req, res, url);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
@@ -355,6 +356,7 @@ const server = config.https
 server.listen(config.port, () => console.log(`BlueGhost su ${config.https ? 'https' : 'http'}://localhost:${config.port}${config.loginEnabled ? ' (accesso con Bungie attivo)' : ''}`));
 
 ensureMcpKey();
+setInterval(cleanSessions, 3600e3).unref();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.
 updateClarity().then(() => updateCompendium());

@@ -28,6 +28,8 @@ export const config = {
   // Accesso con Bungie (OAuth). Servono BUNGIE_API_KEY, BUNGIE_CLIENT_ID e, per un client "Confidential", BUNGIE_CLIENT_SECRET.
   clientId: process.env.BUNGIE_CLIENT_ID || '',
   clientSecret: process.env.BUNGIE_CLIENT_SECRET || '',
+  // Segreto con cui si cifrano le sessioni salvate. Se manca si usa BUNGIE_CLIENT_SECRET; cambiandolo tutti devono rientrare.
+  sessionSecret: process.env.SESSION_SECRET || '',
   // HTTPS (HTTPS=1): Bungie accetta solo indirizzi di ritorno https. Il certificato si crea con npm run cert.
   httpsKey: process.env.HTTPS_KEY || path.join(root, 'data', 'certs', 'localhost-key.pem'),
   httpsCert: process.env.HTTPS_CERT || path.join(root, 'data', 'certs', 'localhost-cert.pem'),
