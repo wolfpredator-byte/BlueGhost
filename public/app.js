@@ -1733,8 +1733,11 @@ async function dispatch(parts, params) {
   if (p0 === 'b') return viewBuilder(params);
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe') return maps.view(p1);
-  if (p0 === 'claude') return claude.view();
-  if (p0 === 'w' && isSpettroIdea(p1)) { const seq = routeSeq; return viewSpettroIdea(p1, { $app, api, esc, img, stale: () => seq !== routeSeq }); }
+  // Claude come Spettro: the living Ghost page. The old setup page stays at #/claude/classica.
+  if (p0 === 'claude' && p1 === 'classica') return claude.view();
+  const spettro = (v) => { const seq = routeSeq; return viewSpettroIdea(v, { $app, api, esc, img, stale: () => seq !== routeSeq }); };
+  if (p0 === 'claude') return spettro('spettro-vivo');
+  if (p0 === 'w' && isSpettroIdea(p1)) return spettro(p1);
   // Il mio Guardiano: schermo del personaggio con cambio classe e statistiche. Senza accesso, o senza personaggi, resta la vista classica.
   const guardian = (view, home) => {
     const seq = routeSeq;
