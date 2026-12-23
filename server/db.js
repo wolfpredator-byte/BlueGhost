@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { SECTIONS, TREES, sectionForItem } from './sections.js';
 import { KEYWORDS } from './keywords.js';
+import { englishExact, englishPartial, englishName } from './english.js';
 
 const KW_BY_ID = new Map(KEYWORDS.map(k => [k.id, k]));
 // Gruppi della pagina di una parola chiave, dalla sezione o dalla categoria del plug.
@@ -151,13 +152,35 @@ export class Store {
     return this.cat.prepare('SELECT tbl, id, name, description, icon, type_name FROM catalog WHERE id = ?').all(String(id));
   }
 
+  // Cerca per nome italiano. Un nome inglese completo vale quanto quello italiano; se non c'è niente, basta anche una parte.
   search(p) {
+    if (!p.q || /^\d+$/.test(p.q.trim())) return this.searchNames(p);
+    let keys = englishExact(p.q), res = this.searchNames(p, keys, keys);
+    if (!res.total) {
+      const part = englishPartial(p.q);
+      ({ keys } = part);
+      if (keys.length) res = this.searchNames(p, keys, part.first, true);
+    }
+    const matched = new Set(keys);
+    for (const r of res.rows) if (matched.has(`${r.tbl}/${r.id}`)) r.name_en = englishName(r.tbl, r.id);
+    return res;
+  }
+
+  // english: voci ("tabella/id") trovate con il nome inglese; best quelle da mettere in cima; only: cerca soltanto tra quelle.
+  searchNames(p, english = [], best = [], only = false) {
+    const IN = '(tbl, id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))', pack = (keys) => JSON.stringify(keys.map(k => k.split('/')));
     const where = [], args = [];
     if (p.tbl && !p.sec) { where.push('tbl = ?'); args.push(p.tbl); } // la sezione implica già la tabella (e usa il suo indice)
     if (p.q) {
       const q = p.q.trim();
       if (/^\d+$/.test(q)) { where.push('(id = ? OR name_lc LIKE ?)'); args.push(q, `%${q}%`); }
-      else for (const word of q.toLowerCase().split(/\s+/)) { where.push('name_lc LIKE ?'); args.push(`%${word}%`); }
+      else if (only) { where.push(IN); args.push(pack(english)); }
+      else {
+        const words = q.toLowerCase().split(/\s+/), all = words.map(() => 'name_lc LIKE ?').join(' AND ');
+        args.push(...words.map(w => `%${w}%`));
+        if (english.length) args.push(pack(english));
+        where.push(english.length ? `((${all}) OR ${IN})` : all);
+      }
     }
     if (!p.all) where.push("name <> '' AND redacted = 0");
     const intFilters = { itemType: 'item_type', subType: 'item_sub_type', tier: 'tier_type', cls: 'class_type', dmg: 'damage_type_hash' };
@@ -174,20 +197,20 @@ export class Store {
       tier: 'tier_type DESC, name_lc, id',
       type: 'type_name, name_lc, id',
       index: 'sort_index, id',
-      relevance: p.q ? 'CASE WHEN name_lc = ? THEN 0 WHEN name_lc LIKE ? THEN 1 ELSE 2 END, tbl <> \'DestinyInventoryItemDefinition\', length(name), name_lc' : 'name_lc, id',
+      relevance: p.q ? `CASE WHEN name_lc = ? OR ${IN} THEN 0 WHEN name_lc LIKE ? THEN 1 ELSE 2 END, tbl <> 'DestinyInventoryItemDefinition', length(name), name_lc` : 'name_lc, id',
     };
     let order = sorts[p.sort] || sorts.relevance;
-    const orderArgs = (order === sorts.relevance && p.q) ? [p.q.toLowerCase(), `${p.q.toLowerCase()}%`] : [];
+    const orderArgs = (order === sorts.relevance && p.q) ? [p.q.toLowerCase(), pack(best), `${p.q.toLowerCase()}%`] : [];
     const limit = Math.min(Number(p.limit) || 60, 500);
     const offset = Number(p.offset) || 0;
     const cols = 'tbl, id, name, description, icon, type_name, tier_name, tier_type, item_type, class_type, damage_type_hash, base_name, image, sec';
     if (p.dedupe) {
-      // Una sola voce per gruppo di versioni (stesso nome/tipo/rarità), scegliendo la principale.
-      const total = this.cat.prepare(`SELECT COUNT(DISTINCT base_key) AS n FROM catalog ${w}`).get(...args).n;
+      // Una sola voce per gruppo di versioni (stesso nome/tipo/rarità), scegliendo la principale. Chi non ha un gruppo vale da solo.
+      const total = this.cat.prepare(`SELECT COUNT(DISTINCT COALESCE(base_key, tbl || id)) AS n FROM catalog ${w}`).get(...args).n;
       const rows = this.cat.prepare(
         `SELECT ${cols}, variants FROM (
-           SELECT *, ROW_NUMBER() OVER (PARTITION BY base_key ORDER BY rank DESC, id) AS rn,
-                  COUNT(*) OVER (PARTITION BY base_key) AS variants
+           SELECT *, ROW_NUMBER() OVER (PARTITION BY COALESCE(base_key, tbl || id) ORDER BY rank DESC, id) AS rn,
+                  COUNT(*) OVER (PARTITION BY COALESCE(base_key, tbl || id)) AS variants
            FROM catalog ${w}) WHERE rn = 1 ORDER BY ${order} LIMIT ? OFFSET ?`
       ).all(...args, ...orderArgs, limit, offset);
       return { total, rows };

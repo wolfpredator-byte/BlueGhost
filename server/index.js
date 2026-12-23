@@ -7,15 +7,17 @@ import { config } from './config.js';
 import { ensureManifest, readPointer, cleanupOld } from './manifest.js';
 import { Store } from './db.js';
 import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
+import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
 import { cleanSessions, checkStorage } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
+import { armorMods, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
-import { mapList, mapData, savePoint, foundOf } from './maps.js';
+import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
 import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
 import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
@@ -65,12 +67,21 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-// Immagini delle mappe, estratte dal gioco: stanno in data/maps, fuori dal codice del sito.
+// Immagini delle mappe, estratte dal gioco: stanno in content/gioco/mappe.
 function serveMap(res, urlPath) {
   const name = /^\/maps\/([a-z-]+\.jpg)$/.exec(urlPath)?.[1];
-  const file = name && path.join(config.dataDir, 'maps', name);
+  const file = name && path.join(config.gameDir, 'mappe', name);
   if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Mappa non trovata' });
   res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
+  fs.createReadStream(file).pipe(res);
+}
+
+// Pezzi del Direttore, estratti dal gioco come le mappe (scripts/mapdump/direttore.ps1).
+function serveDirector(res, urlPath) {
+  const name = /^\/direttore\/([0-9A-F]{8}\.(?:png|jpg)|pezzi\.json)$/.exec(urlPath)?.[1];
+  const file = name && path.join(config.gameDir, 'direttore', name);
+  if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Immagine non trovata' });
+  res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : MIME[path.extname(name)], 'Cache-Control': name.endsWith('.json') ? 'no-cache' : 'max-age=86400' });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -193,6 +204,7 @@ async function equipApi(req, res, session, step) {
         plugs: (Array.isArray(body.subclass.plugs) ? body.subclass.plugs : []).slice(0, 30).map(p => ({ i: Number(p.i), hashes: (Array.isArray(p.hashes) ? p.hashes : []).map(String).filter(id).slice(0, 10) })),
       } : null,
       mods: (Array.isArray(body.mods) ? body.mods : []).map(Number).filter(m => Number.isInteger(m) && m >= 0 && m < 6).slice(0, 5),
+      armorMods: Object.fromEntries(Object.keys(MOD_CATEGORY).map(k => [k, (Array.isArray(body.armorMods?.[k]) ? body.armorMods[k] : []).map(String).filter(id).slice(0, 3)])),
     };
     const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
     s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
@@ -245,7 +257,7 @@ async function api(req, res, url) {
     return send(res, 200, await update(q.force === '1'));
   }
   if (parts[0] === 'status') {
-    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
+    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
   if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
@@ -313,6 +325,10 @@ async function api(req, res, url) {
           return send(res, e.status, { error: e.message });
         }
       }
+      if (parts[2] === 'points') {
+        const raw = canEditMaps(req) && rawPoints(parts[1]);
+        return raw ? send(res, 200, raw) : send(res, 404, { error: 'Mappa sconosciuta' });
+      }
       const map = mapData(store, parts[1], canEditMaps(req));
       return map ? send(res, 200, map) : send(res, 404, { error: 'Mappa sconosciuta' });
     }
@@ -327,8 +343,13 @@ async function api(req, res, url) {
       return send(res, 200, {
         subclasses: list({ sec: 'sottoclassi', secTab: 'sottoclassi', cls }),
         exoticArmor: list({ sec: 'armature', tier: 6, cls }),
-        exoticWeapons: list({ sec: 'armi', tier: 6 }),
+        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id) })),
+        mods: armorMods(store),
       });
+    }
+    case 'builder-weapon': {
+      const data = builderWeapon(store, parts[1]);
+      return data ? send(res, 200, data) : send(res, 404, { error: 'Arma non trovata' });
     }
     // Parole chiave di più oggetti insieme (?ids=a,b,c), per le sinergie del builder.
     case 'kwfor': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(Boolean).slice(0, 80).map(id => [id, store.keywordsFor(id)])));
@@ -456,6 +477,7 @@ async function handler(req, res) {
     if (isRemotePath(url.pathname)) return await remote(req, res, url, callRemote);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
+    else if (url.pathname.startsWith('/direttore/')) serveDirector(res, url.pathname);
     else serveStatic(res, url.pathname);
   } catch (e) {
     console.error(e);
@@ -475,8 +497,14 @@ setInterval(cleanRemote, 60e3).unref();
 const sessionStorage = checkStorage();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.
-updateClarity().then(() => updateCompendium());
-setInterval(() => updateClarity().then(() => updateCompendium()), config.checkIntervalHours * 3600e3);
+// I nomi inglesi vengono prima: servono al Compendium. Se Bungie non risponde si riprova dopo dieci minuti.
+const extras = async () => {
+  if (!await updateEnglish()) setTimeout(updateEnglish, 600e3).unref();
+  await updateClarity();
+  await updateCompendium();
+};
+extras();
+setInterval(extras, config.checkIntervalHours * 3600e3);
 
 // Usa subito i dati già scaricati, poi controlla se c'è una versione nuova.
 const existing = readPointer();

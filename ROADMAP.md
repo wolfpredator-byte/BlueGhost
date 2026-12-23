@@ -37,6 +37,9 @@ Decisioni prese il 21 dicembre 2026. La visione del prodotto è in [DESTINY_BUIL
    quello che si ottiene), classe o sottoclasse casuale, come il randomizer di DIM.
 7. **Mappe** (alla Braytech, ma di più): collezionabili e anche attività, venditori, punti di interesse, come una Google Maps di Destiny.
 8. **Lore**: lettura comoda dei libri.
+9. **Voto dei roll**: un grado per ogni arma (S god roll, A good roll, poi B, C, D, E, F), mostrato ovunque compare un'arma.
+10. **Companion**: una pagina da tenere aperta mentre si gioca, con i propri loadout e un avviso sonoro per ogni arma ottenuta e il suo grado.
+11. **Pulizia del deposito**: segna le armi da scartare in base al grado e ai filtri scelti.
 
 ## Dati oltre il manifest
 
@@ -73,18 +76,29 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    giusti), armatura ed arma esotica, sinergie della build ("si alimentano a vicenda", "manca chi la genera", "generate ma non
    sfruttate"), obiettivi per le sei statistiche e ottimizzatore sulle armature possedute (statistiche di base + frammenti +
    fino a 5 mod da +10, con i bonus dei set). Build nell'indirizzo, salvabili nel browser; dal profilo "Apri questa build nel
-   builder". Manca: armi non esotiche e mod di combattimento, mod di calibrazione delle armature di livello 5, costo di energia
-   delle mod, artefatto.
+   builder". Dal 23/12/2026 anche le altre armi con i perk scelti e le proprie copie a confronto, e le mod da combattimento con il
+   costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Manca: mod di
+   calibrazione delle armature di livello 5, manufatto stagionale, armi e mod in "crea_build" del server MCP.
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da
    farmare (serve una lista curata: Bungie dice cosa è disponibile, non cosa vale la pena).
    *Loadout equipaggiabili: prima versione* (`server/equip.js`): dal builder, armi, armature, sottoclasse con aspetti e frammenti e
-   mod da +10; prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti, mod di
-   combattimento, loadout del gioco.
+   mod (da +10 e da combattimento); prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti,
+   loadout del gioco.
    *Sfide: prima versione* (`public/sfide.js`, `server/challenges.js`): build e attività a caso (anche solo tra la propria roba), "da zero
    a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
    *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.
-   Manca: mettere i punti; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
+   Poi il Direttore uguale a quello del gioco (`public/direttore.js`), le immagini del gioco (`content/gioco`, pubblicate dal 23/12/2026), le icone e le posizioni prese dai file del gioco (`content/map-auto.json`).
+   L'editor a tavolozza (`public/mappe-editor.js`) serve all'autore per mettere i punti a mano: poi si pubblicano, e nessuno può spostarli.
+   Manca: posizioni di pochi collezionabili, delle zone e di parte delle attività; Marte e le destinazioni minori.
    *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, sul
-   proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`). Manca: nomi inglesi online (oggi arrivano con il Compendium).
+   proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`).
+
+7. Dopo il builder (idee dell'autore, 23 dicembre 2026), in quest'ordine perché ognuna usa la precedente:
+   - **Voto dei roll.** Grado da S a F per ogni arma posseduta, con il perché ("ha i due perk consigliati"). light.gg non mette a disposizione
+     i suoi voti: serve una fonte nostra, cioè liste di roll della community (da verificarne la licenza) più le correzioni dell'autore.
+   - **Pulizia del deposito.** Filtri (grado minimo, doppioni, tipo, elemento) e lista "da scartare" salvata sul sito, con le armi bloccate
+     o usate in una build sempre escluse. L'API di Bungie non permette di smontare: il sito segna e porta le armi sul personaggio, si smontano in gioco.
+   - **Companion.** Loadout pronti da equipaggiare e, rileggendo il profilo a intervalli, avviso sonoro con il grado di ogni arma nuova.
+     Che si stia giocando si può sapere: il profilo di Bungie dice l'attività in corso. Le novità arrivano con un po' di ritardo (da misurare).

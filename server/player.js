@@ -19,7 +19,7 @@ export const BUCKETS = {
 };
 const WEAPON_SLOTS = ['kinetic', 'energy', 'power'];
 const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
-const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) => [v, k]));
+export const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) => [v, k]));
 // Le sei statistiche delle armature (Armor 3.0), nell'ordine del gioco.
 export const ARMOR_STATS = [2996146975, 392767087, 1943323491, 1735777505, 144602215, 4244567218];
 
@@ -129,6 +129,9 @@ export function buildPlayer(store, raw) {
         return isPerkPlug(pe) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
       }).filter(Boolean);
     }
+    // Mod da combattimento montate (il builder le riprende da qui).
+    if (out.itemType === 2 && sk) out.mods = sk.filter(s => s.plugHash && /^enhancements\.v2_(?!general)/.test(def(ITEM, s.plugHash)?.plug?.plugCategoryIdentifier || '')
+      && def(ITEM, s.plugHash).plug.energyCost).map(s => String(s.plugHash >>> 0));
     // Armature: statistiche di base, cioè senza le mod (che il builder aggiunge da sé). Si sommano i plug dei tiri casuali,
     // dell'archetipo, del capolavoro e della calibrazione; se non ci sono (armature vecchie) si parte dal totale e si tolgono le mod.
     if (out.itemType === 2 && ARMOR_SLOTS.includes(out.slot) && sk) {

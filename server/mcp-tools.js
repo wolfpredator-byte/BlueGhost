@@ -9,6 +9,7 @@ import { rawProfile, buildPlayer, ARMOR_STATS, BUCKETS } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { attachClarity } from './clarity.js';
 import { attachCompendium } from './compendium.js';
+import { englishItems, englishName } from './english.js';
 import { mapList, mapData, foundOf } from './maps.js';
 import { SECTIONS } from './sections.js';
 
@@ -23,7 +24,7 @@ const SLOT_NAMES = Object.fromEntries(Object.entries(SLOTS).map(([k, v]) => [v, 
 const MAX_TEXT = 60000;
 
 export const INSTRUCTIONS = `BlueGhost è un sito su Destiny 2: con questi strumenti sei lo Spettro del Guardiano che ti parla.
-- Rispondi nella lingua della persona. Nomi e descrizioni sono in italiano; "cerca" e "scheda" capiscono spesso anche i nomi inglesi.
+- Rispondi nella lingua della persona. Nomi e descrizioni sono in italiano; "cerca", "scheda" e "crea_build" capiscono anche i nomi inglesi, utili per le build trovate online.
 - Parti dai dati degli strumenti, non dalla memoria: perk, numeri e rotazioni di Destiny cambiano spesso. Se un dato manca, dillo.
 - Per consigliare una build guarda prima cosa possiede davvero la persona (personaggi, inventario), poi le sinergie, poi usa "crea_build" e dalle il link.
 - Questi strumenti leggono soltanto. Per spostare o equipaggiare oggetti la persona apre il link del builder e conferma lì.
@@ -49,26 +50,8 @@ const link = (tbl, id) => siteUrl(`#/d/${tbl}/${id}`);
 const compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length)));
 const goals = (list) => (list || []).map(o => `${o.label || 'Obiettivo'}: ${o.progress}/${o.total}${o.complete ? ' (fatto)' : ''}`);
 
-// Nomi inglesi (data/names_en.json, scaricato con il Compendium): le build online sono quasi sempre in inglese.
-let english = { at: 0, items: {} };
-function fromEnglish(q) {
-  const st = fs.statSync(path.join(config.dataDir, 'names_en.json'), { throwIfNoEntry: false });
-  if (st && st.mtimeMs !== english.at) {
-    try { english = { at: st.mtimeMs, items: JSON.parse(fs.readFileSync(path.join(config.dataDir, 'names_en.json'), 'utf8')).items || {} }; } catch { /* file in scrittura */ }
-  }
-  return Object.hasOwn(english.items, q.toLowerCase().trim()) ? english.items[q.toLowerCase().trim()] : [];
-}
-
-function find(store, q, { sezione, tabella, limit = 20 } = {}) {
-  const filter = { sec: sezione, tbl: TABLES[tabella] };
-  const res = store.search({ q, ...filter, dedupe: 1, limit });
-  if (res.rows.length) return res;
-  // Nessun nome italiano: provo quello inglese, e dal nome italiano ritrovo la versione principale.
-  const names = new Set(fromEnglish(q).map(h => store.entry(ITEM, h)?.name).filter(Boolean));
-  const rows = [...names].flatMap(n => store.search({ q: n, ...filter, dedupe: 1, limit }).rows.filter(r => r.name === n));
-  return { total: rows.length, rows: rows.slice(0, limit) };
-}
-const row = (r) => compact({ id: r.id, nome: r.name, tipo: r.type_name, rarita: r.tier_name, categoria: r.tbl === ITEM ? null : r.tbl.replace(/^Destiny|Definition$/g, ''), classe: r.class_type < 3 && r.item_type === 2 ? CLASS_NAMES[r.class_type] : null });
+const find = (store, q, { sezione, tabella, limit = 20 } = {}) => store.search({ q, sec: sezione, tbl: TABLES[tabella], dedupe: 1, limit });
+const row = (r) => compact({ id: r.id, nome: r.name, nome_inglese: englishName(r.tbl, r.id), tipo: r.type_name, rarita: r.tier_name, categoria: r.tbl === ITEM ? null : r.tbl.replace(/^Destiny|Definition$/g, ''), classe: r.class_type < 3 && r.item_type === 2 ? CLASS_NAMES[r.class_type] : null });
 
 // Effetto di un perk: i numeri della community se ci sono, più la descrizione del gioco.
 const ELEMENTS = { arc: 'Arc', solar: 'Solar', void: 'Void', stasis: 'Stasis', strand: 'Strand' };
@@ -155,7 +138,7 @@ function itemCard(store, id) {
   const sockets = it.sockets.flatMap(c => c.sockets.map(s => ({ ...s, category: c.category })))
     .filter(s => !s.roll && s.plugs.some(p => p.type && !/^(Shader|Decoro|Modifica|Mod )/.test(p.type) && !p.tiered));
   return compact({
-    id: String(id), nome: def.displayProperties?.name, tipo: def.itemTypeDisplayName, rarita: def.inventory?.tierTypeName,
+    id: String(id), nome: def.displayProperties?.name, nome_inglese: englishName(ITEM, id), tipo: def.itemTypeDisplayName, rarita: def.inventory?.tierTypeName,
     descrizione: def.displayProperties?.description || def.flavorText, elemento: it.damageType?.name, contro_campioni: it.breakerType?.name,
     classe: kind === 2 && def.classType < 3 ? CLASS_NAMES[def.classType] : null,
     ...effects({ clarity: it.clarity, compendium: it.compendium, description: '' }),
@@ -174,7 +157,7 @@ function itemCard(store, id) {
 function activityCard(store, id) {
   const def = store.getDef(ACTIVITY, id), a = store.activity(def);
   return compact({
-    id: String(id), nome: def.displayProperties?.name, descrizione: def.displayProperties?.description, tipo: a.type?.name,
+    id: String(id), nome: def.displayProperties?.name, nome_inglese: englishName(ACTIVITY, id), descrizione: def.displayProperties?.description, tipo: a.type?.name,
     destinazione: a.destination?.name, luogo: a.place?.name, potere: def.activityLightLevel || null, giocatori: def.matchmaking?.maxParty || null,
     ricompense: a.rewards.map(r => r.name), modificatori: a.modifiers.map(m => `${m.name}: ${m.description || ''}`), link: link(ACTIVITY, id),
   });
@@ -187,7 +170,7 @@ const ofSubclass = (item) => item.sockets.flatMap(c => c.sockets).filter(s => s.
 function buildLink(store, a) {
   const cls = CLASSES[a.classe], notes = [];
   const byName = (list, q, label) => {
-    const n = norm(q), en = new Set(fromEnglish(q).map(h => norm(store.entry(ITEM, h)?.name)));
+    const n = norm(q), en = new Set(englishItems(q).map(h => norm(store.entry(ITEM, h)?.name)));
     const hit = list.find(x => norm(x.name) === n) || list.find(x => en.has(norm(x.name))) || list.find(x => norm(x.name).includes(n));
     if (!hit) notes.push(`Non trovo "${q}" (${label}): controlla il nome con "cerca" o "scheda".`);
     return hit;
@@ -241,7 +224,7 @@ const classArg = pick(Object.keys(CLASSES), 'Classe del personaggio. Se manca, l
 
 export const TOOLS = [
   tool('cerca', 'Cerca nel database', 'Cerca per nome armi, armature, perk, aspetti, frammenti, attività, trionfi e altro. Per i dettagli usa poi "scheda" con l\'id.', {
-    testo: text('Parole contenute nel nome, in italiano; se non trova niente prova il nome inglese completo'),
+    testo: text('Parole contenute nel nome, in italiano o in inglese'),
     sezione: pick(Object.keys(SECTIONS), 'Limita a una sezione del sito'),
     limite: count('Quanti risultati (predefinito 20)', 50),
   }, (store, a) => {
@@ -250,7 +233,7 @@ export const TOOLS = [
   }, ['testo']),
 
   tool('scheda', 'Scheda completa', 'Dettagli di un oggetto, un perk, una sottoclasse, un\'attività o un trionfo: statistiche, perk per colonna con gli effetti reali, sinergie, come si ottiene.', {
-    nome: text('Nome esatto, oppure id numerico dato da "cerca"'),
+    nome: text('Nome esatto (italiano o inglese), oppure id numerico dato da "cerca"'),
     tipo: pick(Object.keys(TABLES), 'Serve se lo stesso nome vale per cose diverse'),
   }, async (store, a, who) => {
     let id = a.nome.trim(), tbl, others = [];

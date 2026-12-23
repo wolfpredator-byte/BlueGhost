@@ -833,7 +833,8 @@ async function loadToday(charId = '') {
 // ---------- equipaggia la build ----------
 // Pezzi da equipaggiare: quelli del set scelto (ids), più le esotiche scelte nel builder se le possiedi.
 // Un'esotica scelta prende il posto del pezzo nello stesso slot e di un'altra esotica dello stesso tipo.
-function buildPieces(profile, cls, ids, exoticNames) {
+// guns: le altre armi del builder; tra le tue copie si prende quella con più perk tra quelli scelti.
+function buildPieces(profile, cls, ids, exoticNames, guns = []) {
   const all = [...profile.vault, ...profile.characters.flatMap(c => [...c.weapons, ...c.armor, ...c.carried])]
     .filter(it => it.instanceId && SLOT_LABEL[it.slot] && (it.classType === cls || it.classType === 3));
   const byId = new Map(all.map(it => [it.instanceId, it]));
@@ -845,9 +846,18 @@ function buildPieces(profile, cls, ids, exoticNames) {
     const best = all.filter(it => it.name === name).sort((a, b) => strength(b) - strength(a))[0];
     if (best) list = [...list.filter(it => it.slot !== best.slot && !(it.tierType === 6 && it.itemType === best.itemType)), best];
   }
+  for (const g of guns) {
+    if (list.some(it => it.name === g.name)) continue;
+    const best = all.filter(it => it.name === g.name).sort((a, b) => perkMatch(g, b) - perkMatch(g, a) || (b.power || 0) - (a.power || 0))[0];
+    if (best) list = [...list.filter(it => it.slot !== best.slot), best];
+  }
   const order = Object.keys(SLOT_LABEL);
   return { list: list.sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot)), lost };
 }
+
+// Quanti dei perk scelti ha la tua copia (per nome: la versione migliorata vale come quella base).
+const gunPerks = (g) => g.columns.map(c => c.plugs.find(p => p.hash === g.sel.get(c.i))).filter(Boolean);
+const perkMatch = (g, it) => gunPerks(g).filter(p => it.perks?.some(x => x.name === p.name)).length;
 
 const postJson = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -907,12 +917,13 @@ async function equipFlow(out, request) {
 
 // ---------- builder ----------
 // Tutta la build sta nell'indirizzo (#/b?c=classe&s=sottoclasse&p=plug&x=esotica armatura&w=esotica arma&t=obiettivi
-// &a=pezzi posseduti scelti&m=mod da +10),
+// &g=altre armi con i perk scelti&d=mod da combattimento, uno slot dopo l'altro&a=pezzi posseduti scelti&m=mod da +10),
 // così si condivide con un link. "Salva" la tiene anche in questo browser (localStorage).
 const BUILD_CLASSES = { 0: 'Titano', 1: 'Cacciatore', 2: 'Stregone' };
 const ARMOR_STATS = ['2996146975', '392767087', '1943323491', '1735777505', '144602215', '4244567218'];
 const ARMOR_STAT_NAMES = ['Armi', 'Salute', 'Classe', 'Granata', 'Super', 'Corpo a corpo'];
 const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
+const STAT_MOD_COST = 3, ARMOR_ENERGY = 10; // mod da +10; energia di un'armatura potenziata al massimo (11 al livello 5)
 const SAVED_KEY = 'bg-builds';
 const savedBuilds = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } };
 
@@ -936,6 +947,10 @@ function builderLinkFor(c) {
   const exo = c.armor.find(a => a.tierType === 6), exw = c.weapons.find(w => w.tierType === 6);
   if (exo) q.set('x', exo.hash);
   if (exw) q.set('w', exw.hash);
+  const guns = c.weapons.filter(w => w !== exw).map(w => [w.hash, (w.perks || []).map(p => p.hash).join('.')].filter(Boolean).join(':'));
+  if (guns.length) q.set('g', guns.join(','));
+  const mods = ARMOR_SLOTS.map(s => (c.armor.find(a => a.slot === s)?.mods || []).join('.'));
+  if (mods.some(Boolean)) q.set('d', mods.join('-'));
   const ids = [...c.weapons, ...c.armor].map(it => it.instanceId).filter(Boolean);
   if (ids.length) q.set('a', ids.join('.'));
   return `#/b?${q}`;
@@ -944,9 +959,11 @@ function builderLinkFor(c) {
 /**
  * Ottimizzatore: sceglie un pezzo per slot tra le armature possedute. Le statistiche di ogni pezzo sono quelle di base
  * (senza mod); a queste si aggiungono i bonus dei frammenti e fino a 5 mod da +10 (una per pezzo) per raggiungere gli obiettivi.
+ * used: energia già presa dalle mod da combattimento in ogni slot; dove non ne resta abbastanza, la mod da +10 non ci sta.
  * Ordine: prima i set che raggiungono gli obiettivi con meno mod, poi quelli con più punti totali (fino a 200 per statistica).
  */
-function optimizeArmor(pieces, { targets, bonus, exoticName }) {
+function optimizeArmor(pieces, { targets, bonus, exoticName, used = {} }) {
+  const fits = (p) => Math.max(ARMOR_ENERGY, p.energy?.capacity || 0) - (used[p.slot] || 0) >= STAT_MOD_COST;
   const exoticSlot = exoticName ? pieces.find(p => p.name === exoticName)?.slot : null;
   const weight = targets.map(t => (t > 0 ? 1 : 0.15));
   const slots = ARMOR_SLOTS.map(slot => {
@@ -973,11 +990,12 @@ function optimizeArmor(pieces, { targets, bonus, exoticName }) {
       mods += n;
       for (let k = 0; k < n; k++) modList.push(i);
     }
-    const feasible = mods <= 5;
+    const room = chosen.filter(fits).length;
+    const feasible = mods <= room;
     const final = sum.map((v, i) => v + modList.filter(m => m === i).length * 10);
     const score = (feasible ? 1e6 : 0) - mods * 1e4 + final.reduce((s, v) => s + Math.min(v, 200), 0);
     if (best.length === keep && score <= best[keep - 1].score) return;
-    best.push({ score, feasible, mods, modList, final, pieces: [...chosen] });
+    best.push({ score, feasible, mods, room, modList, final, pieces: [...chosen] });
     best.sort((a, b) => b.score - a.score);
     if (best.length > keep) best.pop();
   };
@@ -1004,6 +1022,17 @@ async function viewBuilder(params) {
   const x = data.exoticArmor.find(e => e.id === params.get('x'));
   const w = data.exoticWeapons.find(e => e.id === params.get('w'));
   const saved = savedBuilds();
+  // Altre armi: una per slot, e mai nello slot dell'arma esotica.
+  const asGun = (gun, perks = []) => gun && { ...gun, sel: new Map(gun.columns.flatMap(c => { const p = c.plugs.find(p => perks.includes(p.hash) || (p.enhanced && perks.includes(p.enhanced))); return p ? [[c.i, p.hash]] : []; })) };
+  const loadGun = (id, perks) => api(`builder-weapon/${id}`).then(g => asGun(g, perks), () => null);
+  const guns = new Map();
+  for (const g of await Promise.all((params.get('g') || '').split(',').filter(p => /^\d+(:[\d.]*)?$/.test(p)).slice(0, 3).map(p => loadGun(p.split(':')[0], (p.split(':')[1] || '').split('.'))))) {
+    if (g?.slot && g.tier_type !== 6 && g.slot !== w?.slot) guns.set(g.slot, g);
+  }
+  // Mod da combattimento: fino a 3 per pezzo, anche ripetute.
+  const modOf = (slot, h) => data.mods[slot].find(m => m.hashes.includes(h));
+  const mods = Object.fromEntries(ARMOR_SLOTS.map((s, i) => [s, ((params.get('d') || '').split('-')[i] || '').split('.').map(h => modOf(s, h)).filter(Boolean).slice(0, 3)]));
+  const usedBy = (s) => mods[s].reduce((a, m) => a + m.cost, 0);
 
   const pickList = (list, key, current, filterId) => `<input type="search" class="pick-filter" data-filter="${filterId}" placeholder="Filtra per nome">
     <div class="cards pick-list" id="${filterId}">${list.map(e => `<button type="button" class="card pickable ${current?.id === e.id ? 'sel' : ''}" data-pick="${key}" data-id="${e.id}" data-name="${esc(e.name.toLowerCase())}" style="--tier:${TIER_COLORS[6]}">
@@ -1018,7 +1047,7 @@ async function viewBuilder(params) {
     <section class="panel"><h3>1 · Classe</h3>
       <div class="tabs">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<a href="#/b?c=${k}" class="${Number(k) === cls ? 'on' : ''}">${l}</a>`).join('')}</div></section>
     <section class="panel"><h3>2 · Sottoclasse</h3>
-      <div class="cards">${data.subclasses.map(s => `<a class="card ${s.id === subHash ? 'sel' : ''}" href="#/b?c=${cls}&s=${s.id}${params.get('t') ? `&t=${params.get('t')}` : ''}">${icon(s)}<span class="card-t"><b>${esc(s.name)}</b></span></a>`).join('')}</div>
+      <div class="cards">${data.subclasses.map(s => `<a class="card ${s.id === subHash ? 'sel' : ''}" data-sub="${s.id}" href="#/b?c=${cls}&s=${s.id}">${icon(s)}<span class="card-t"><b>${esc(s.name)}</b></span></a>`).join('')}</div>
       ${sub ? `<div id="bSub">${socketBlock(sub)}</div><p id="bFrag" class="muted"></p>` : '<p class="muted">Scegli una sottoclasse per selezionare super, abilità, aspetti e frammenti.</p>'}</section>
     <section class="panel"><h3>3 · Armatura esotica</h3>
       ${x ? `<p>Scelta: <a href="${defLink(ITEM_TBL, x.id)}"><b>${esc(x.name)}</b></a> ${owned.has(x.name) ? '' : profile ? '<span class="tag">non ce l\'hai</span>' : ''} <button class="btn-sm" data-clear="x">Togli</button></p>` : ''}
@@ -1026,26 +1055,47 @@ async function viewBuilder(params) {
     <section class="panel"><h3>4 · Arma esotica</h3>
       ${w ? `<p>Scelta: <a href="${defLink(ITEM_TBL, w.id)}"><b>${esc(w.name)}</b></a> ${owned.has(w.name) ? '' : profile ? '<span class="tag">non ce l\'hai</span>' : ''} <button class="btn-sm" data-clear="w">Togli</button></p>` : ''}
       ${pickList(data.exoticWeapons, 'w', w, 'bExoW')}</section>
-    <section class="panel"><h3>5 · Sinergie della build</h3><div id="bSyn"><p class="muted">Scegli sottoclasse ed esotiche per vedere come si collegano.</p></div></section>
-    <section class="panel"><h3>6 · Statistiche e armature</h3>
-      <p class="muted">Quanto vuoi in ogni statistica (0–200). I frammenti scelti sono già contati; il builder aggiunge fino a 5 mod da +10, una per pezzo.</p>
+    <section class="panel"><h3>5 · Altre armi</h3>
+      <p class="muted">Una per slot, oltre all'esotica. I perk che scegli contano nelle sinergie${profile ? ', e per equipaggiare il builder prende la tua copia che ne ha di più' : ''}.</p>
+      <div id="bGuns"></div>
+      <input type="search" id="bGunQ" class="pick-filter" placeholder="Cerca un'arma per nome" aria-label="Cerca un'arma per nome">
+      <div class="cards pick-list" id="bGunList"></div></section>
+    <section class="panel"><h3>6 · Mod delle armature</h3>
+      <p class="muted">Fino a tre per pezzo, anche uguali. Ogni pezzo ha ${ARMOR_ENERGY} punti di energia quando è potenziato al massimo (11 se è di livello 5); una mod da +10 a una statistica ne usa ${STAT_MOD_COST}.</p>
+      <div id="bMods"></div></section>
+    <section class="panel"><h3>7 · Sinergie della build</h3><div id="bSyn"><p class="muted">Scegli sottoclasse, armi, esotiche e mod per vedere come si collegano.</p></div></section>
+    <section class="panel"><h3>8 · Statistiche e armature</h3>
+      <p class="muted">Quanto vuoi in ogni statistica (0–200). I frammenti scelti sono già contati; il builder aggiunge fino a 5 mod da +10, una per pezzo, dove le mod da combattimento lasciano abbastanza energia.</p>
       <form id="bTargets" class="targets">${ARMOR_STAT_NAMES.map((n, i) => `<label>${n}<input type="number" min="0" max="200" step="10" name="t${i}" value="${targets[i]}"></label>`).join('')}</form>
       ${profile ? `<p><button class="btn" id="bOpt">Trova le armature tra le tue</button></p><div id="bOptOut"></div>`
         : `<p class="muted">Per cercare tra le tue armature <a href="#/me">accedi con Bungie</a>.</p>`}</section>
-    ${profile ? `<section class="panel"><h3>7 · Equipaggia</h3><div id="bEq"></div><div id="bEqOut"></div></section>` : ''}
+    ${profile ? `<section class="panel"><h3>9 · Equipaggia</h3><div id="bEq"></div><div id="bEqOut"></div></section>` : ''}
     <section class="panel"><h3>Salva e condividi</h3>
       <form id="bSave" class="filters"><input name="name" placeholder="Nome della build (es. Cacciatore Vuoto invisibile)" value="${esc(params.get('n') || '')}">
       <button class="btn">Salva in questo browser</button><button type="button" class="btn" id="bCopy">Copia link</button></form></section>`;
 
   // Stato e indirizzo.
-  const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', t: targets.join('.'),
+  const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', g: '', d: '', t: targets.join('.'),
     a: /^[\d.]+$/.test(params.get('a') || '') ? params.get('a') : '', m: /^[0-5](\.[0-5]){0,4}$/.test(params.get('m') || '') ? params.get('m') : '' };
   const query = () => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(state)) if (v !== '' && v != null && !(k === 't' && /^0(\.0)*$/.test(v))) q.set(k, v);
     return q.toString();
   };
+  const gunsAndMods = () => {
+    state.g = [...guns.values()].map(g => [g.id, [...g.sel.values()].join('.')].filter(Boolean).join(':')).join(',');
+    state.d = ARMOR_SLOTS.some(s => mods[s].length) ? ARMOR_SLOTS.map(s => mods[s].map(m => m.hash).join('.')).join('-') : '';
+  };
+  gunsAndMods();
   const sync = () => history.replaceState(null, '', `#/b?${query()}`);
+  // Cambiando sottoclasse resta tutto il resto della build.
+  document.querySelectorAll('[data-sub]').forEach(a => a.onclick = (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (a.dataset.sub !== subHash) { state.s = a.dataset.sub; state.p = ''; }
+    location.hash = `#/b?${query()}`;
+  });
+  const chosenPieces = () => profile ? buildPieces(profile, cls, state.a ? state.a.split('.') : [], [x?.name, w?.name], [...guns.values()]) : { list: [], lost: 0 };
 
   // Sottoclasse: stesse regole del calcolatore (i frammenti dipendono dagli slot dati dagli aspetti).
   const sockets = sub ? sub.sockets.flatMap(c => c.sockets).filter(s => pickable(sub, s)) : [];
@@ -1075,6 +1125,8 @@ async function viewBuilder(params) {
         ...[...byType].map(([t, ns]) => `- ${t}: ${ns.join(', ')}`),
         x ? `- Armatura esotica: ${x.name}${profile && !owned.has(x.name) ? ' (non ce l\'ho)' : ''}` : '- Armatura esotica: da scegliere',
         w ? `- Arma esotica: ${w.name}${profile && !owned.has(w.name) ? ' (non ce l\'ho)' : ''}` : '- Arma esotica: da scegliere',
+        ...[...guns.values()].map(g => `- ${g.name} (${g.type_name})${gunPerks(g).length ? `: ${gunPerks(g).map(p => p.name).join(', ')}` : ''}`),
+        ...ARMOR_SLOTS.filter(s => mods[s].length).map(s => `- Mod ${SLOT_LABEL[s].toLowerCase()}: ${mods[s].map(m => m.name).join(', ')}`),
         goals.length ? `- Statistiche che voglio: ${goals.join(', ')}` : '', b.length ? `- Effetto dei frammenti: ${b.join(', ')}` : '',
         `Link: ${location.href.split('#')[0]}#/b?${query()}`].filter(Boolean).join('\n');
     };
@@ -1123,15 +1175,105 @@ async function viewBuilder(params) {
     renderSub();
   });
 
+  // Altre armi: quelle scelte, con le colonne di perk e le tue copie.
+  const ownedGuns = profile ? [...profile.vault, ...profile.characters.flatMap(c => [...c.weapons, ...c.carried])].filter(it => it.itemType === 3 && it.instanceId && SLOT_LABEL[it.slot]) : [];
+  const dropPiece = (slot) => { // toglie dai pezzi scelti quello dello slot
+    if (!state.a || !profile) return;
+    const inSlot = new Set(ownedGuns.filter(it => it.slot === slot).map(it => it.instanceId));
+    state.a = state.a.split('.').filter(id => !inSlot.has(id)).join('.');
+  };
+  const gunsChanged = () => { gunsAndMods(); sync(); renderGuns(); renderSynergies(); renderEquip(); };
+  const renderGuns = () => {
+    const box = document.getElementById('bGuns');
+    box.innerHTML = [...guns.values()].map(g => {
+      const mine = ownedGuns.filter(it => it.name === g.name).sort((a, b) => perkMatch(g, b) - perkMatch(g, a) || (b.power || 0) - (a.power || 0));
+      const n = gunPerks(g).length, inUse = chosenPieces().list.find(it => it.name === g.name);
+      return `<div class="bgun" data-slot="${g.slot}"><div class="bgun-head">${icon(g)}<span><a href="${defLink(ITEM_TBL, g.id)}"><b>${esc(g.name)}</b></a>
+        <small class="muted">${esc(g.type_name)} · ${SLOT_LABEL[g.slot]}${profile && !mine.length ? ' · non ce l\'hai' : ''}</small></span> <button type="button" class="btn-sm" data-gun-del>Togli</button></div>
+        <div class="sockets">${g.columns.map(c => `<div class="socket"><div class="socket-head">${esc(c.plugs[0].type || 'Perk')}</div>${c.plugs.map(p => `<button type="button" class="plug ${g.sel.get(c.i) === p.hash ? 'sel' : ''} ${p.canRoll ? '' : 'retired'}" data-col="${c.i}" data-perk="${p.hash}" aria-pressed="${g.sel.get(c.i) === p.hash}" title="${esc(p.description || '')}">${icon(p, 'sm')}<span><b>${esc(p.name)}</b>${p.canRoll ? '' : '<small>non più ottenibile</small>'}</span></button>`).join('')}</div>`).join('')}</div>
+        ${mine.length ? `<details><summary>Le tue copie: ${mine.length}${n ? ` · la migliore ha ${perkMatch(g, mine[0])} dei ${n} perk scelti` : ''}</summary>
+          <div class="bgun-mine">${mine.map(it => `<div>${ownedCard(it, { where: n ? `${perkMatch(g, it)} perk su ${n}` : '' })}<button type="button" class="btn-sm" data-copy="${it.instanceId}">${it === inUse ? 'In uso · copia i perk' : 'Usa questa'}</button></div>`).join('')}</div></details>` : ''}</div>`;
+    }).join('');
+    box.querySelectorAll('.bgun').forEach(el => {
+      const g = guns.get(el.dataset.slot), open = () => { const d = document.querySelector(`#bGuns [data-slot="${g.slot}"] details`); if (d) d.open = true; };
+      el.querySelector('[data-gun-del]').onclick = () => { guns.delete(g.slot); dropPiece(g.slot); gunsChanged(); };
+      el.querySelectorAll('[data-perk]').forEach(b => b.onclick = () => {
+        const i = Number(b.dataset.col), was = el.querySelector('details')?.open, tops = [...el.querySelectorAll('.socket')].map(s => s.scrollTop);
+        if (g.sel.get(i) === b.dataset.perk) g.sel.delete(i); else g.sel.set(i, b.dataset.perk);
+        gunsChanged();
+        if (was) open();
+        const now = document.querySelector(`#bGuns [data-slot="${g.slot}"]`);
+        now.querySelectorAll('.socket').forEach((s, k) => { s.scrollTop = tops[k]; });
+        now.querySelector(`[data-perk="${b.dataset.perk}"][data-col="${i}"]`)?.focus({ preventScroll: true });
+      });
+      // La tua copia porta con sé i suoi perk (la versione può essere una ristampa diversa da quella cercata).
+      el.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+        const it = ownedGuns.find(o => o.instanceId === b.dataset.copy), fresh = await loadGun(it.hash, (it.perks || []).map(p => p.hash));
+        if (!fresh || !document.contains(el)) return;
+        dropPiece(g.slot);
+        guns.set(g.slot, fresh);
+        state.a = [...(state.a ? state.a.split('.') : []), it.instanceId].join('.');
+        gunsChanged(); open();
+      });
+    });
+  };
+  let gunTimer, gunAsk = 0;
+  document.getElementById('bGunQ').oninput = (e) => {
+    clearTimeout(gunTimer);
+    const q = e.target.value.trim(), ask = ++gunAsk, out = document.getElementById('bGunList');
+    if (q.length < 2) { out.innerHTML = ''; return; }
+    gunTimer = setTimeout(async () => {
+      const rows = (await api(`search?sec=armi&dedupe=1&limit=40&q=${encodeURIComponent(q)}`)).rows.filter(r => r.tier_type !== 6);
+      if (ask !== gunAsk || !document.contains(out)) return;
+      out.innerHTML = rows.map(r => `<button type="button" class="card pickable" data-gun="${r.id}" style="--tier:${TIER_COLORS[r.tier_type]}">${icon(r)}<span class="card-t"><b>${esc(r.name)}</b><small>${esc(r.type_name || '')}${owned.has(r.name) ? ' · ce l\'hai' : ''}</small></span></button>`).join('') || '<p class="muted">Nessuna arma non esotica con questo nome.</p>';
+      out.querySelectorAll('[data-gun]').forEach(b => b.onclick = async () => {
+        const g = await loadGun(b.dataset.gun);
+        if (!g?.slot || !document.contains(out)) return;
+        dropPiece(g.slot);
+        guns.set(g.slot, g);
+        gunsAndMods();
+        if (w?.slot === g.slot) { state.w = ''; location.hash = `#/b?${query()}`; return; } // prende il posto dell'esotica
+        e.target.value = ''; out.innerHTML = '';
+        gunsChanged();
+        document.querySelector(`#bGuns [data-slot="${g.slot}"]`).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }, 250);
+  };
+
+  // Mod delle armature, con l'energia di ogni pezzo.
+  const renderMods = () => {
+    const box = document.getElementById('bMods'), opened = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.slot));
+    const tops = Object.fromEntries([...box.querySelectorAll('details')].map(d => [d.dataset.slot, d.querySelector('.bmod-list').scrollTop]));
+    const list = chosenPieces().list;
+    box.innerHTML = ARMOR_SLOTS.map(s => {
+      const piece = list.find(it => it.slot === s), cap = Math.max(ARMOR_ENERGY, piece?.energy?.capacity || 0), used = usedBy(s);
+      return `<details class="bmod" data-slot="${s}" ${opened.has(s) ? 'open' : ''}><summary><b>${SLOT_LABEL[s]}</b> <span class="muted">energia ${used} di ${cap}${cap - used < STAT_MOD_COST ? ' · niente spazio per una mod da +10' : ''}${piece?.energy && piece.energy.capacity < used ? ` · il tuo pezzo oggi ne ha ${piece.energy.capacity}` : ''}</span>
+        <span class="bmod-sel">${mods[s].map((m, i) => `<button type="button" class="btn-sm" data-mod-del="${i}" title="Togli ${esc(m.name)}">${esc(m.name)} ×</button>`).join('')}</span></summary>
+        <div class="bmod-list">${data.mods[s].map(m => { const why = mods[s].length >= 3 ? 'Hai già tre mod su questo pezzo' : used + m.cost > cap ? 'Energia insufficiente' : ''; return `<button type="button" class="plug ${mods[s].includes(m) ? 'sel' : ''}" data-mod="${m.hash}" ${why ? `disabled title="${why}"` : ''}>${icon(m, 'sm')}<span><b>${esc(m.name)}</b><small>${m.cost} energia${m.cheap ? ` · ${m.cheap} con il manufatto` : ''}</small><small class="plug-desc">${esc(m.description || '')}</small></span></button>`; }).join('')}</div></details>`;
+    }).join('');
+    box.querySelectorAll('details').forEach(d => {
+      const s = d.dataset.slot, changed = () => { gunsAndMods(); sync(); renderMods(); renderSynergies(); renderEquip(); };
+      if (d.open) d.querySelector('.bmod-list').scrollTop = tops[s] || 0;
+      d.querySelectorAll('[data-mod-del]').forEach(b => b.onclick = (e) => { e.preventDefault(); mods[s].splice(Number(b.dataset.modDel), 1); changed(); });
+      d.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
+        mods[s].push(modOf(s, b.dataset.mod)); changed();
+        document.querySelector(`#bMods [data-slot="${s}"] [data-mod="${b.dataset.mod}"]`)?.focus({ preventScroll: true });
+      });
+    });
+  };
+
   // Sinergie: per ogni parola chiave, chi nella build la genera e chi ne approfitta.
   let synTimer;
   const renderSynergies = () => {
     clearTimeout(synTimer);
     synTimer = setTimeout(async () => {
       const parts = [...chosen().map(p => ({ id: p.hash, name: p.name, from: p.type || 'Sottoclasse' })),
-        ...(x ? [{ id: x.id, name: x.name, from: 'Armatura esotica' }] : []), ...(w ? [{ id: w.id, name: w.name, from: 'Arma esotica' }] : [])];
+        ...(x ? [{ id: x.id, name: x.name, from: 'Armatura esotica' }] : []), ...(w ? [{ id: w.id, name: w.name, from: 'Arma esotica' }] : []),
+        ...[...guns.values()].flatMap(g => [{ id: g.id, name: g.name, from: 'Arma' }, ...gunPerks(g).map(p => ({ id: p.hash, name: p.name, from: g.name }))]),
+        ...ARMOR_SLOTS.flatMap(s => [...new Set(mods[s])].map(m => ({ id: m.hash, name: m.name, from: 'Mod' })))];
       const box = document.getElementById('bSyn');
-      if (!box || !parts.length) return; // nel frattempo la pagina può essere cambiata
+      if (!box) return;
+      if (!parts.length) { box.innerHTML = '<p class="muted">Scegli sottoclasse, armi, esotiche e mod per vedere come si collegano.</p>'; return; } // nel frattempo la pagina può essere cambiata
       const kws = await api(`kwfor?ids=${parts.map(p => p.id).join(',')}`);
       const by = new Map();
       for (const p of parts) for (const k of kws[p.id] || []) {
@@ -1153,9 +1295,12 @@ async function viewBuilder(params) {
   };
 
   // Esotiche.
-  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { if (b.dataset.pick === 'x') state.m = ''; state[b.dataset.pick] = b.dataset.id; location.hash = `#/b?${query()}`; });
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { 
+    if (b.dataset.pick === 'x') state.m = '';
+    else { const slot = data.exoticWeapons.find(e => e.id === b.dataset.id)?.slot; guns.delete(slot); gunsAndMods(); } // l'esotica prende lo slot
+    state[b.dataset.pick] = b.dataset.id; location.hash = `#/b?${query()}`; });
   document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { state[b.dataset.clear] = ''; location.hash = `#/b?${query()}`; });
-  document.querySelectorAll('.pick-filter').forEach(inp => inp.oninput = () => {
+  document.querySelectorAll('.pick-filter[data-filter]').forEach(inp => inp.oninput = () => {
     const q = inp.value.trim().toLowerCase();
     document.querySelectorAll(`#${inp.dataset.filter} [data-name]`).forEach(c => { c.hidden = !!q && !c.dataset.name.includes(q); });
   });
@@ -1169,14 +1314,14 @@ async function viewBuilder(params) {
     const t = state.t.split('.').map(Number);
     const pieces = ownedArmorOf(profile, cls);
     const started = performance.now();
-    const { results, missing, exoticSlot } = optimizeArmor(pieces, { targets: t, bonus: bonus(), exoticName: x?.name });
+    const { results, missing, exoticSlot } = optimizeArmor(pieces, { targets: t, bonus: bonus(), exoticName: x?.name, used: Object.fromEntries(ARMOR_SLOTS.map(s => [s, usedBy(s)])) });
     const ms = Math.round(performance.now() - started);
     if (x && !exoticSlot) out.innerHTML = `<p class="muted">Non hai ${esc(x.name)}: cerco senza esotica obbligata.</p>`;
     else out.innerHTML = '';
     if (missing.length) { out.innerHTML += `<div class="empty">Ti mancano pezzi per: ${missing.map(s => SLOT_LABEL[s]).join(', ')}.</div>`; return; }
     out.innerHTML += `<p class="muted">${fmt(pieces.length)} armature di questa classe esaminate in ${ms} ms.
       ${results[0]?.feasible ? '' : '<b>Nessuna combinazione arriva a tutti gli obiettivi: ecco le più vicine.</b>'}</p>
-      ${results.map((r, n) => `<div class="opt-set"><h4>Set ${n + 1} ${r.feasible ? `· ${r.mods ? `${r.mods} mod` : 'senza mod'}` : `· mancano ${r.mods - 5} mod oltre le 5`}</h4>
+      ${results.map((r, n) => `<div class="opt-set"><h4>Set ${n + 1} ${r.feasible ? `· ${r.mods ? `${r.mods} mod` : 'senza mod'}` : `· servirebbero ${r.mods} mod da +10, ce ne stanno ${r.room}`}</h4>
         <div class="cards">${r.pieces.map(p => ownedCard(p, { where: p.base.map((v, i) => v ? `${ARMOR_STAT_NAMES[i]} ${v}` : '').filter(Boolean).join(' ') })).join('')}</div>
         <div class="opt-stats">${r.final.map((v, i) => `<span class="${v < t[i] ? 'low' : ''}"><small>${ARMOR_STAT_NAMES[i]}</small><b>${v}</b></span>`).join('')}</div>
         ${r.modList.length ? `<p class="muted">Mod: ${Object.entries(r.modList.reduce((a, i) => ({ ...a, [i]: (a[i] || 0) + 1 }), {})).map(([i, n]) => `${n} × ${ARMOR_STAT_NAMES[i]} +10`).join(', ')}.</p>` : ''}
@@ -1187,8 +1332,8 @@ async function viewBuilder(params) {
       const r = results[Number(b.dataset.set)];
       const weapons = buildPieces(profile, cls, state.a ? state.a.split('.') : [], []).list.filter(it => it.itemType === 3);
       state.a = [...weapons, ...r.pieces].map(it => it.instanceId).join('.');
-      state.m = r.modList.slice(0, 5).join('.');
-      sync(); renderEquip();
+      state.m = r.modList.slice(0, r.room).join('.');
+      sync(); renderMods(); renderEquip();
       document.getElementById('bEq').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }; });
   };
@@ -1200,18 +1345,22 @@ async function viewBuilder(params) {
     document.getElementById('bEqOut').innerHTML = '';
     const mine = profile.characters.filter(c => c.classType === cls);
     if (!mine.length) { box.innerHTML = `<p class="muted">Non hai un personaggio ${BUILD_CLASSES[cls]}.</p>`; return; }
-    const { list, lost } = buildPieces(profile, cls, state.a ? state.a.split('.') : [], [x?.name, w?.name]);
-    const mods = state.m ? state.m.split('.').map(Number) : [];
+    const { list, lost } = chosenPieces();
+    const statMods = state.m ? state.m.split('.').map(Number) : [];
     box.innerHTML = `${list.length ? `<div class="cards">${list.map(it => ownedCard(it)).join('')}</div>` : `<p class="muted">${sub ? 'Per ora solo la sottoclasse. ' : ''}Scegli un set qui sopra, oppure parti da <a href="#/me">Il mio Guardiano</a> con "Apri questa build nel builder".</p>`}
       ${lost ? `<p class="muted">${lost === 1 ? 'Un pezzo di questa build non è' : `${lost} pezzi di questa build non sono`} più tra i tuoi oggetti.</p>` : ''}
-      ${mods.length ? `<p class="muted">Mod da inserire: ${mods.map(m => `${ARMOR_STAT_NAMES[m]} +10`).join(', ')}.</p>` : ''}
+      ${statMods.length || ARMOR_SLOTS.some(s => mods[s].length) ? `<p class="muted">Mod da inserire: ${[...ARMOR_SLOTS.flatMap(s => mods[s].map(m => esc(m.name))), ...statMods.map(m => `${ARMOR_STAT_NAMES[m]} +10`)].join(', ')}.</p>` : ''}
+      ${[...guns.values()].filter(g => !list.some(it => it.name === g.name)).map(g => `<p class="muted">${esc(g.name)}: non ce l'hai, quindi non si può equipaggiare.</p>`).join('')}
       ${list.length || sub ? `<p>${mine.length > 1 ? `<select id="bEqChar" aria-label="Personaggio">${mine.map(c => `<option value="${c.id}">${esc(c.className)} ◆ ${c.light}</option>`).join('')}</select> ` : ''}<button type="button" class="btn" id="bEqPlan">Controlla cosa cambia</button></p>` : ''}`;
     const btn = document.getElementById('bEqPlan');
     if (btn) btn.onclick = () => equipFlow(document.getElementById('bEqOut'), {
-      character: document.getElementById('bEqChar')?.value || mine[0].id, items: list.map(it => it.instanceId), mods,
+      character: document.getElementById('bEqChar')?.value || mine[0].id, items: list.map(it => it.instanceId), mods: statMods,
+      armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])),
       subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null,
     });
   };
+  renderGuns();
+  renderMods();
   renderEquip();
 
   // Salva e condividi.
@@ -1219,7 +1368,7 @@ async function viewBuilder(params) {
     e.preventDefault();
     const name = e.target.name.value.trim() || `${BUILD_CLASSES[cls]} · ${sub?.name || 'senza sottoclasse'}`;
     const list = savedBuilds().filter(b => b.name !== name);
-    list.unshift({ name, q: query(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name].filter(Boolean).join(' · '), at: Date.now() });
+    list.unshift({ name, q: query(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name, ...[...guns.values()].map(g => g.name)].filter(Boolean).join(' · '), at: Date.now() });
     localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 50)));
     route();
   };
@@ -1825,7 +1974,7 @@ form.q.oninput = () => {
   if (q.length < 2) { box.hidden = true; return; }
   timer = setTimeout(async () => {
     const { rows } = await api(`search?${new URLSearchParams({ q, limit: 10 })}`);
-    box.innerHTML = rows.map(r => `<a href="${defLink(r.tbl, r.id)}">${icon(r, 'sm')}<span><b>${esc(r.name)}</b><small>${esc(r.type_name || tableInfo(r.tbl).label)}</small></span></a>`).join('')
+    box.innerHTML = rows.map(r => `<a href="${defLink(r.tbl, r.id)}">${icon(r, 'sm')}<span><b>${esc(r.name)}</b><small>${esc(r.name_en ? `${r.name_en} · ` : '')}${esc(r.type_name || tableInfo(r.tbl).label)}</small></span></a>`).join('')
       + `<a class="all" href="#/search?q=${encodeURIComponent(q)}">Tutti i risultati per “${esc(q)}” →</a>`;
     box.hidden = false;
   }, 180);
