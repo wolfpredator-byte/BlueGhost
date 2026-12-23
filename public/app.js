@@ -786,14 +786,30 @@ async function viewVault(params) {
   viewVaultPage(p, params, { $app, marks: junk?.marks || {}, esc, img, fmt, defLink, equipFlow, onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
-// Pulizia del deposito (cleanup.js): armi da scartare in base al voto e ai filtri.
+// Risposta che arriva una riga JSON alla volta.
+async function sendLines(path, body, onLine) {
+  const res = await postJson(path, body);
+  if (!res.ok) throw new Error((await res.json()).error);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (let done = false; !done;) {
+    const r = await reader.read();
+    done = r.done;
+    buf += dec.decode(r.value, { stream: !done });
+    const lines = buf.split('\n');
+    buf = done ? '' : lines.pop();
+    for (const l of lines) if (l.trim()) onLine(JSON.parse(l));
+  }
+}
+
+// Pulizia del deposito (cleanup.js): armi e armature da scartare in base a voto, livello, statistiche e filtri.
 async function viewCleanupPage(params) {
   if (!ME) await loadMe();
   if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
   const seq = routeSeq, p = await loadProfile(), first = await api('me/junk');
   if (seq !== routeSeq) return;
-  const post = async (body) => { const res = await postJson('me/junk', body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
-  viewCleanup(p, params, { $app, esc, img, defLink, equipFlow, first, post, localBuilds: savedBuilds(), onRefresh: async () => { await loadProfile(true); route(); } });
+  const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
+  viewCleanup(p, params, { $app, esc, img, defLink, first, post, send: sendLines, localBuilds: savedBuilds(), onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
 // ---------- cosa faccio oggi (home) ----------
