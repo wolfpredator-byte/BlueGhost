@@ -16,7 +16,7 @@ import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
-import { mapList, mapData, savePoint, foundOf } from './maps.js';
+import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
 import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
 import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
@@ -311,6 +311,10 @@ async function api(req, res, url) {
           if (!e.status) throw e;
           return send(res, e.status, { error: e.message });
         }
+      }
+      if (parts[2] === 'points') {
+        const raw = canEditMaps(req) && rawPoints(parts[1]);
+        return raw ? send(res, 200, raw) : send(res, 404, { error: 'Mappa sconosciuta' });
       }
       const map = mapData(store, parts[1], canEditMaps(req));
       return map ? send(res, 200, map) : send(res, 404, { error: 'Mappa sconosciuta' });

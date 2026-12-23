@@ -668,7 +668,6 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .map-side li.cur { outline: 1px solid var(--accent2); }
 .map-side summary { cursor: pointer; padding: 4px 0; }
 .map-side .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
-.map-new { display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 800px) { .map-wrap { grid-template-columns: minmax(0, 1fr); } .map-view { height: 60vh; min-height: 320px; } .map-side { max-height: none; } }
 
 /* Claude come Spettro (stile minimo) */

@@ -53,10 +53,11 @@ online va deciso come usarle. Nomi, venditori, attività e collezionabili vengon
   La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
 - **Cosmodromo**: la conversione non è sicura, quindi i punti non si vedono. Con l'editor vanno messi due forzieri o settori perduti lontani tra
   loro: gli altri si piazzano da soli (tratteggiati, perché stimati).
-- **Correzioni a mano**: vincono sulle posizioni del gioco. Dalla pagina di una mappa, aperta sul computer dove gira il sito, "Modifica i punti" permette di metterle con un clic.
-  Finiscono in `content/map-points.json`, da conservare: è lavoro fatto a mano.
-- **Attività**: il manifest dà la loro posizione sullo schermo del gioco. Messe a mano due attività lontane tra loro, le altre sono stimate
-  (cerchio tratteggiato).
+- **Editor** (`public/mappe-editor.js`): dalla pagina di una mappa, sul computer dove gira il sito, "Modifica i punti". Si prende un'icona dalla
+  tavolozza e si mette sulla mappa, poi si scrivono nome e nota. I punti si trascinano, si rinominano, cambiano icona e si tolgono; "Annulla"
+  torna indietro. Tutto finisce subito in `content/map-points.json`, che vince sulle posizioni del gioco: è lavoro fatto a mano, va conservato.
+  Per pubblicarlo basta metterlo nel commit. Online l'editor non esiste: il server rifiuta le modifiche che non vengono da questo computer.
+- **Tavolozza**: `public/icone-mappa/icone.json` (una riga per icona) più le icone di venditori e attività di Bungie.
 - **Rifare le immagini** (dopo un aggiornamento del gioco, con il gioco chiuso): serve [Charm](https://github.com/MontagueM/Charm) già
   configurato. Con `$env:CHARM` = cartella di Charm, compilare con `dotnet build -c Release scripts/mapdump` e copiare accanto
   all'eseguibile `DirectXTexNetImpl.dll` (in Charm, `runtimes/win-x64/native`); eseguire `mapdump.exe save <cartella>

@@ -41,7 +41,7 @@
 
 /* Segnaposto: rombo scuro con l'icona; settori perduti e forzieri solo l'icona, come nel gioco. */
 .mic { display: block; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
-.mk-zone { translate: 0 -26px; letter-spacing: .12em; text-transform: uppercase; }
+.mk-zone { letter-spacing: .12em; text-transform: uppercase; }
 .mk-zone.guess { background: none; border: 0; }
 .mk-ic { z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 0; background: none; color: #fff; }
 .mk-ic::before { content: ''; position: absolute; inset: 4px; background: color-mix(in srgb, var(--c) 34%, #0a0f17); border: 1.5px solid #dfe6f0; transform: rotate(45deg); box-shadow: 0 0 5px #000; }
@@ -61,3 +61,31 @@
 .map-world.far .mk-ic:not(.bare) { scale: .8; }
 .map-world.far .mk-ic em { display: none; }
 .map-side .mic, .map-side summary img { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; color: #dfe6f0; }
+.map-note { margin: 6px 0 0; white-space: pre-line; }
+
+/* Editor dei punti (mappe-editor.js). */
+.map-view.editing .mk { cursor: grab; touch-action: none; }
+.map-view.editing .mk-zone { padding: 4px 6px; border: 1px dashed rgba(223, 230, 240, .5); border-radius: 3px; }
+.map-view.editing .mk-zone.cur { border-color: #ffd166; color: #ffd166; }
+#mTools { display: flex; flex-direction: column; gap: 8px; }
+#mTools p { margin: 0 0 4px; }
+.ed-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-palette { max-height: 330px; overflow: auto; padding: 8px; background: rgba(8, 12, 20, .6); border: 1px solid var(--line); border-radius: 6px; }
+.ed-palette h3 { margin: 10px 0 6px; font-size: 13px; }
+.ed-palette h3:first-child { margin-top: 0; }
+.ed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }
+.ed-grid button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 6px 2px; background: none; border: 1px solid transparent; border-radius: 4px; color: #dfe6f0; cursor: grab; }
+.ed-grid button:hover { background: rgba(111, 195, 255, .1); }
+.ed-grid button[aria-pressed=true] { border-color: #ffd166; color: #ffd166; background: rgba(255, 209, 102, .1); }
+.map-side .ed-grid .mic { width: 28px; height: 28px; color: inherit; }
+.ed-grid img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
+.ed-text { font-size: 18px; font-weight: 700; line-height: 28px; }
+.ed-grid small { width: 100%; overflow: hidden; font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.ed-form { display: flex; flex-direction: column; gap: 8px; width: 256px; }
+.ed-form label:not(.check) { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.ed-form input:not([type=checkbox]), .ed-form textarea { width: 100%; font-size: 14px; }
+.ed-form textarea { box-sizing: border-box; padding: 7px 9px; background: var(--bg2); border: 1px solid var(--line2); border-radius: 6px; color: var(--text); font-family: inherit; resize: vertical; }
+.ed-form p { margin: 0; }
+.ed-head { display: flex; align-items: center; gap: 8px; }
+.ed-head b { flex: 1; }
+.ed-face .mic, .ed-face img { display: block; width: 24px; height: 24px; }
