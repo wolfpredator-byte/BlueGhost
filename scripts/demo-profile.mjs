@@ -134,7 +134,27 @@ function demoArtifact() {
   const a = world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(parse)[0];
   return a && { artifactHash: a.hash >>> 0, pointsUsed: 5, tiers: a.tiers.map((t, n) => ({ tierHash: t.tierHash, isUnlocked: n < 3, items: t.items.map((x, k) => ({ itemHash: x.itemHash >>> 0, isActive: k < [3, 2][n] })) })) };
 }
+// Dotazioni del gioco: quella che si ha addosso, una con pezzi del deposito e un perk diverso, una con un pezzo perso, il resto vuoto.
+function demoLoadouts(c) {
+  const UNSET = 2166136261, looks = ['Name', 'Icon', 'Color'].map(k => world.prepare(`SELECT json FROM DestinyLoadout${k}Definition`).all().map(parse).sort((a, b) => a.index - b.index));
+  const plugs = (id) => (sockets[id]?.sockets || []).map(s => s.plugHash || UNSET);
+  const kept = c.equipment.filter(i => [B.kinetic, B.energy, B.power, B.helmet, B.arms, B.chest, B.legs, B.classItem, B.subclass].includes(items.find(d => d.hash >>> 0 === i.itemHash >>> 0)?.inventory.bucketTypeHash));
+  const now = kept.map(i => ({ itemInstanceId: i.itemInstanceId, plugItemHashes: plugs(i.itemInstanceId) }));
+  const swap = now.map(x => ({ ...x }));
+  for (const [n, k] of [[0, 'kinetic'], [3, 'helmet'], [4, 'arms']]) {
+    const v = vault.find(i => { const d = items.find(d => d.hash >>> 0 === i.itemHash >>> 0); return d.inventory.bucketTypeHash === B[k] && d.inventory.tierType !== 6 && [3, c.character.classType].includes(d.classType); });
+    const at = swap.findIndex(x => items.find(d => d.hash >>> 0 === kept.find(i => i.itemInstanceId === x.itemInstanceId)?.itemHash >>> 0)?.inventory.bucketTypeHash === B[k]);
+    if (v) swap[at < 0 ? n : at] = { itemInstanceId: v.itemInstanceId, plugItemHashes: plugs(v.itemInstanceId) };
+  }
+  const mod = items.find(d => d.plug?.plugCategoryIdentifier === 'enhancements.v2_chest' && d.plug.energyCost)?.hash >>> 0;
+  const chest = swap.find(x => x.plugItemHashes.length && items.find(d => d.hash >>> 0 === kept.find(i => i.itemInstanceId === x.itemInstanceId)?.itemHash >>> 0)?.inventory.bucketTypeHash === B.chest);
+  if (chest) chest.plugItemHashes = chest.plugItemHashes.map((h, i) => i === 1 ? mod : h);
+  const lost = now.map((x, i) => i === 1 ? { ...x, itemInstanceId: '6917529999999999999' } : x);
+  const one = (n, list) => ({ nameHash: looks[0][n].hash, iconHash: looks[1][n].hash, colorHash: looks[2][n].hash, items: list });
+  return { loadouts: [one(0, now), one(4, swap), one(7, lost), ...Array.from({ length: 3 }, () => ({ nameHash: UNSET, iconHash: UNSET, colorHash: UNSET, items: Array.from({ length: 10 }, () => ({ itemInstanceId: '0', plugItemHashes: [] })) }))] };
+}
 const profile = {
+  characterLoadouts: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, demoLoadouts(c)])) },
   characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
   characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones(), seasonalArtifact: demoArtifact() }])) },
   profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },

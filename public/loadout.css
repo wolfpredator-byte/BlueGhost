@@ -1,0 +1,41 @@
+/* Loadout (loadout.js): stesso stile del deposito (vault.css). */
+.lo .vx-chip { font: 700 13px/1.4 var(--font); }
+.lo h2 { margin: 34px 0 14px; font: 800 24px Archivo, var(--font); font-stretch: 115%; }
+.lo h2 small { color: var(--dim); font-size: 15px; }
+.lo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); align-items: start; gap: 14px; }
+.lo-card { min-width: 0; padding: 16px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.lo-card.none { background: none; }
+.lo-card header { display: flex; align-items: center; gap: 12px; }
+.lo-card header > div { flex: 1; min-width: 0; }
+.lo-card h3 { margin: 0; font: 800 17px/1.25 Archivo, var(--font); overflow-wrap: anywhere; }
+.lo-card header small, .lo-n { color: var(--soft); font-size: 13px; }
+.lo-n { display: block; margin: 6px 0 0; }
+.lo-b { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: #ffffff0d center/cover; color: var(--dim); font: 800 16px Archivo, var(--font); }
+.lo-b img { width: 36px; height: 36px; }
+.lo-st { max-width: 46%; color: var(--soft); font: 700 12px/1.35 Archivo, var(--font); text-align: right; }
+.lo-st.on { padding: 4px 10px; border-radius: 999px; background: #7fd6a222; color: #7fd6a2; }
+.lo-strip { display: flex; flex-wrap: wrap; gap: 5px; margin: 14px 0; }
+.lo-i { width: 38px; height: 38px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #ffffff26; opacity: .5; }
+.lo-i.on { opacity: 1; box-shadow: 0 0 0 2px #7fd6a2; }
+.lo-i img { display: block; width: 100%; height: 100%; }
+.lo-a { display: flex; flex-wrap: wrap; gap: 6px; }
+.lo-card.none .lo-a { margin-top: 12px; }
+.lo-out:not(:empty) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.lo-tw { overflow-x: auto; }
+.lo-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.lo-t th, .lo-t td { padding: 7px 10px 7px 0; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.lo-t th { color: var(--soft); font-weight: 600; }
+.lo-t tr.on td { color: var(--dim); }
+.lo-c { display: flex; align-items: center; gap: 8px; }
+.lo-c img { flex: none; width: 26px; height: 26px; border-radius: 3px; }
+.lo-c small { color: var(--dim); white-space: nowrap; }
+.lo-imp { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lo-form { display: grid; gap: 14px; justify-items: start; }
+.lo-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+.lo-pick legend { margin-bottom: 6px; padding: 0; color: var(--soft); }
+.lo-pick label { position: relative; cursor: pointer; }
+.lo-pick input { position: absolute; opacity: 0; }
+.lo-pick img { display: block; width: 36px; height: 36px; border-radius: 6px; background: #ffffff0d; }
+.lo-pick input:checked + img { box-shadow: 0 0 0 2px var(--ink); }
+.lo-pick input:focus-visible + img { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 640px) { .lo .vx-head { flex-direction: column; align-items: flex-start; } .lo .vx-headr { justify-items: start; } .lo .vx-nav { flex-wrap: wrap; } }
