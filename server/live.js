@@ -30,7 +30,9 @@ function placeOf(store, raw) {
   const c = Object.values(raw.characters?.data || {}).sort((a, b) => String(b.dateLastPlayed).localeCompare(String(a.dateLastPlayed)))[0];
   if (!c) return null;
   const hash = raw.characterActivities?.data?.[c.characterId]?.currentActivityHash, d = hash && store.getDef('DestinyActivityDefinition', hash);
-  return { character: c.characterId, className: store.getDef('DestinyClassDefinition', c.classHash)?.displayProperties?.name || '', activity: d?.displayProperties?.name || '', lastPlayed: c.dateLastPlayed };
+  // Equipaggiare da fuori si può solo fuori dal gioco, in orbita (attività senza nome) o in uno spazio sociale (modalità 40).
+  const free = !hash || (!!d && (!d.displayProperties?.name || (d.activityModeTypes || []).includes(40)));
+  return { character: c.characterId, className: store.getDef('DestinyClassDefinition', c.classHash)?.displayProperties?.name || '', activity: d?.displayProperties?.name || (hash ? (d ? 'In orbita' : 'In attività') : ''), online: !!hash, free, lastPlayed: c.dateLastPlayed };
 }
 
 const brief = (R, w) => w && { id: w.instanceId, hash: w.hash, name: w.name, icon: w.icon, grade: w.grade, gearTier: w.gearTier, where: w.where, ...(w.itemType === 2 && { stats: R.stats(w), total: R.total(w) }) };

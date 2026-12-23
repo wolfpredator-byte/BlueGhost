@@ -15,6 +15,7 @@ import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from
 import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
 import { liveState, decide } from './live.js';
+import { advice } from './advice.js';
 import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
@@ -394,6 +395,7 @@ async function api(req, res, url) {
       try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
       if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
       try {
+        if (req.method !== 'POST' && parts[2] === 'advice') return send(res, 200, { demo, ...(await advice(store, session, q.c)) });
         if (req.method !== 'POST') return send(res, 200, { demo, ...(await liveState(store, session, q.v)) });
         const s = session || demoSession;
         if (s.running) return send(res, 409, { error: 'Sto già spostando o bloccando qualcosa: aspetta che finisca.' });

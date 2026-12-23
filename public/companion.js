@@ -4,7 +4,7 @@ import { fromQuery } from './loadout.js';
 
 const STATS = ['Armi', 'Salute', 'Classe', 'Granata', 'Super', 'Corpo a corpo'], MODE = { pve: 'PvE', pvp: 'PvP' };
 const EVERY = 15e3, IDLE = 60e3; // ogni quanto si chiede a Bungie: più di rado se non si gioca da un po'
-const SEEN = 'bg-companion-visti', SOUND = 'bg-companion-suono', VOICE = 'bg-companion-voce';
+const HIDE = 'bg-companion-nascosti', SEEN = 'bg-companion-visti', SOUND = 'bg-companion-suono', VOICE = 'bg-companion-voce';
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* memoria del browser piena o bloccata */ } };
 const pad = (id) => String(id || '').padStart(20, '0');
@@ -47,7 +47,7 @@ export function say(w) {
   return gun ? `Ne hai già una migliore${grade ? ` (${grade} in ${MODE[v.mode]})` : ''}` : `Superata da ${other}`;
 }
 
-export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, builds, equipFlow, who }) {
+export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, send, builds, equipFlow, who }) {
   let c = p.characters[0], items = first.items, version = first.v, place = first.place, next = Date.now() + EVERY, busy = false, fails = 0, checked = Date.now();
   const key = `${SEEN}:${who}`, fresh = new Map(), mine = new Map(); // fresh: id -> quando è arrivato; mine: decisioni prese qui, finché Bungie non si aggiorna
   let seen = read(key);
@@ -61,9 +61,10 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
         <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/companion" class="on">Companion</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia">Pulizia</a><a href="#/me/loadout">Loadout</a></nav></div></header>
     <div class="cm-cols">
       <section class="cm-left"><h2>Loadout</h2><div class="cm-lo"></div></section>
-      <section class="cm-right"><div class="cm-top"><h2>Appena ottenuto</h2><div class="cm-set">
+      <section class="cm-right"><div class="cm-wait" aria-live="polite"></div><div class="cm-top"><h2>Appena ottenuto</h2><div class="cm-set">
           <button type="button" class="vx-chip" data-sound></button><button type="button" class="vx-chip" data-voice></button></div></div>
-        <p class="cm-st"><i class="cm-dot"></i><span data-st></span></p><p class="cm-say" aria-live="polite"></p><ul class="cm-list"></ul></section>
+        <p class="cm-st"><i class="cm-dot"></i><span data-st></span></p><p class="cm-say" aria-live="polite"></p><ul class="cm-list"></ul><p class="cm-more"></p>
+        <h2 class="cm-h">Ti conviene</h2><div class="cm-adv"><p class="cm-none">Guardo cosa vendono i venditori e cosa danno le attività…</p></div></section>
     </div></div>`;
   const root = $app.querySelector('.cm'), $ = (s) => root.querySelector(s);
 
@@ -78,8 +79,104 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
     $('.cm-lo').querySelectorAll('li').forEach(li => li.querySelector('[data-use]').onclick = () => {
       const out = li.querySelector('.cm-out'), b = own.find(x => x.id === li.dataset.b);
       $('.cm-lo').querySelectorAll('.cm-out').forEach(o => { if (o !== out && !o.querySelector('[data-run]:disabled')) o.innerHTML = ''; });
-      equipFlow(out, b ? { character: c.id, items: b.f.ids, ...b.f.request } : { character: c.id, loadout: Number(li.dataset.g) }, { same: 'Hai già addosso tutto.' });
+      const request = b ? { character: c.id, items: b.f.ids, ...b.f.request } : { character: c.id, loadout: Number(li.dataset.g) };
+      if (place?.character === c.id && !place.free) askWait(out, { request, name: li.querySelector('b').textContent, who: c.className });
+      else equipFlow(out, request, { same: 'Hai già addosso tutto.' });
     });
+  };
+
+  // ---------- loadout in attesa ----------
+  // Durante un'attività Bungie non lascia equipaggiare da fuori: il cambio si tiene qui e parte appena il personaggio torna in orbita.
+  // Vive solo finché la pagina è aperta, e per due ore al massimo.
+  let wait = null, waitSay = '';
+  const drawWait = () => {
+    $('.cm-wait').innerHTML = wait ? `<p><b>${wait.busy ? 'Sto equipaggiando' : 'In attesa'}: ${esc(wait.name)}</b> su ${esc(wait.who)}. ${wait.busy ? '' : `${wait.tries ? 'Il gioco non lo permette ancora, riprovo tra poco.' : 'Parte appena torni in orbita o in uno spazio sociale: tieni aperta questa pagina.'} <button type="button" class="vx-chip" data-nowait>Annulla</button>`}</p>`
+      : waitSay ? `<p>${esc(waitSay)} <button type="button" class="vx-chip" data-nowait>Chiudi</button></p>` : '';
+    const b = $('[data-nowait]');
+    if (b) b.onclick = () => { wait = null; waitSay = ''; drawWait(); };
+  };
+  const askWait = async (out, w) => {
+    out.innerHTML = '<p class="muted">Controllo cosa cambia…</p>';
+    let plan;
+    try { plan = await post('me/equip/plan', w.request); } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+    if (!root.isConnected) return;
+    const list = (title, l) => l.length ? `<h4>${title}</h4><ul class="syn">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+    out.innerHTML = `${list('Non si può fare da qui', plan.problems)}${plan.steps.length ? `${list('Cosa cambia', plan.steps.map(x => x.text))}
+      <p class="muted">Sei in attività${place?.activity ? ` (${esc(place.activity)})` : ''}: adesso il gioco non permette il cambio.</p>
+      <p><button type="button" class="btn" data-q>${wait ? `Metti in attesa al posto di ${esc(wait.name)}` : 'Metti in attesa'}</button> <button type="button" class="btn" data-x>Annulla</button></p>` : plan.problems.length ? '' : '<p>Hai già addosso tutto.</p>'}`;
+    out.querySelector('[data-x]')?.addEventListener('click', () => { out.innerHTML = ''; });
+    out.querySelector('[data-q]')?.addEventListener('click', () => {
+      out.innerHTML = '';
+      if (wait?.busy) return;
+      wait = { ...w, at: Date.now(), tries: 0 }; waitSay = ''; drawWait(); runWait();
+    });
+  };
+  const runWait = async () => {
+    const w = wait;
+    if (!w || w.busy) return;
+    if (Date.now() - w.at > 2 * 3600e3) { wait = null; waitSay = `${w.name}: sono passate due ore, non è più in attesa.`; return drawWait(); }
+    if (place?.character === w.request.character && !place.free) return;
+    w.busy = true; drawWait();
+    let text, again = false;
+    try {
+      const plan = await post('me/equip/plan', w.request);
+      if (!plan.steps.length) text = plan.problems.length ? `${w.name}: ${plan.problems.join(' ')}` : `${w.name}: hai già addosso tutto.`;
+      else {
+        let end = null; const bad = [];
+        await send('me/equip/run', { id: plan.id }, (m) => { if (m.end) end = m; else if (!m.ok) bad.push(m.message); });
+        if (!end) throw new Error('collegamento interrotto, controlla in gioco');
+        if (end.error) throw new Error(end.error);
+        // Il profilo può dire "in orbita" un attimo prima o dopo del gioco: in quel caso si riprova.
+        again = bad.some(x => /in orbita/.test(x)) && ++w.tries < 8;
+        text = end.demo ? `${w.name}: profilo di prova, ho solo simulato il cambio.` : bad.length ? `${w.name}: non tutto è riuscito. ${[...new Set(bad)][0]}.` : `${w.name} equipaggiato su ${w.who}.`;
+      }
+    } catch (e) { text = `${w.name}: ${e.message}`; }
+    w.busy = false;
+    if (!root.isConnected) return;
+    if (!again && wait === w) { wait = null; waitSay = text; if (on.sound) play('look'); }
+    drawWait();
+  };
+
+  // ---------- ti conviene ----------
+  let tips = null, tipsAt = 0, tipsAll = false, tipsBusy = false;
+  const hidden = new Set((() => { try { return JSON.parse(read(HIDE)) || []; } catch { return []; } })());
+  const saveHidden = () => write(HIDE, JSON.stringify([...hidden].slice(-300)));
+  const until = (t) => new Date(t).toLocaleString('it-IT', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  const tip = (t) => {
+    const gun = t.itemType === 3, shop = t.from === 'vendor';
+    const link = defLink('DestinyInventoryItemDefinition', t.hash) + (shop && gun && t.plugs?.length ? `?r=${t.plugs.map(x => `${x.i}:${x.hash}`).join(',')}` : '');
+    const why = shop ? (t.tierType === 6 && t.verdict.is === 'first' ? 'Esotica che non hai tra i tuoi oggetti' : gun && t.verdict.is === 'first' ? 'Non hai nessuna copia' : say(t))
+      : gun ? (t.have ? (t.have === '?' ? 'La tua copia non ha un voto' : `La tua copia migliore è ${t.have}`) : 'Non hai nessuna copia')
+      : t.have != null ? `Ce l'hai solo ${t.have ? `di livello ${t.have}` : 'senza livello'}` : 'Pezzo del set che non hai';
+    const what = shop ? (gun ? t.perks.join(' · ') : t.stat.map((n, i) => [n, STATS[i]]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([n, k]) => `${k} ${n}`).join(' · ') + ` · Totale ${t.total}`)
+      : gun ? `Può uscire a caso. Cerca ${Object.entries(t.wish).map(([m, l]) => `${l.join(' + ')} (${MODE[m]})`).join(' oppure ')}` : 'Le statistiche sono casuali';
+    const cost = shop && t.costs.length ? `${t.costs.map(x => `${x.quantity.toLocaleString('it-IT')} ${x.name}`).join(', ')}${t.short ? ' (non ne hai abbastanza)' : ''}` : '';
+    return `<li class="cm-card tip" data-k="${esc(t.key)}"><img class="ic" src="${img(t.icon)}" alt="" loading="lazy"><div class="cm-t">
+      <em>${shop ? `${esc(t.places[0])}, fino a ${until(t.until)}` : esc(t.places.slice(0, 2).join(' oppure ')) + (t.places.length > 2 ? ` e altre ${t.places.length - 2}` : '')}</em>
+      <h3><a href="${link}">${esc(t.name)}</a>${gradeBadge(t.grade, esc)}</h3><p class="cm-v">${esc(why)}</p><p>${esc(what)}</p>
+      <p class="cm-d">${esc([t.type, t.gearTier && `livello ${t.gearTier}`, t.model, t.set?.name, cost].filter(Boolean).join(' · '))}</p></div>
+      <div class="cm-b"><button type="button" class="vx-chip" data-hide aria-label="${esc(`Non mi interessa: ${t.name}`)}">Non mi interessa</button></div></li>`;
+  };
+  const drawTips = () => {
+    if (!tips) return;
+    const list = tips.items.filter(t => !hidden.has(t.key)), show = tipsAll ? list : list.slice(0, 5), off = tips.items.length - list.length;
+    $('.cm-adv').innerHTML = `${tips.error ? `<p class="cm-none">${esc(tips.error)}</p>` : ''}${show.length ? `<ul>${show.map(tip).join('')}</ul>` : '<p class="cm-none">Per ora niente che ti serva davvero.</p>'}
+      <p class="cm-more">${list.length > show.length ? `<button type="button" class="vx-chip" data-all>Mostra gli altri ${list.length - show.length}</button>` : ''}${off ? `<button type="button" class="vx-chip" data-unhide>Rimetti i consigli nascosti (${off})</button>` : ''}</p>`;
+  };
+  $('.cm-adv').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if ('all' in b.dataset) tipsAll = true;
+    else if ('unhide' in b.dataset) { tips.items.forEach(t => hidden.delete(t.key)); saveHidden(); }
+    else { hidden.add(b.closest('[data-k]').dataset.k); saveHidden(); }
+    drawTips();
+  };
+  const loadTips = async () => {
+    if (tipsBusy) return;
+    tipsBusy = true; tipsAt = Date.now();
+    try { const r = await api(`me/live/advice?c=${encodeURIComponent(place?.character || '')}`); if (root.isConnected) { tips = r; drawTips(); } }
+    catch (e) { if (root.isConnected && !tips) $('.cm-adv').innerHTML = `<p class="cm-none">Consigli non disponibili: ${esc(e.message)}</p>`; }
+    tipsBusy = false;
   };
 
   // ---------- appena ottenuto ----------
@@ -102,7 +199,15 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
       <div class="cm-b">${s.mark === 'junk' ? '<span>Da scartare</span>' : s.lock ? '<span>Con lucchetto</span>' : ''}
         ${s.lock ? '' : `<button type="button" class="btn" data-do="keep" aria-label="${esc(`Tieni ${w.name}`)}">Tieni</button>`}${w.safe || s.mark === 'junk' ? '' : `<button type="button" class="btn" data-do="junk" aria-label="${esc(`Scarta ${w.name}`)}">Scarta</button>`}</div></li>`;
   };
-  const drawList = () => { $('.cm-list').innerHTML = items.map(card).join('') || '<li class="cm-none">Ancora niente da mostrare.</li>'; };
+  // Sempre tutti i nuovi, poi gli ultimi fino a cinque: il resto si apre a richiesta.
+  let more = false;
+  const drawList = () => {
+    const n = Math.max(5, items.filter(w => fresh.has(w.instanceId)).length), show = more ? items : items.slice(0, n);
+    $('.cm-list').innerHTML = show.map(card).join('') || '<li class="cm-none">Ancora niente da mostrare.</li>';
+    const m = root.querySelector('.cm-list + .cm-more');
+    m.innerHTML = items.length > show.length ? `<button type="button" class="vx-chip">Mostra gli altri ${items.length - show.length}</button>` : '';
+    if (m.firstChild) m.firstChild.onclick = () => { more = true; drawList(); };
+  };
   $('.cm-list').onclick = async (e) => {
     const b = e.target.closest('[data-do]');
     if (!b) return;
@@ -146,7 +251,7 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
   };
 
   // ---------- aggiornamento ----------
-  const idle = () => place?.lastPlayed && Date.now() - new Date(place.lastPlayed) > 30 * 60e3 && !place.activity;
+  const idle = () => place?.lastPlayed && Date.now() - new Date(place.lastPlayed) > 30 * 60e3 && !place.online && !wait;
   const drawStatus = (error) => {
     root.classList.toggle('off', !!error);
     $('[data-st]').textContent = error || `${[place?.className, place?.activity].filter(Boolean).join(' · ') || 'In attesa'}. Ultimo controllo ${clock(checked)}${idle() ? ', ogni minuto finché non giochi' : ''}`;
@@ -164,7 +269,9 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
         mark(); drawList();
         if (got.length) announce(got);
       }
-      drawStatus();
+      drawStatus(); runWait();
+      // I consigli si rifanno quando arriva qualcosa di nuovo, quando cambia personaggio e ogni quarto d'ora.
+      if (Date.now() - tipsAt > 15 * 60e3 || (!r.same && Date.now() - tipsAt > 30e3) || (tips?.character && place && tips.character !== place.character)) loadTips();
     } catch (e) { fails++; if (root.isConnected) drawStatus(`${e.message} Riprovo tra poco.`); }
     finally { busy = false; next = Date.now() + (fails ? Math.min(5 * 60e3, EVERY * 2 ** fails) : idle() ? IDLE : EVERY); }
   };
@@ -172,5 +279,5 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, bu
   const back = () => { if (!root.isConnected) return document.removeEventListener('visibilitychange', back); if (!document.hidden && !busy && Date.now() - checked > 5e3) refresh(); };
   document.addEventListener('visibilitychange', back);
 
-  drawLoadouts(); drawList(); drawStatus(); drawSet();
+  drawLoadouts(); drawList(); drawStatus(); drawSet(); loadTips();
 }

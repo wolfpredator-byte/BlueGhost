@@ -786,7 +786,7 @@ async function viewCompanionPage(params) {
   const seq = routeSeq, [p, builds] = await Promise.all([loadProfile(), accountBuilds()]), first = await api('me/live');
   if (seq !== routeSeq) return;
   const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
-  viewCompanion(p, first, { $app, esc, img, defLink, api, post, builds, equipFlow, who: ME.user?.name || 'prova' });
+  viewCompanion(p, first, { $app, esc, img, defLink, api, post, send: sendLines, builds, equipFlow, who: ME.user?.name || 'prova' });
 }
 
 async function viewVault(params) {
