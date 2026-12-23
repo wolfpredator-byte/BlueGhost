@@ -1,6 +1,6 @@
-# Unisce i pezzi estratti dal gioco (PNG chiamati come il loro hash) e crea le immagini di data/maps.
+# Unisce i pezzi estratti dal gioco (PNG chiamati come il loro hash) e crea le immagini di content/gioco/mappe.
 # Uso: pwsh scripts/mapdump/componi.ps1 -Da <cartella dei PNG> [-Solo zme,nessus]
-param([Parameter(Mandatory)][string]$Da, [string[]]$Solo, [string]$In = (Join-Path $PSScriptRoot '../../data/maps'))
+param([Parameter(Mandatory)][string]$Da, [string[]]$Solo, [string]$In = (Join-Path $PSScriptRoot '../../content/gioco/mappe'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $In = (New-Item -ItemType Directory -Force $In).FullName; $Da = (Resolve-Path $Da).Path
@@ -15,6 +15,7 @@ $mappe = @(
   @{ n = 'tronomondo'; w = 3950; h = 2855; t = @(, @('80C238EB', 0, 0)) }
   @{ n = 'neomuna'; w = 2897; h = 2415; t = @(, @('80C2354E', 0, 0)) }
   @{ n = 'torre'; w = 3500; h = 2333; t = @(, @('80C23AAD', 0, 0)) }
+  @{ n = 'frontiera'; w = 3648; h = 2052; t = @(, @('81335159', 0, 0)) }
   @{ n = 'kepler'; w = 3466; h = 3182; t = @(@('80C24032', 0, 0), @('80C24035', 1733, 0), @('80C24036', 0, 1591), @('80C24038', 1733, 1591)) }
   @{ n = 'pallido-cuore'; w = 8700; h = 3088; t = @(@('80C24068', 0, 0), @('80C2406B', 2700, 0), @('80C2406C', 5400, 0)) }
 )

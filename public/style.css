@@ -646,10 +646,6 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 @media (max-width: 600px) { .sf-rand tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); } .sf-rand th { width: 100%; } .sf-rand th, .sf-rand td { border: 0; } .sf-rand td:nth-child(2) { flex: 1; min-width: 0; } }
 
 /* mappe (meccaniche: stile minimo) */
-.map-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.map-card { display: flex; flex-direction: column; gap: 4px; color: var(--text); }
-.map-card img, .map-none { width: 100%; height: 150px; object-fit: cover; background: #080c14; border-radius: 4px; }
-.map-none { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
 .map-view { position: relative; height: calc(100vh - 230px); min-height: 420px; overflow: hidden; background: #080c14; border: 1px solid var(--line); border-radius: 6px; touch-action: none; cursor: grab; user-select: none; }
 .map-view.editing { cursor: crosshair; }
@@ -672,7 +668,6 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .map-side li.cur { outline: 1px solid var(--accent2); }
 .map-side summary { cursor: pointer; padding: 4px 0; }
 .map-side .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
-.map-new { display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 800px) { .map-wrap { grid-template-columns: minmax(0, 1fr); } .map-view { height: 60vh; min-height: 320px; } .map-side { max-height: none; } }
 
 /* Claude come Spettro (stile minimo) */

@@ -44,13 +44,33 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
 
 ## Mappe
 
-La pagina `#/mappe` usa le mappe del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
-online va deciso come usarle. Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
+La pagina `#/mappe` è il Direttore, uguale alla schermata Destinazioni del gioco. `public/direttore-scena.js` monta in WebGL i pezzi originali
+(`content/gioco/direttore`) nelle posizioni dello screenshot ufficiale a 1920×1080; `public/direttore.js` ha nomi, riquadro e collegamenti. Senza quei pezzi
+o senza WebGL si vede il Direttore disegnato da `public/direttore-disegnato.js`. Per rifare i pezzi:
+`pwsh scripts/mapdump/direttore.ps1 -Exe <mapdump.exe> -Out content/gioco/direttore`, dalla stessa cartella e con le stesse condizioni delle mappe (sotto).
+Giri dei pianeti e degli anelli, spostamento con il puntatore e riquadro sono misurati su una registrazione del gioco del 23/12/2026:
+i valori stanno in `SCENE` (`rot`, `turn`, `tilt`, `pitch`, `deep`), non cambiarli a occhio.
+La **distorsione** (linee rosse) cambia destinazione ogni ora. Il gioco non la comunica: ordine e ora di partenza sono in `direttore.js` (`RIFTS`),
+presi dalla community. Se il giro cambia, si corregge lì.
 
-- **Posizioni**: dalla pagina di una mappa, aperta sul computer dove gira il sito, "Modifica i punti" permette di metterle con un clic.
-  Finiscono in `content/map-points.json`, da conservare: è lavoro fatto a mano.
-- **Attività**: il manifest dà la loro posizione sullo schermo del gioco. Messe a mano due attività lontane tra loro, le altre sono stimate
-  (cerchio tratteggiato).
+Le icone sono in `public/icone-mappa` (origine e licenza in `LEGGIMI.md`). Le mappe sono quelle del gioco. Le immagini stanno in `content/gioco/mappe` e sono di Bungie
+(pubblicate per scelta dell'autore dal 23/12/2026). Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
+
+- **Posizioni del gioco**: `content/map-auto.json` contiene forzieri, settori perduti, atterraggi, venditori ed eventi pubblici, calcolati dalle
+  coordinate nei file del gioco. I collezionabili che nel manifest non hanno un luogo si trovano dentro gli oggetti delle mappe. Per rifarlo:
+  `node scripts/mapdump/posizioni.mjs --hash > hash.txt`, `mapdump.exe tabella luoghi.bin`,
+  `mapdump.exe raccolta "w64_(europa|luna|dreaming_city|throneworld|trident|schism|kepler)" hash.txt collezionabili.txt`,
+  `mapdump.exe oggetti "w64_(europa_0|luna_|dreaming_city|trident_0|kepler)" <tipi> oggetti.txt` (i tipi li stampa `node scripts/mapdump/serie.mjs --tipi`),
+  `node scripts/mapdump/serie.mjs luoghi.bin oggetti.txt collezionabili.txt` (si ferma se i numeri non combaciano) e infine
+  `node scripts/mapdump/posizioni.mjs luoghi.bin collezionabili.txt`. Restano senza posizione i bit 10–15, le figure
+  geometriche, le visioni e le falene (nei file si riconosce solo l'espositore) e ciò che sta in incursioni e missioni.
+  La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
+- **Cosmodromo**: la conversione viene da una registrazione del gioco: 16 icone su 16 cadono entro 3 pixel dai nostri punti.
+- **Editor** (`public/mappe-editor.js`): dalla pagina di una mappa, sul computer dove gira il sito, "Modifica i punti". Si prende un'icona dalla
+  tavolozza e si mette sulla mappa, poi si scrivono nome e nota. I punti si trascinano, si rinominano, cambiano icona e si tolgono; "Annulla"
+  torna indietro. Tutto finisce subito in `content/map-points.json`, che vince sulle posizioni del gioco: è lavoro fatto a mano, va conservato.
+  Per pubblicarlo basta metterlo nel commit. Online l'editor non esiste: il server rifiuta le modifiche che non vengono da questo computer.
+- **Tavolozza**: `public/icone-mappa/icone.json` (una riga per icona) più le icone di venditori e attività di Bungie.
 - **Rifare le immagini** (dopo un aggiornamento del gioco, con il gioco chiuso): serve [Charm](https://github.com/MontagueM/Charm) già
   configurato. Con `$env:CHARM` = cartella di Charm, compilare con `dotnet build -c Release scripts/mapdump` e copiare accanto
   all'eseguibile `DirectXTexNetImpl.dll` (in Charm, `runtimes/win-x64/native`); eseguire `mapdump.exe save <cartella>

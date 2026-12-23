@@ -16,7 +16,7 @@ import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
-import { mapList, mapData, savePoint, foundOf } from './maps.js';
+import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
 import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
 import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
@@ -65,12 +65,21 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-// Immagini delle mappe, estratte dal gioco: stanno in data/maps, fuori dal codice del sito.
+// Immagini delle mappe, estratte dal gioco: stanno in content/gioco/mappe.
 function serveMap(res, urlPath) {
   const name = /^\/maps\/([a-z-]+\.jpg)$/.exec(urlPath)?.[1];
-  const file = name && path.join(config.dataDir, 'maps', name);
+  const file = name && path.join(config.gameDir, 'mappe', name);
   if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Mappa non trovata' });
   res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
+  fs.createReadStream(file).pipe(res);
+}
+
+// Pezzi del Direttore, estratti dal gioco come le mappe (scripts/mapdump/direttore.ps1).
+function serveDirector(res, urlPath) {
+  const name = /^\/direttore\/([0-9A-F]{8}\.(?:png|jpg)|pezzi\.json)$/.exec(urlPath)?.[1];
+  const file = name && path.join(config.gameDir, 'direttore', name);
+  if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Immagine non trovata' });
+  res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : MIME[path.extname(name)], 'Cache-Control': name.endsWith('.json') ? 'no-cache' : 'max-age=86400' });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -312,6 +321,10 @@ async function api(req, res, url) {
           return send(res, e.status, { error: e.message });
         }
       }
+      if (parts[2] === 'points') {
+        const raw = canEditMaps(req) && rawPoints(parts[1]);
+        return raw ? send(res, 200, raw) : send(res, 404, { error: 'Mappa sconosciuta' });
+      }
       const map = mapData(store, parts[1], canEditMaps(req));
       return map ? send(res, 200, map) : send(res, 404, { error: 'Mappa sconosciuta' });
     }
@@ -447,6 +460,7 @@ async function handler(req, res) {
     if (isRemotePath(url.pathname)) return await remote(req, res, url, callRemote);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
+    else if (url.pathname.startsWith('/direttore/')) serveDirector(res, url.pathname);
     else serveStatic(res, url.pathname);
   } catch (e) {
     console.error(e);
