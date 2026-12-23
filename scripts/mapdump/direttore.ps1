@@ -1,6 +1,6 @@
-# Prepara i pezzi del Direttore (public/direttore-scena.js) in data/direttore.
-#   direttore.ps1 -Exe <mapdump.exe> -Out <data/direttore>      (con CHARM impostata, dalla cartella "run")
-#   direttore.ps1 -Da <cartella con i PNG già estratti> -Out <data/direttore>
+# Prepara i pezzi del Direttore (public/direttore-scena.js) in content/gioco/direttore.
+#   direttore.ps1 -Exe <mapdump.exe> -Out <content/gioco/direttore>      (con CHARM impostata, dalla cartella "run")
+#   direttore.ps1 -Da <cartella con i PNG già estratti> -Out <content/gioco/direttore>
 param([string]$Exe, [string]$Da, [Parameter(Mandatory)][string]$Out)
 Add-Type -AssemblyName System.Drawing
 $scena = (Get-Content "$PSScriptRoot/../../public/direttore-scena.js", "$PSScriptRoot/../../public/direttore.js" -Raw) -join "`n"

@@ -1,6 +1,6 @@
-# Unisce i pezzi estratti dal gioco (PNG chiamati come il loro hash) e crea le immagini di data/maps.
+# Unisce i pezzi estratti dal gioco (PNG chiamati come il loro hash) e crea le immagini di content/gioco/mappe.
 # Uso: pwsh scripts/mapdump/componi.ps1 -Da <cartella dei PNG> [-Solo zme,nessus]
-param([Parameter(Mandatory)][string]$Da, [string[]]$Solo, [string]$In = (Join-Path $PSScriptRoot '../../data/maps'))
+param([Parameter(Mandatory)][string]$Da, [string[]]$Solo, [string]$In = (Join-Path $PSScriptRoot '../../content/gioco/mappe'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $In = (New-Item -ItemType Directory -Force $In).FullName; $Da = (Resolve-Path $Da).Path

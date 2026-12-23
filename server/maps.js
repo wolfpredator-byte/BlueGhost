@@ -1,4 +1,4 @@
-// Mappe delle destinazioni. Le immagini vengono dai file del gioco (data/maps, vedi README) e non dal manifest;
+// Mappe delle destinazioni. Le immagini vengono dai file del gioco (content/gioco/mappe, vedi README) e non dal manifest;
 // nomi, collezionabili, venditori e attività sì. Le posizioni calcolate dai dati del gioco stanno in content/map-auto.json
 // (scripts/mapdump/posizioni.mjs), quelle messe o corrette con l'editor in content/map-points.json: vincono queste.
 import fs from 'node:fs';
@@ -75,8 +75,8 @@ function placesOf(m, manual, clean) {
 // clean: senza le posizioni automatiche.
 const ofMap = (id) => { const p = structuredClone(loadPoints()[id] || {}); return { ...(p.clean && { clean: true }), points: p.points || {}, custom: p.custom || [] }; };
 const imageOf = (m) => {
-  const st = fs.statSync(path.join(config.dataDir, 'maps', `${m.id}.jpg`), { throwIfNoEntry: false });
-  return st ? `/maps/${m.id}.jpg?v=${Math.round(st.mtimeMs)}` : null; // la versione evita che il browser mostri l'immagine vecchia
+  const st = fs.statSync(path.join(config.gameDir, 'mappe', `${m.id}.jpg`), { throwIfNoEntry: false });
+  return st ? `/maps/${m.id}.jpg?v=${st.size}` : null; // la versione evita che il browser mostri l'immagine vecchia
 };
 
 const built = new WeakMap(); // le voci cambiano solo con il manifest

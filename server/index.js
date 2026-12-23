@@ -65,10 +65,10 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-// Immagini delle mappe, estratte dal gioco: stanno in data/maps, fuori dal codice del sito.
+// Immagini delle mappe, estratte dal gioco: stanno in content/gioco/mappe.
 function serveMap(res, urlPath) {
   const name = /^\/maps\/([a-z-]+\.jpg)$/.exec(urlPath)?.[1];
-  const file = name && path.join(config.dataDir, 'maps', name);
+  const file = name && path.join(config.gameDir, 'mappe', name);
   if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Mappa non trovata' });
   res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
   fs.createReadStream(file).pipe(res);
@@ -77,7 +77,7 @@ function serveMap(res, urlPath) {
 // Pezzi del Direttore, estratti dal gioco come le mappe (scripts/mapdump/direttore.ps1).
 function serveDirector(res, urlPath) {
   const name = /^\/direttore\/([0-9A-F]{8}\.(?:png|jpg)|pezzi\.json)$/.exec(urlPath)?.[1];
-  const file = name && path.join(config.dataDir, 'direttore', name);
+  const file = name && path.join(config.gameDir, 'direttore', name);
   if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Immagine non trovata' });
   res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : MIME[path.extname(name)], 'Cache-Control': name.endsWith('.json') ? 'no-cache' : 'max-age=86400' });
   fs.createReadStream(file).pipe(res);

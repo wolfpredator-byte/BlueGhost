@@ -19,6 +19,8 @@ export const config = {
   // Dove stanno le cose che non si possono riscaricare (le sessioni). Su Railway è il volume, che dà da solo il suo percorso:
   // può essere piccolo, perché il manifest resta in dataDir e si riscarica.
   persistDir: process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(root, 'data'),
+  // Immagini estratte dal gioco (mappe e Direttore): fanno parte del codice, così arrivano anche online.
+  gameDir: path.join(root, 'content', 'gioco'),
   publicDir: path.join(root, 'public'),
   port: Number(process.env.PORT || 3000),
   locale: process.env.LOCALE || 'it',
