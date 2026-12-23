@@ -10,11 +10,11 @@ import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
 import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
-import { cleanSessions, checkStorage } from './sessions.js';
+import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
 import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
 import { listBuilds, changeBuilds } from './builds.js';
 import { publicToday, personalToday } from './today.js';
-import { planEquip, runPlan } from './equip.js';
+import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
@@ -211,8 +211,19 @@ async function equipApi(req, res, session, step) {
     const slot = (n) => Number.isInteger(n) && n >= 0 && n < 30;
     if (slot(body.loadout)) request.loadout = body.loadout;
     else if (slot(body.snapshot?.index)) request.snapshot = { index: body.snapshot.index, hashes: (Array.isArray(body.snapshot.hashes) ? body.snapshot.hashes : []).map(String).filter(id).slice(0, 3) };
-    const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
-    s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
+    request.guns = (Array.isArray(body.guns) ? body.guns : []).slice(0, 3).filter(g => id(g?.hash)).map(g => ({ hash: String(g.hash), perks: (Array.isArray(g.perks) ? g.perks : []).map(String).filter(id).slice(0, 10) }));
+    if (Array.isArray(body.pull)) request.pull = body.pull.map(String).filter(k => /^h?\d{1,20}$/.test(k)).slice(0, 30);
+    let ask = request;
+    if (body.undo) {
+      const old = s.undo?.[request.character];
+      if (!old) return send(res, 409, { error: 'Non c\'è un equipaggiamento di prima a cui tornare.' });
+      ask = restoreRequest(request.character, old.worn);
+    }
+    const raw = await rawProfile(session, true);
+    const { steps, problems } = planEquip(store, raw, ask);
+    // Quello che si ha addosso adesso: se il piano lo cambia, ci si può tornare.
+    const worn = steps.some(x => ['equip', 'plug', 'loadout'].includes(x.type)) ? wornState(store, raw, request.character) : null;
+    s.plan = { id: crypto.randomUUID(), at: Date.now(), request: ask, steps, worn };
     return send(res, 200, { id: s.plan.id, demo: !session, steps: steps.map(x => ({ type: x.type, text: x.text })), problems });
   }
   if (s.running) return send(res, 409, { error: 'Sto già equipaggiando una build: aspetta che finisca.' });
@@ -228,7 +239,15 @@ async function equipApi(req, res, session, step) {
       for (const [n] of plan.steps.entries()) { await new Promise(r => setTimeout(r, 150)); line({ step: n, ok: true }); }
       line({ end: true, demo: true });
     } else {
-      const { blocked } = await runPlan(session, plan.steps, (n, r) => line({ step: n, ...r }));
+      let changed = false;
+      const { blocked } = await runPlan(session, plan.steps, (n, r) => {
+        if (r.ok && plan.worn && !changed && ['equip', 'plug', 'loadout'].includes(plan.steps[n].type)) {
+          changed = true;
+          s.undo = { ...s.undo, [plan.request.character]: { at: Date.now(), worn: plan.worn } };
+          saveSessions();
+        }
+        line({ step: n, ...r });
+      });
       // Controllo finale sul profilo vero. Cambiando gli aspetti il gioco può svuotare dei frammenti: si rimettono una volta sola.
       let left = null;
       try {
@@ -241,7 +260,7 @@ async function equipApi(req, res, session, step) {
           left = planEquip(store, await rawProfile(session, true), plan.request).steps;
         }
       } catch { left = null; }
-      line({ end: true, left: left && left.map(x => x.text) });
+      line({ end: true, left: left && left.map(x => x.text), undo: changed });
     }
   } catch (e) {
     line({ end: true, error: e.message });
@@ -316,7 +335,7 @@ async function api(req, res, url) {
       try {
         const raw = await rawProfile(session, q.refresh === '1');
         if (parts[1] === 'today') return send(res, 200, { demo, ...(await personalToday(store, session, raw, q.c)) });
-        return send(res, 200, { demo, ...buildPlayer(store, raw) });
+        return send(res, 200, { demo, ...buildPlayer(store, raw), undo: Object.fromEntries(Object.entries((session || demoSession).undo || {}).map(([c, u]) => [c, u.at])) });
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }

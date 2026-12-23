@@ -24,7 +24,7 @@ export const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) =
 export const ARMOR_STATS = [2996146975, 392767087, 1943323491, 1735777505, 144602215, 4244567218];
 
 // Plug da mostrare come perk (voce del catalogo): niente mod, cosmetici e alloggiamenti vuoti.
-const PERK_CAT = /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/;
+export const PERK_CAT = /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/;
 export const isPerkPlug = (e) => !!e?.name && PERK_CAT.test(e.plug_cat || '') && !/vuot|empty/i.test(e.name);
 
 // Profilo grezzo: da Bungie (con la sessione) o, in sviluppo, dal file di prova DEMO_PROFILE.
@@ -98,19 +98,34 @@ const onLowest = (plain, n) => {
 };
 export const tuningDelta = (mod, plain) => mod?.low ? onLowest(plain, 1) : mod?.d || ARMOR_STATS.map(() => 0);
 const MASTERWORK = 'v460.plugs.armor.masterworks', MASTERWORK_MAX = 5;
-// Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione, il resto pesa e non serve.
-export function tuningPlugs(store, raw) {
+// Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione e i perk delle armi con più
+// di una scelta ({ id: { socket: [hash] } }), il resto pesa e non serve.
+function trimPlugs(store, raw) {
   const part = raw.itemComponents?.reusablePlugs;
   if (part && !part.trimmed) {
-    const mods = tuningMods(store), data = {};
+    const mods = tuningMods(store), data = {}, perks = {}, kinds = new Map();
+    const isPerk = (h) => {
+      if (!kinds.has(h)) kinds.set(h, isPerkPlug(store.entry(ITEM, h)));
+      return kinds.get(h);
+    };
+    const weapons = new Set([...itemsById(raw)].filter(([, it]) => store.getDef(ITEM, it.itemHash >>> 0)?.itemType === 3).map(([id]) => id));
+    for (const id of weapons) for (const [i, list] of Object.entries(part.data?.[id]?.plugs || {})) {
+      const ok = list.filter(p => p.canInsert && p.enabled && isPerk(p.plugItemHash >>> 0)).map(p => String(p.plugItemHash >>> 0));
+      if (ok.length > 1) (perks[id] ??= {})[i] = ok;
+    }
     for (const [id, { plugs }] of Object.entries(part.data || {})) for (const list of Object.values(plugs || {})) {
       if (list.some(p => mods[p.plugItemHash >>> 0])) data[id] = list.filter(p => p.canInsert && p.enabled).map(p => String(p.plugItemHash >>> 0)).filter(h => mods[h]);
     }
-    raw.itemComponents.reusablePlugs = { trimmed: true, data };
+    raw.itemComponents.reusablePlugs = { trimmed: true, data, perks };
   }
-  return raw.itemComponents?.reusablePlugs?.data || {};
+  return raw.itemComponents?.reusablePlugs || {};
 }
+export const tuningPlugs = (store, raw) => trimPlugs(store, raw).data || {};
+export const perkPlugs = (store, raw) => trimPlugs(store, raw).perks || {};
 
+export const POSTMASTER = 215593132;
+// Gli oggetti a pila (materiali) non hanno un'istanza: si riconoscono dal tipo.
+export const lostKey = (it) => it.itemInstanceId && String(it.itemInstanceId) !== '0' ? String(it.itemInstanceId) : `h${it.itemHash >>> 0}`;
 export function itemsById(raw) {
   const lists = [raw.profileInventory?.data?.items, ...[raw.characterInventories, raw.characterEquipment].flatMap(p => Object.values(p?.data || {}).map(c => c.items))];
   return new Map(lists.flatMap(l => l || []).filter(i => i.itemInstanceId).map(i => [String(i.itemInstanceId), i]));
@@ -147,7 +162,7 @@ export function loadoutLooks(store) {
 }
 
 export function buildPlayer(store, raw) {
-  const tunable = tuningPlugs(store, raw);
+  const tunable = tuningPlugs(store, raw), choices = perkPlugs(store, raw);
   const entry = (h) => store.entry(ITEM, h >>> 0);
   const def = (tbl, h) => store.getDef(tbl, h >>> 0);
   const nameOf = (tbl, h) => def(tbl, h)?.displayProperties?.name || '';
@@ -199,6 +214,11 @@ export function buildPlayer(store, raw) {
         const pe = entry(p.hash);
         return isPerkPlug(pe) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
       }).filter(Boolean);
+    }
+    // Perk che la copia ha ma non sono quelli attivi.
+    if (!as && choices[it.itemInstanceId]) {
+      const on = new Set(out.plugs?.map(x => x.hash));
+      out.alt = Object.values(choices[it.itemInstanceId]).flat().filter(h => !on.has(h)).map(h => ({ hash: h, name: entry(h).name }));
     }
     // Mod da combattimento montate (il builder le riprende da qui).
     if (out.itemType === 2 && sk) out.mods = sk.filter(s => s.plugHash && /^enhancements\.v2_(?!general)/.test(def(ITEM, s.plugHash)?.plug?.plugCategoryIdentifier || '')
@@ -260,7 +280,12 @@ export function buildPlayer(store, raw) {
       const inv = (raw.characterInventories?.data?.[id]?.items || []).map(it => ({ it, bucket: it.bucketHash }));
       const pursuits = inv.filter(x => x.bucket === BUCKETS.pursuits).map(x => item(x.it, uninst)).filter(Boolean);
       const carried = inv.filter(x => x.bucket !== BUCKETS.pursuits && x.bucket !== BUCKETS.consumables && x.bucket !== BUCKETS.mods)
-        .map(x => item(x.it, uninst)).filter(Boolean);
+        .map(x => { const o = item(x.it, uninst); return o && x.bucket === POSTMASTER ? { ...o, post: true } : o; }).filter(Boolean);
+      const lost = inv.filter(x => x.bucket === POSTMASTER).map(x => {
+        const e = entry(x.it.itemHash);
+        return e?.name && { key: lostKey(x.it), name: e.name, icon: e.icon, quantity: x.it.quantity, power: instances[x.it.itemInstanceId]?.primaryStat?.value,
+          stuck: !!def(ITEM, x.it.itemHash)?.doesPostmasterPullHaveSideEffects };
+      }).filter(Boolean);
       const titleDef = c.titleRecordHash ? def('DestinyRecordDefinition', c.titleRecordHash) : null;
       const bySlot = Object.fromEntries(equipped.map(e => [e.slot, e]));
       return {
@@ -282,6 +307,7 @@ export function buildPlayer(store, raw) {
         bounties: pursuits.filter(p => p.itemType === 26),
         quests: pursuits.filter(p => p.itemType !== 26),
         carried,
+        lost: { items: lost, size: def('DestinyInventoryBucketDefinition', POSTMASTER)?.itemCount || 21 },
         loadouts: gameLoadouts(store, raw, id).map(l => ({ ...l, items: l.items.map(x => {
           const it = byId.get(x.id);
           if (!it || !x.diff.length) return { id: x.id };

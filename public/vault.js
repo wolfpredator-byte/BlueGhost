@@ -1,6 +1,7 @@
 // Il deposito (#/me/deposito): every weapon and armor piece the player owns, in the vault or on a character.
 // Art panels per element (weapons) or class (armor) on top, a sticky filter bar, then art cards grouped by slot.
 // The filters live in the address (tipo, el, classe, rarita, dove, q) so a filtered view can be shared or reloaded.
+import { drawLost } from './lost.js';
 const KINETIC = '#dfe8f3';
 const ELEMENTS = { '3373582085': ['Cinetico', KINETIC], '2303181850': ['Arco', '#7aecf3'], '1847026933': ['Solare', '#f0631e'],
   '3454344768': ['Vuoto', '#b185df'], '151347233': ['Stasi', '#4d88ff'], '3949783978': ['Telascura', '#35e366'] };
@@ -12,7 +13,7 @@ const SLOTS = { armi: [['kinetic', 'Cinetiche'], ['energy', 'Energetiche'], ['po
   armature: [['helmet', 'Elmi'], ['arms', 'Guanti'], ['chest', 'Corazze'], ['legs', 'Gambali'], ['classItem', 'Oggetti di classe']] };
 const TIERS = [['6', 'Esotiche'], ['5', 'Leggendarie']];
 
-export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh }) {
+export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh, equipFlow }) {
   const items = gather(p);
   const link = (it) => defLink('DestinyInventoryItemDefinition', it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(x => `${x.i}:${x.hash}`).join(',')}` : '');
   const st = { kind: params.get('tipo') === 'armature' ? 'armature' : 'armi', el: params.get('el') || '', cls: params.get('classe') || '',
@@ -22,6 +23,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Deposito</h1></div>
       <div class="vx-headr"><p class="vx-sum">${fmt(items.length)} oggetti · ${n('armi')} armi · ${n('armature')} armature${p.demo ? ' · <span class="vx-demo">profilo di prova</span>' : ''}</p>
         <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito" class="on">Tutti gli oggetti</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
+    <div class="va-losts"></div>
     <div class="va-panels"></div>
     <div class="vx-bar"></div>
     <div class="va-body"></div>
@@ -29,6 +31,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
   const root = $app.querySelector('.vx');
   const panels = root.querySelector('.va-panels'), bar = root.querySelector('.vx-bar'), body = root.querySelector('.va-body');
   root.querySelector('.vx-refresh').onclick = onRefresh;
+  drawLost(root.querySelector('.va-losts'), p, { esc, img, equipFlow });
 
   // Panels: one per element (weapons) or class (armor), art from the strongest piece in it. Clicking filters, like the dots in the bar.
   const drawPanels = () => {
@@ -111,7 +114,7 @@ function gather(p) {
   return [
     ...p.vault.map(it => ({ ...it, where: 'Deposito' })),
     ...p.characters.flatMap(c => [...c.weapons, ...c.armor].map(it => ({ ...it, where: clsName(c), equipped: true }))),
-    ...p.characters.flatMap(c => c.carried.map(it => ({ ...it, where: clsName(c) }))),
+    ...p.characters.flatMap(c => c.carried.map(it => ({ ...it, where: it.post ? `Smarriti · ${clsName(c)}` : clsName(c) }))),
   ].filter(it => it.itemType === 2 || it.itemType === 3).map(it => {
     const weapon = it.itemType === 3;
     const el = ELEMENTS[it.elementHash] || ['Cinetico', KINETIC];

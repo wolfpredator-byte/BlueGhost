@@ -130,6 +130,23 @@ for (const [id, { sockets: list }] of Object.entries(sockets)) {
   const stat = pick(mods.map(plus).filter(Boolean));
   reusable[id] = { plugs: { [i]: mods.filter(d => !plus(d) || plus(d) === stat).map(d => ({ plugItemHash: d.hash >>> 0, canInsert: true, enabled: true })) } };
 }
+// Armi con due perk tra cui scegliere in ogni colonna casuale.
+for (const it of [...vault, ...hunter.equipment, ...warlock.equipment]) {
+  const d = items.find(x => x.hash >>> 0 === it.itemHash);
+  if (d.itemType !== 3) continue;
+  const plugs = {};
+  for (const [i, s] of d.sockets.socketEntries.entries()) {
+    const options = s.randomizedPlugSetHash ? plugSet(s.randomizedPlugSetHash) : [], now = sockets[it.itemInstanceId].sockets[i].plugHash;
+    if (options.length > 1) plugs[i] = [now, options.find(o => o.plugItemHash >>> 0 !== now).plugItemHash >>> 0].map(h => ({ plugItemHash: h, canInsert: true, enabled: true }));
+  }
+  reusable[it.itemInstanceId] = { plugs };
+}
+// Oggetti smarriti del Cacciatore: due pezzi, un materiale e uno che si ritira solo in gioco.
+const LOST = 215593132;
+for (const slot of ['kinetic', 'helmet']) hunter.pursuits.push({ ...own(ofBucket(B[slot], slot === 'helmet' ? 1 : null, 5)[3], B[slot], 1999), bucketHash: LOST });
+hunter.pursuits.push({ itemHash: 3467984096, quantity: 3, bucketHash: LOST, state: 0 });
+const stuck = items.find(d => d.doesPostmasterPullHaveSideEffects && d.displayProperties?.name);
+if (stuck) hunter.pursuits.push({ itemHash: stuck.hash >>> 0, quantity: 1, bucketHash: LOST, state: 0 });
 function demoArtifact() {
   const a = world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(parse)[0];
   return a && { artifactHash: a.hash >>> 0, pointsUsed: 5, tiers: a.tiers.map((t, n) => ({ tierHash: t.tierHash, isUnlocked: n < 3, items: t.items.map((x, k) => ({ itemHash: x.itemHash >>> 0, isActive: k < [3, 2][n] })) })) };
