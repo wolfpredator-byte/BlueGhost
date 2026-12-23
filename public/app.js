@@ -1,6 +1,7 @@
 import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
 import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
 import { ownedIn } from './collections-mode.js';
+import { viewMint, viewBoard } from './world-pages.js';
 import { viewList } from './weapons-lists.js';
 import { viewArmorPiece } from './armor-piece.js';
 import { viewWeaponPiece } from './weapon-piece.js';
@@ -2167,6 +2168,11 @@ async function dispatch(parts, params) {
     return look && isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea(look ? 'est-galleria' : p1, ctx);
   }
   if (p0 === 'w' && isHomeIdea(p1)) return homeIdea(p1);
+  // Valute e Altro aprono la Zecca e la Bacheca (world-pages.js); con un filtro nell'indirizzo mostrano l'elenco.
+  if (p0 === 's' && (p1 === 'valute' || p1 === 'altro') && !p2 && !params.size) {
+    const seq = routeSeq, ctx = { $app, api, esc, img, fmt, defLink, ARROW, TIERS: TIER_COLORS, profile: profileOrNull, stale: () => seq !== routeSeq };
+    return p1 === 'valute' ? viewMint(params, ctx) : viewBoard(params, ctx);
+  }
   if (p0 === 's' && p1) return viewSection(p1, params);
   if (p0 === 'w' && p1) return weaponIdeas('armi', p1);
   // Lore: books, entries, releases, categories and history. Old lore addresses land here too.
