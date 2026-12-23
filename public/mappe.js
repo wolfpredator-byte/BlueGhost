@@ -4,12 +4,15 @@ import { director } from './direttore.js';
 const COLORS = ['#ffd166', '#7bd88f', '#ef7fb5', '#5ec8f2', '#ff9f5a', '#b99aff', '#f25f5c', '#c7f464'];
 const BNET = 'https://www.bungie.net';
 // Icona di ogni gruppo (public/icone-mappa). "bare": senza rombo, come nel gioco.
+// Raccolte di una sola destinazione: Bungie non dà icone, sono disegnate per BlueGhost (icone-mappa/LEGGIMI.md).
+const CHECKLISTS = { 2568476210: 'exo', 817948795: 'pinguino', 1885088224: 'frammento', 1856270404: 'spettro', 1912364094: 'coniglio', 3089927156: 'oscurita', 3373333905: 'falena', 703136805: 'ripetitore', 1793940260: 'statuetta', 2844537300: 'cripto', 3048564473: 'visione', 3430812784: 'geometria', 626486626: 'piuma', 2526495740: 'urna', 1062690000: 'forziere', 2609997025: 'uovo', 2726513366: 'gatto', 1297424116: 'osso' };
 const LISTS = [[/^l3142056444$/, 'settore', true], [/^l1697465175$/, 'forziere', true], [/^viaggi$/, 'viaggio', true], [/^eventi$/, 'evento'], [/^x-/, 'altro']];
 const BARE = new Set(['settore', 'forziere', 'viaggio']);
 const ACTS = { Assalto: 'assalto', Incursione: 'incursione', Segreta: 'segreta', 'Missione esotica': 'missione' };
 function iconOf(g, i) {
   if (i?.ic) return [i.ic, BARE.has(i.ic)];
   if (g.id === 'attivita') return [ACTS[i?.kind] || (i ? 'caccia' : 'assalto')];
+  if (CHECKLISTS[g.id.slice(1)]) return [CHECKLISTS[g.id.slice(1)]];
   const known = LISTS.find(([re]) => re.test(g.id));
   if (known) return [known[1], known[2]];
   return [/spettr/i.test(g.label) ? 'spettro' : /gatt/i.test(g.label) ? 'gatto' : /ricord|memori/i.test(g.label) ? 'ricordo' : g.id === 'venditori' ? 'altro' : 'collezionabile'];
@@ -37,12 +40,21 @@ export function fitActivities(items) {
 }
 
 export function createMaps({ $app, api, esc, loggedIn, found }) {
-  async function viewMap(id) {
+  // look: una delle proposte di mappe-idee.css (olo, atlante, direttore); vuoto è la pagina di sempre.
+  async function viewMap(id, look = '') {
     const [m, done] = await Promise.all([api(`maps/${id}`), found()]);
     if (!m.image) { $app.innerHTML = '<p><a href="#/mappe">← Direttore</a></p><div class="empty">Manca l\'immagine di questa mappa: va estratta dal gioco.</div>'; return; }
     const hidden = hiddenGroups();
     let edit = null, current = null, onlyMissing = false, k = 1, x = 0, y = 0;
-    $app.innerHTML = `<p><a href="#/mappe">← Direttore</a></p><h1 class="page-title">${esc(m.name)}</h1>
+    const LOOKS = { olo: 'mx-olo', atlante: 'mx-atl', direttore: 'mx-dir' };
+    const placed = m.groups.reduce((n, g) => n + g.items.filter(i => i.at).length, 0);
+    const got = done ? m.groups.reduce((n, g) => n + g.items.filter(i => done[i.key]).length, 0) : 0;
+    const count = (re) => m.groups.filter(g => re.test(g.id)).reduce((n, g) => n + g.items.length, 0);
+    const stats = [[placed, 'punti sulla mappa'], [count(/^l1697465175$/), 'forzieri'], [count(/^l3142056444$/), 'settori perduti'], [count(/^eventi$/), 'eventi'], ...(done ? [[got, 'già trovati']] : [])].filter(([n]) => n);
+    const back = '<a class="mx-back" href="#/mappe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Direttore</a>';
+    const head = LOOKS[look] ? `<header class="mx-head">${look === 'direttore' ? '' : back}<small>${esc(m.body || 'Destinazione')}</small><h1 class="${m.name.length > 12 ? 'long' : ''}">${esc(m.name)}</h1>
+      <p class="mx-stats">${stats.map(([n, l]) => `<span><b>${n}</b> ${l}</span>`).join('')}</p></header>` : `<p><a href="#/mappe">← Direttore</a></p><h1 class="page-title">${esc(m.name)}</h1>`;
+    $app.innerHTML = `${LOOKS[look] ? `<div class="mx ${LOOKS[look]}">${look === 'direttore' ? back : ''}${look === 'atlante' ? head : ''}` : head}
       <div class="map-wrap"><div class="map-view" id="mView" tabindex="0" role="region" aria-label="Mappa di ${esc(m.name)}: trascina o usa le frecce per spostarti, rotella o + e − per lo zoom">
           <div class="map-world" id="mWorld" style="width:${m.w}px;height:${m.h}px"><img src="${m.image}" alt="" draggable="false"><div id="mMarks"></div></div>
           <div class="map-zoom"><button type="button" class="btn-sm" data-z="1.4" aria-label="Ingrandisci">+</button><button type="button" class="btn-sm" data-z="0.714" aria-label="Riduci">−</button><button type="button" class="btn-sm" id="mFit">Tutta</button></div>
@@ -50,8 +62,14 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
         <aside class="map-side"><input type="search" id="mFind" placeholder="Cerca un punto" aria-label="Cerca un punto">
           ${m.canEdit ? '<button type="button" class="btn-sm" id="mEdit" aria-pressed="false">Modifica i punti</button>' : ''}
           ${done ? '<label class="check"><input type="checkbox" id="mMissing"> Solo quelli che mi mancano</label>' : loggedIn() ? '' : '<p class="muted"><a href="#/me">Accedi con Bungie</a> per vedere cosa hai già trovato.</p>'}
-          <div id="mTools"></div><div id="mGroups"></div></aside></div>`;
+          <div id="mTools"></div><div id="mGroups"></div></aside></div>${LOOKS[look] ? `${look === 'atlante' ? '' : head}</div>` : ''}`;
     const el = (i) => document.getElementById(i), view = el('mView'), world = el('mWorld');
+    if (look === 'direttore' || look === 'atlante') { // un elenco aperto alla volta, e il nome del gruppo al passaggio
+      el('mGroups').addEventListener('toggle', (e) => { if (e.target.open) document.querySelectorAll('#mGroups details[open]').forEach(d => d !== e.target && (d.open = false)); }, true);
+      if (look === 'direttore') { const tip = Object.assign(document.createElement('span'), { className: 'mx-tip', hidden: true }); el('mGroups').after(tip);
+      el('mGroups').addEventListener('pointerover', (e) => { const s = e.target.closest('summary'); tip.hidden = !s || s.parentElement.open; if (s) { tip.textContent = s.parentElement.querySelector('ul').dataset.label; const r = s.getBoundingClientRect(); tip.style.top = r.top + r.height / 2 - tip.parentElement.getBoundingClientRect().top - 14 + 'px'; } });
+      el('mGroups').addEventListener('pointerleave', () => { tip.hidden = true; }); }
+    }
     const items = () => m.groups.flatMap((g, n) => g.items.map(i => ({ i, g, color: COLORS[n % COLORS.length] })));
     const byKey = (key) => items().find(o => o.i.key === key);
 
@@ -95,7 +113,7 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
         const placed = g.items.filter(i => i.at).length, got = done ? g.items.filter(i => done[i.key]).length : 0;
         return `<details data-g="${esc(g.id)}" ${q || open.has(g.id) ? 'open' : ''}><summary><input type="checkbox" data-show="${esc(g.id)}" ${hidden.has(g.id) ? '' : 'checked'} aria-label="Mostra ${esc(g.label)}"> ${g.id === 'zone' ? '' : g.id === 'venditori' || g.id.startsWith('x-') ? picture({ i: g.items[0], g }) : icon(iconOf(g)[0])} ${esc(g.label)}
           <small class="muted">${placed < g.items.length ? `${placed} di ${g.items.length} sulla mappa` : g.items.length}${got ? ` · trovati ${got}` : ''}</small></summary>
-          <ul>${list.map(i => `<li class="${sel() === i.key ? 'cur' : ''}"><button type="button" data-item="${esc(i.key)}" ${i.at || edit ? '' : 'disabled'}>${done?.[i.key] ? '✓ ' : ''}${esc(i.name)}</button>${edit && i.at ? ` <button type="button" class="btn-sm" data-del="${esc(i.key)}" aria-label="Togli ${esc(i.name)} dalla mappa">×</button>` : ''}</li>`).join('')}</ul></details>`;
+          <ul data-label="${esc(g.label)}">${list.map(i => `<li class="${sel() === i.key ? 'cur' : ''}"><button type="button" data-item="${esc(i.key)}" ${i.at || edit ? '' : 'disabled'}>${done?.[i.key] ? '✓ ' : ''}${esc(i.name)}</button>${edit && i.at ? ` <button type="button" class="btn-sm" data-del="${esc(i.key)}" aria-label="Togli ${esc(i.name)} dalla mappa">×</button>` : ''}</li>`).join('')}</ul></details>`;
       }).join('') || '<p class="muted">Nessun punto con questo nome.</p>';
     };
     const showInfo = (key) => {
@@ -189,5 +207,5 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
     ro.observe(view);
     fit(); redraw();
   }
-  return { view: (id) => id ? viewMap(id) : director({ $app, api, esc, found }) };
+  return { view: (id, look = 'direttore') => id ? viewMap(id, look) : director({ $app, api, esc, found }) };
 }
