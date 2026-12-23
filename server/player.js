@@ -7,7 +7,7 @@ const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
 // 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 310 plug inseribili pezzo per pezzo (per la calibrazione), 900 trionfi.
 // 202 avanzamento settimanale, 204 attività disponibili (per "Cosa faccio oggi").
-const COMPONENTS = '100,102,103,104,200,201,202,204,205,300,301,304,305,310,900';
+const COMPONENTS = '100,102,103,104,200,201,202,204,205,206,300,301,304,305,310,900';
 const CACHE_MS = 30e3;
 
 export const BUCKETS = {
@@ -111,6 +111,41 @@ export function tuningPlugs(store, raw) {
   return raw.itemComponents?.reusablePlugs?.data || {};
 }
 
+export function itemsById(raw) {
+  const lists = [raw.profileInventory?.data?.items, ...[raw.characterInventories, raw.characterEquipment].flatMap(p => Object.values(p?.data || {}).map(c => c.items))];
+  return new Map(lists.flatMap(l => l || []).filter(i => i.itemInstanceId).map(i => [String(i.itemInstanceId), i]));
+}
+
+// Dotazioni salvate nel gioco. Ogni oggetto porta i plug che avrebbe (sockets) e quelli diversi da adesso (diff).
+// plugItemHashes segue gli indici dei socket; UNSET vuol dire "non cambiare".
+const UNSET = 2166136261;
+export function gameLoadouts(store, raw, charId) {
+  const nameOf = (h) => store.getDef(ITEM, h >>> 0)?.displayProperties?.name || '';
+  return (raw.characterLoadouts?.data?.[charId]?.loadouts || []).map((l, index) => {
+    const items = (l.items || []).filter(i => i.itemInstanceId && String(i.itemInstanceId) !== '0').map(i => {
+      const now = raw.itemComponents?.sockets?.data?.[i.itemInstanceId]?.sockets || [], diff = [];
+      const sockets = now.map((s, n) => {
+        const h = (i.plugItemHashes?.[n] ?? UNSET) >>> 0;
+        if (!h || h === UNSET || h === (s.plugHash || 0) >>> 0) return s;
+        const name = nameOf(h);
+        if (name) diff.push({ i: n, hash: h, name, now: s.plugHash ? nameOf(s.plugHash) : '' });
+        return { ...s, plugHash: h };
+      });
+      return { id: String(i.itemInstanceId), sockets, diff };
+    });
+    const look = (tbl, h) => store.getDef(tbl, h >>> 0);
+    return { index, items, name: items.length ? look('DestinyLoadoutNameDefinition', l.nameHash)?.name || `Dotazione ${index + 1}` : '',
+      icon: look('DestinyLoadoutIconDefinition', l.iconHash)?.iconImagePath || '', color: look('DestinyLoadoutColorDefinition', l.colorHash)?.colorImagePath || '',
+      hashes: [l.nameHash, l.iconHash, l.colorHash].map(h => String((h || 0) >>> 0)) };
+  });
+}
+// Nomi, icone e colori tra cui scegliere, nell'ordine del gioco.
+export function loadoutLooks(store) {
+  const list = (tbl, key) => store.world.prepare(`SELECT json FROM ${tbl}`).all().map(r => JSON.parse(r.json)).filter(d => d[key] && !d.redacted)
+    .sort((a, b) => a.index - b.index).map(d => ({ hash: String(d.hash >>> 0), v: d[key] }));
+  return { names: list('DestinyLoadoutNameDefinition', 'name'), icons: list('DestinyLoadoutIconDefinition', 'iconImagePath'), colors: list('DestinyLoadoutColorDefinition', 'colorImagePath') };
+}
+
 export function buildPlayer(store, raw) {
   const tunable = tuningPlugs(store, raw);
   const entry = (h) => store.entry(ITEM, h >>> 0);
@@ -132,8 +167,9 @@ export function buildPlayer(store, raw) {
     };
   }).filter(o => o.label || o.total > 1);
 
+  // "as": gli stessi socket ma con altri plug (per le dotazioni del gioco).
   // Un oggetto posseduto: definizione + istanza (potere, elemento, perk scelti, statistiche).
-  const item = (it, charObjectives) => {
+  const item = (it, charObjectives, as) => {
     const e = entry(it.itemHash);
     if (!e?.name) return null;
     const d = def(ITEM, it.itemHash);
@@ -155,7 +191,7 @@ export function buildPlayer(store, raw) {
       if (it.state & 8) out.crafted = true;
       if (it.state & 1) out.locked = true;
     }
-    const sk = it.itemInstanceId && sockets[it.itemInstanceId]?.sockets;
+    const sk = as || (it.itemInstanceId && sockets[it.itemInstanceId]?.sockets);
     if (sk) {
       // Plug scelti, per indice di socket: la pagina dell'oggetto li usa per mostrare il "tuo" roll nel calcolatore.
       out.plugs = sk.map((s, i) => s.plugHash && s.isEnabled !== false ? { i, hash: String(s.plugHash >>> 0) } : null).filter(Boolean);
@@ -213,6 +249,7 @@ export function buildPlayer(store, raw) {
     return out;
   };
 
+  const byId = itemsById(raw);
   const profile = raw.profile?.data || {};
   const characters = Object.values(raw.characters?.data || {})
     .sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -245,6 +282,12 @@ export function buildPlayer(store, raw) {
         bounties: pursuits.filter(p => p.itemType === 26),
         quests: pursuits.filter(p => p.itemType !== 26),
         carried,
+        loadouts: gameLoadouts(store, raw, id).map(l => ({ ...l, items: l.items.map(x => {
+          const it = byId.get(x.id);
+          if (!it || !x.diff.length) return { id: x.id };
+          const o = item(it, null, x.sockets);
+          return { id: x.id, diff: x.diff.map(d => ({ name: d.name, now: d.now })), plugs: o?.plugs, perks: o?.perks, mods: o?.mods };
+        }) })),
       };
     });
 

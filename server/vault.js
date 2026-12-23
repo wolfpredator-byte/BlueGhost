@@ -12,7 +12,8 @@ const fallback = crypto.randomBytes(32);
 export const keyFor = (use) => Buffer.from(crypto.hkdfSync('sha256', secret || fallback, 'blueghost', use, 32));
 export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
-export function vault(name, use, label) {
+// keep: dati che non si possono rifare. Se il file non si legge più se ne tiene una copia, prima che venga riscritto.
+export function vault(name, use, label, { keep = false } = {}) {
   const file = path.join(config.persistDir, name), key = keyFor(use);
   return {
     file,
@@ -26,19 +27,22 @@ export function vault(name, use, label) {
       } catch (e) {
         // File rovinato o segreto cambiato: si riparte da zero, bisogna solo accedere di nuovo.
         console.error(`${label} salvate non leggibili, si riparte da zero:`, e.message);
+        if (keep) fs.copyFileSync(file, `${file}.${Date.now()}.vecchio`);
         return [];
       }
     },
     write(list) {
-      if (!hasSecret) return;
+      if (!hasSecret) return false;
       try {
         const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
         const body = Buffer.concat([c.update(JSON.stringify(list), 'utf8'), c.final()]);
         fs.mkdirSync(config.persistDir, { recursive: true });
         fs.writeFileSync(`${file}.tmp`, Buffer.concat([iv, c.getAuthTag(), body]), { mode: 0o600 });
         fs.renameSync(`${file}.tmp`, file);
+        return true;
       } catch (e) {
         console.error(`${label} non salvate:`, e.message); // il sito continua a funzionare con quelle in memoria
+        return false;
       }
     },
   };

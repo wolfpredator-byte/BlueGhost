@@ -21,6 +21,7 @@ import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
 import { viewVaultPage } from './vault.js';
+import { viewLoadouts } from './loadout.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
 const BNET = 'https://www.bungie.net';
@@ -699,6 +700,7 @@ function meHeader(p, active) {
     <nav class="tabs">
       <a href="#/me" class="${active === 'me' ? 'on' : ''}">Personaggi</a>
       <a href="#/me/deposito" class="${active === 'vault' ? 'on' : ''}">Tutti gli oggetti</a>
+      <a href="#/me/loadout">Loadout</a>
     </nav>
     <span class="me-actions">
       <button class="btn-sm" id="meRefresh">Aggiorna</button>
@@ -759,6 +761,17 @@ async function viewMe(params) {
 
 // Tutti gli oggetti: il deposito e quello che hanno addosso i personaggi (vault.js). I filtri stanno nell'indirizzo.
 const SLOT_LABEL = { kinetic: 'Cinetiche', energy: 'Energetiche', power: 'Pesanti', helmet: 'Elmi', arms: 'Guanti', chest: 'Corazze', legs: 'Gambali', classItem: 'Oggetti di classe' };
+
+// Loadout: build salvate sull'account e dotazioni del gioco (loadout.js).
+async function viewLoadoutPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq;
+  const [p, builds] = await Promise.all([loadProfile(), accountBuilds()]);
+  if (seq !== routeSeq) return;
+  viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, builds, changeBuilds, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), equipFlow,
+    reload: async (fresh) => { if (fresh) await loadProfile(true); route(); }, stale: () => seq !== routeSeq });
+}
 
 async function viewVault(params) {
   if (!ME) await loadMe();
@@ -862,7 +875,7 @@ const perkMatch = (g, it) => gunPerks(g).filter(p => it.perks?.some(x => x.name 
 const postJson = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // Prima il piano, poi la conferma: finché non si preme "Equipaggia adesso" non si sposta niente.
-async function equipFlow(out, request) {
+async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto equipaggiando…', done = 'Build equipaggiata', same = 'Hai già addosso tutta la build: non c\'è niente da cambiare.', note = 'Aspetti, frammenti e mod che sostituisci restano tuoi.' } = {}) {
   out.innerHTML = '<p class="muted">Controllo dove sono i pezzi…</p>';
   let plan;
   try {
@@ -872,14 +885,14 @@ async function equipFlow(out, request) {
   } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   out.innerHTML = `${plan.problems.length ? `<h4>Non si può fare da qui</h4><ul class="syn">${plan.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
     ${plan.steps.length ? `<h4>Cosa cambia</h4><ol class="equip-steps">${plan.steps.map(s => `<li><span>${esc(s.text)}</span> <small></small></li>`).join('')}</ol>
-      <p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. Aspetti, frammenti e mod che sostituisci restano tuoi.</p>
-      <p><button type="button" class="btn" data-run>Equipaggia adesso</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
-    : plan.problems.length ? '' : '<p>Hai già addosso tutta la build: non c\'è niente da cambiare.</p>'}<div data-end aria-live="polite"></div>`;
+      <p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. ${note}</p>
+      <p><button type="button" class="btn" data-run>${go}</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
+    : plan.problems.length ? '' : `<p>${same}</p>`}<div data-end aria-live="polite"></div>`;
   const run = out.querySelector('[data-run]'), cancel = out.querySelector('[data-cancel]'), end = out.querySelector('[data-end]');
   if (!run) return;
   cancel.onclick = () => { out.innerHTML = ''; };
   run.onclick = async () => {
-    run.disabled = true; cancel.hidden = true; run.textContent = 'Sto equipaggiando…';
+    run.disabled = true; cancel.hidden = true; run.textContent = busy;
     const rows = [...out.querySelectorAll('.equip-steps li')];
     let bad = 0, last = null;
     const read = (line) => {
@@ -909,7 +922,7 @@ async function equipFlow(out, request) {
       end.innerHTML = last.demo ? '<p>Profilo di prova: ho solo simulato i passi, non si è spostato niente.</p>'
         : last.left == null ? '<p>Passi finiti, ma non sono riuscito a rileggere il profilo: controlla in gioco.</p>'
         : last.left.length ? `<p><b>${bad ? 'Non tutto è riuscito.' : 'Bungie risulta ancora indietro su qualche pezzo.'}</b> Manca ancora:</p><ul class="syn">${last.left.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="muted">Se in gioco è già a posto, è solo il profilo di Bungie che si aggiorna in ritardo.</p>`
-        : '<p><b>Build equipaggiata</b>, controllata sul tuo profilo.</p>';
+        : `<p><b>${done}</b>, controllata sul tuo profilo.</p>`;
     } catch (e) { end.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
     run.hidden = true;
   };
@@ -927,6 +940,19 @@ const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
 const STAT_MOD_COST = 3, ARMOR_ENERGY = 10; // mod da +10; energia di un'armatura potenziata al massimo (11 al livello 5)
 const SAVED_KEY = 'bg-builds';
 const savedBuilds = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } };
+
+// Con l'accesso le build stanno sull'account; senza, in questo browser.
+const accountBuilds = async () => {
+  const res = await fetch('/api/me/builds'), data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data.builds;
+};
+async function changeBuilds(body) {
+  const res = await postJson('me/builds', body), data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  if (data.skipped) throw new Error(`${data.skipped} build non ci stavano: il massimo è 100.`);
+  return data.builds;
+}
 
 async function profileOrNull() {
   if (!ME) await loadMe();
@@ -1094,7 +1120,8 @@ async function viewBuilder(params) {
   const targets = (params.get('t') || '').split('.').map(Number).concat(Array(6).fill(0)).slice(0, 6).map(v => Math.max(0, Math.min(200, v || 0)));
   const x = data.exoticArmor.find(e => e.id === params.get('x'));
   const w = data.exoticWeapons.find(e => e.id === params.get('w'));
-  const saved = savedBuilds();
+  const onAccount = !!(ME?.user || ME?.demo);
+  const saved = onAccount ? await accountBuilds().catch(() => []) : savedBuilds();
   // Altre armi: una per slot, e mai nello slot dell'arma esotica.
   const asGun = (gun, perks = []) => gun && { ...gun, sel: new Map(gun.columns.flatMap(c => { const p = c.plugs.find(p => perks.includes(p.hash) || (p.enhanced && perks.includes(p.enhanced))); return p ? [[c.i, p.hash]] : []; })) };
   const loadGun = (id, perks) => api(`builder-weapon/${id}`).then(g => asGun(g, perks), () => null);
@@ -1121,7 +1148,7 @@ async function viewBuilder(params) {
     <p class="muted">Componi una build: classe, sottoclasse con aspetti e frammenti, esotiche e statistiche che vuoi raggiungere.
       Il builder mostra come i pezzi si alimentano a vicenda e, se hai fatto l'accesso, cerca le armature giuste tra quelle che possiedi.
       Tutto resta nell'indirizzo: copialo per condividere la build.</p>
-    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3><div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="#/b?${b.q}">${esc(b.name)}</a>
+    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3>${onAccount ? '<p class="muted">Sono sul tuo account. Nella pagina <a href="#/me/loadout">Loadout</a> le confronti con quello che hai addosso.</p>' : ''}<div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="#/b?${b.q}">${esc(b.name)}</a>
       <small class="muted">${esc(b.info || '')}</small> <button class="btn-sm" data-del="${i}" title="Elimina dalla lista">×</button></span>`).join('')}</div></section>` : ''}
     <section class="panel"><h3>1 · Classe</h3>
       <div class="tabs">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<a href="#/b?c=${k}" class="${Number(k) === cls ? 'on' : ''}">${l}</a>`).join('')}</div></section>
@@ -1153,7 +1180,7 @@ async function viewBuilder(params) {
     ${profile ? `<section class="panel"><h3>10 · Equipaggia</h3><div id="bEq"></div><div id="bEqOut"></div></section>` : ''}
     <section class="panel"><h3>Salva e condividi</h3>
       <form id="bSave" class="filters"><input name="name" placeholder="Nome della build (es. Cacciatore Vuoto invisibile)" value="${esc(params.get('n') || '')}">
-      <button class="btn">Salva in questo browser</button><button type="button" class="btn" id="bCopy">Copia link</button></form></section>`;
+      <button class="btn">${onAccount ? 'Salva sul mio account' : 'Salva in questo browser'}</button><button type="button" class="btn" id="bCopy">Copia link</button></form><div id="bSaved" aria-live="polite"></div></section>`;
 
   // Stato e indirizzo.
   const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', g: '', d: '', r: '', y: [...spirits].join('.'), t: targets.join('.'),
@@ -1549,12 +1576,17 @@ async function viewBuilder(params) {
   renderEquip();
 
   // Salva e condividi.
-  document.getElementById('bSave').onsubmit = (e) => {
+  document.getElementById('bSave').onsubmit = async (e) => {
     e.preventDefault();
     const name = e.target.name.value.trim() || `${BUILD_CLASSES[cls]} · ${sub?.name || 'senza sottoclasse'}`;
-    const list = savedBuilds().filter(b => b.name !== name);
-    list.unshift({ name, q: query(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name, ...[...guns.values()].map(g => g.name)].filter(Boolean).join(' · '), at: Date.now() });
-    localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 50)));
+    const build = { name, q: query(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name, ...[...guns.values()].map(g => g.name)].filter(Boolean).join(' · '), at: Date.now() };
+    const out = document.getElementById('bSaved');
+    if (onAccount) {
+      try { await changeBuilds({ op: 'save', build: { ...build, items: chosenPieces().list.map(it => it.instanceId) } }); } catch (err) { out.innerHTML = `<div class="error">${esc(err.message)}</div>`; return; }
+      out.innerHTML = `<p>"${esc(name)}" è salvata sul tuo account. <a href="#/me/loadout">Vedi i tuoi loadout</a></p>`;
+      return;
+    }
+    localStorage.setItem(SAVED_KEY, JSON.stringify([build, ...savedBuilds().filter(b => b.name !== name)].slice(0, 50)));
     route();
   };
   document.getElementById('bCopy').onclick = async (e) => {
@@ -1563,7 +1595,8 @@ async function viewBuilder(params) {
     const ok = await navigator.clipboard?.writeText(`${location.origin}/#/b?${q}`).then(() => true, () => false);
     e.target.textContent = ok ? 'Link copiato' : 'Copia non riuscita';
   };
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (onAccount) { if (confirm(`Eliminare "${saved[b.dataset.del].name}" dal tuo account?`)) { try { await changeBuilds({ op: 'delete', id: saved[b.dataset.del].id }); route(); } catch (e) { alert(e.message); } } return; }
     const list = savedBuilds(); list.splice(Number(b.dataset.del), 1);
     localStorage.setItem(SAVED_KEY, JSON.stringify(list)); route();
   });
@@ -2081,6 +2114,7 @@ async function dispatch(parts, params) {
   if (p0 === 'collezioni') { const seq = routeSeq; return viewCollectionIdea('galleria', p1, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
+  if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');
   if (p0 === 'accesso') return viewMe(params);

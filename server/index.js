@@ -11,7 +11,8 @@ import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
 import { cleanSessions, checkStorage } from './sessions.js';
-import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
+import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
+import { listBuilds, changeBuilds } from './builds.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
@@ -207,6 +208,9 @@ async function equipApi(req, res, session, step) {
       armorMods: Object.fromEntries(Object.keys(MOD_CATEGORY).map(k => [k, (Array.isArray(body.armorMods?.[k]) ? body.armorMods[k] : []).map(String).filter(id).slice(0, 3)])),
       tuning: Object.fromEntries(Object.keys(MOD_CATEGORY).filter(k => id(body.tuning?.[k])).map(k => [k, String(body.tuning[k])])),
     };
+    const slot = (n) => Number.isInteger(n) && n >= 0 && n < 30;
+    if (slot(body.loadout)) request.loadout = body.loadout;
+    else if (slot(body.snapshot?.index)) request.snapshot = { index: body.snapshot.index, hashes: (Array.isArray(body.snapshot.hashes) ? body.snapshot.hashes : []).map(String).filter(id).slice(0, 3) };
     const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
     s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
     return send(res, 200, { id: s.plan.id, demo: !session, steps: steps.map(x => ({ type: x.type, text: x.text })), problems });
@@ -290,6 +294,18 @@ async function api(req, res, url) {
         return send(res, e.status, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }
+    // Build salvate sull'account.
+    if (parts[1] === 'builds') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per salvare le build sul tuo account' });
+      if (req.method !== 'POST') return send(res, 200, { builds: listBuilds(session) });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try { return send(res, 200, changeBuilds(session, await readJson(req, 300000))); } catch (e) {
+        if (!e.status) throw e;
+        return send(res, e.status, { error: e.message });
+      }
+    }
     if (parts[1] === 'found') {
       if (!session && !demo) return send(res, 401, { error: 'Accesso necessario' });
       return send(res, 200, foundOf(await rawProfile(session)));
@@ -337,6 +353,7 @@ async function api(req, res, url) {
     case 'challenges': return send(res, 200, challengePool(store));
     case 'keywords': return send(res, 200, store.keywords());
     // Builder: sottoclassi ed esotiche di una classe (0 Titano, 1 Cacciatore, 2 Stregone).
+    case 'loadout-looks': return send(res, 200, loadoutLooks(store));
     case 'builder': {
       const cls = Number(q.cls);
       if (![0, 1, 2].includes(cls)) return send(res, 400, { error: 'Classe non valida' });

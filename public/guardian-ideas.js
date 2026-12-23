@@ -115,6 +115,7 @@ function flow(k, c) {
     <section class="gd-cta">
       <a class="gd-btn is-main" href="${builderLinkFor(c)}">Apri questa build nel builder →</a>
       <a class="gd-btn" href="#/me/deposito">Tutti gli oggetti</a>
+      <a class="gd-btn" href="#/me/loadout?p=${c.id}">Loadout</a>
       ${p.demo ? '<span class="gd-demo">Profilo di prova: dati finti generati dal manifest.</span>' : ''}
     </section>
   </div>`;

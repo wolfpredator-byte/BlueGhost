@@ -1,8 +1,9 @@
 // Equipaggiare una build dal sito. Due tempi: planEquip() prepara l'elenco dei passi, che il giocatore vede e conferma;
 // runPlan() esegue esattamente quei passi. Niente viene mai smontato: l'API di Bungie non lo permette.
-// Azioni usate (permesso MoveEquipDestinyItems): TransferItem, EquipItems, InsertSocketPlugFree (solo plug gratuiti e reversibili).
+// Azioni usate (permesso MoveEquipDestinyItems): TransferItem, EquipItems, InsertSocketPlugFree (solo plug gratuiti e reversibili),
+// EquipLoadout e SnapshotLoadout per le dotazioni del gioco.
 import { bungie } from './auth.js';
-import { BUCKETS, SLOT_OF, TUNING, tuningMods, tuningPlugs } from './player.js';
+import { BUCKETS, SLOT_OF, TUNING, tuningMods, tuningPlugs, gameLoadouts, loadoutLooks } from './player.js';
 import { armorMods, MOD_CATEGORY } from './builder.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
@@ -17,6 +18,8 @@ const PAUSE_MS = 150;
 /**
  * request: { character, items: [instanceId], subclass: { hash, plugs: [{ i, hashes: [] }] } | null, mods: [indice statistica],
  *            armorMods: { helmet: [hash], … }, tuning: { helmet: hash, … } }
+ *          oppure { character, loadout: indice } per applicare una dotazione del gioco,
+ *          oppure { character, snapshot: { index, hashes: [nome, icona, colore] } } per salvarci quello che si ha addosso.
  * Restituisce { steps, problems }: i problemi sono pezzi che non si possono spostare o mod che non entrano.
  */
 export function planEquip(store, raw, request) {
@@ -42,6 +45,25 @@ export function planEquip(store, raw, request) {
   for (const id of Object.keys(chars)) {
     for (const it of raw.characterInventories?.data?.[id]?.items || []) put(it, id, false, it.bucketHash === POSTMASTER);
     for (const it of raw.characterEquipment?.data?.[id]?.items || []) put(it, id, true);
+  }
+  // Dotazioni del gioco.
+  const slots = gameLoadouts(store, raw, request.character);
+  const game = request.loadout != null ? slots[request.loadout] : request.snapshot ? slots[request.snapshot.index] : null;
+  const KEPT = [...ARMOR, ...WEAPONS, BUCKETS.subclass];
+  // Già addosso, con gli stessi perk e mod?
+  const wornAs = (l) => l.items.length > 0 && l.items.every(i => !loc.has(i.id) || (loc.get(i.id).where === request.character && loc.get(i.id).equipped && !i.diff.length));
+  if (request.snapshot) {
+    const looks = loadoutLooks(store), [n, i, c] = request.snapshot.hashes;
+    const name = looks.names.find(x => x.hash === n);
+    if (!game || !name || !looks.icons.some(x => x.hash === i) || !looks.colors.some(x => x.hash === c)) throw Object.assign(new Error('Dotazione non valida'), { status: 400 });
+    const worn = [...loc.values()].filter(l => l.where === request.character && l.equipped && KEPT.includes(l.bucket));
+    const same = wornAs(game) && worn.every(l => game.items.some(x => x.id === l.id)) && request.snapshot.hashes.every((h, k) => h === game.hashes[k]);
+    return { problems: [], steps: same ? [] : [{ type: 'snapshot', index: game.index, hashes: request.snapshot.hashes.map(Number), character: request.character,
+      text: `Salva nello slot ${game.index + 1}, come "${name.v}", quello che ${className(request.character)} ha addosso${game.items.length ? `: sostituisce la dotazione "${game.name}"` : ''}` }] };
+  }
+  if (request.loadout != null) {
+    if (!game?.items.length) throw Object.assign(new Error('Questa dotazione è vuota.'), { status: 400 });
+    request = { ...request, items: game.items.map(i => i.id).filter(id => !loc.has(id) || [...ARMOR, ...WEAPONS].includes(loc.get(id).bucket)), subclass: null };
   }
   let vaultCount = stored.length;
   const vaultSize = store.getDef('DestinyInventoryBucketDefinition', BUCKETS.vault)?.itemCount || 1000;
@@ -107,6 +129,15 @@ export function planEquip(store, raw, request) {
   for (const l of wanted) {
     const why = bring(l);
     if (why) problems.push(`${l.name}: ${why}.`); else ready.push(l);
+  }
+
+  // Una dotazione del gioco: i pezzi vanno portati sul personaggio, poi al resto pensa il gioco.
+  if (request.loadout != null) {
+    if (!wornAs(game)) {
+      if (!ready.length) problems.push('Nessun pezzo di questa dotazione si può equipaggiare.');
+      else steps.push({ type: 'loadout', index: game.index, character: request.character, text: `Applica la dotazione "${game.name}" su ${className(request.character)}, con i suoi perk e le sue mod` });
+    }
+    return { steps, problems };
   }
 
   // Sottoclasse: sta già sul personaggio, si equipaggia e basta.
@@ -229,7 +260,7 @@ export function planEquip(store, raw, request) {
     const now = new Map([a.general, ...a.combat].filter(Boolean).map(s => [s.i, s.now]));
     const changes = [...next].filter(([i, h]) => h && h !== now.get(i)).sort((x, y) => (energyOf(x[1]) - energyOf(now.get(x[0]))) - (energyOf(y[1]) - energyOf(now.get(y[0]))));
     for (const [i, h] of changes) {
-      if (energyOf(h)) plug(a.l, i, h);
+      if (energyOf(h) || a.want.includes(h)) plug(a.l, i, h); // anche le mod che costano 0
       else steps.push({ type: 'plug', id: a.l.id, character: request.character, socket: i, plug: h, text: `${a.l.name}: togli ${nameOf(now.get(i))}, per fare spazio` });
     }
   }
@@ -264,7 +295,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function action(session, path, body, pause) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await bungie(session, `/Platform/Destiny2/Actions/Items/${path}/`, { ...body, membershipType: session.membership.membershipType });
+      return await bungie(session, `/Platform/Destiny2/Actions/${path.includes('/') ? path : `Items/${path}`}/`, { ...body, membershipType: session.membership.membershipType });
     } catch (e) {
       if (DONE.has(e.code)) return null;
       if (!THROTTLE.has(e.code) || attempt >= 2) throw e;
@@ -280,10 +311,14 @@ export async function runPlan(session, steps, onStep, pause = PAUSE_MS) {
   for (const [n, s] of steps.entries()) {
     if (stop) { onStep(n, { ok: false, skipped: true, message: `saltato: ${stop}` }); continue; }
     if (place && s.type !== 'transfer') { onStep(n, { ok: false, skipped: true, message: `saltato: ${place}` }); continue; }
-    if (s.type !== 'equip' && failed.has(s.id)) { onStep(n, { ok: false, skipped: true, message: 'saltato: un passo precedente su questo pezzo non è riuscito' }); continue; }
+    if (s.id && failed.has(s.id)) { onStep(n, { ok: false, skipped: true, message: 'saltato: un passo precedente su questo pezzo non è riuscito' }); continue; }
     try {
       if (s.type === 'transfer') {
         await action(session, 'TransferItem', { itemReferenceHash: s.hash, stackSize: 1, transferToVault: s.toVault, itemId: s.id, characterId: s.character }, pause);
+        onStep(n, { ok: true });
+      } else if (s.type === 'loadout' || s.type === 'snapshot') {
+        const look = s.hashes && { nameHash: s.hashes[0], iconHash: s.hashes[1], colorHash: s.hashes[2] };
+        await action(session, look ? 'Loadouts/SnapshotLoadout' : 'Loadouts/EquipLoadout', { loadoutIndex: s.index, characterId: s.character, ...look }, pause);
         onStep(n, { ok: true });
       } else if (s.type === 'plug') {
         await action(session, 'InsertSocketPlugFree', { plug: { socketIndex: s.socket, socketArrayType: 0, plugItemHash: s.plug }, itemId: s.id, characterId: s.character }, pause);
@@ -302,7 +337,7 @@ export async function runPlan(session, steps, onStep, pause = PAUSE_MS) {
       const message = reason(e.code, e.message);
       if (STOP.has(e.code) || e.status === 401) stop = message;
       if (PLACE.has(e.code) && s.type !== 'transfer') place = message;
-      for (const id of s.ids || [s.id]) failed.add(id);
+      for (const id of s.ids || (s.id ? [s.id] : [])) failed.add(id);
       onStep(n, { ok: false, message });
     }
     await sleep(pause);

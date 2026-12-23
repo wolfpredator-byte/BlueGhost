@@ -21,7 +21,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
   $app.innerHTML = `<div class="vx va">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Deposito</h1></div>
       <div class="vx-headr"><p class="vx-sum">${fmt(items.length)} oggetti · ${n('armi')} armi · ${n('armature')} armature${p.demo ? ' · <span class="vx-demo">profilo di prova</span>' : ''}</p>
-        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito" class="on">Tutti gli oggetti</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
+        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito" class="on">Tutti gli oggetti</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
     <div class="va-panels"></div>
     <div class="vx-bar"></div>
     <div class="va-body"></div>
