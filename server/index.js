@@ -14,6 +14,7 @@ import { cleanSessions, checkStorage } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
+import { armorMods, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
@@ -202,6 +203,7 @@ async function equipApi(req, res, session, step) {
         plugs: (Array.isArray(body.subclass.plugs) ? body.subclass.plugs : []).slice(0, 30).map(p => ({ i: Number(p.i), hashes: (Array.isArray(p.hashes) ? p.hashes : []).map(String).filter(id).slice(0, 10) })),
       } : null,
       mods: (Array.isArray(body.mods) ? body.mods : []).map(Number).filter(m => Number.isInteger(m) && m >= 0 && m < 6).slice(0, 5),
+      armorMods: Object.fromEntries(Object.keys(MOD_CATEGORY).map(k => [k, (Array.isArray(body.armorMods?.[k]) ? body.armorMods[k] : []).map(String).filter(id).slice(0, 3)])),
     };
     const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
     s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
@@ -339,8 +341,13 @@ async function api(req, res, url) {
       return send(res, 200, {
         subclasses: list({ sec: 'sottoclassi', secTab: 'sottoclassi', cls }),
         exoticArmor: list({ sec: 'armature', tier: 6, cls }),
-        exoticWeapons: list({ sec: 'armi', tier: 6 }),
+        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id) })),
+        mods: armorMods(store),
       });
+    }
+    case 'builder-weapon': {
+      const data = builderWeapon(store, parts[1]);
+      return data ? send(res, 200, data) : send(res, 404, { error: 'Arma non trovata' });
     }
     // Parole chiave di più oggetti insieme (?ids=a,b,c), per le sinergie del builder.
     case 'kwfor': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(Boolean).slice(0, 80).map(id => [id, store.keywordsFor(id)])));

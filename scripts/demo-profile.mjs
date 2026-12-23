@@ -38,6 +38,7 @@ const ofBucket = (bucket, cls, tier) => items.filter(d => wanted(d) && d.invento
 function own(d, bucket, power) {
   const id = String(nextId++);
   instances[id] = { primaryStat: d.itemType === 3 || d.itemType === 2 ? { statHash: 1480404414, value: power } : undefined,
+    energy: d.itemType === 2 ? { energyCapacity: 10, energyUsed: 0, energyUnused: 10 } : undefined,
     damageTypeHash: d.defaultDamageTypeHash || undefined, isEquipped: false, canEquip: true };
   // Plug: quello di serie, altrimenti uno a caso tra quelli possibili.
   sockets[id] = { sockets: (d.sockets?.socketEntries || []).map(s => {

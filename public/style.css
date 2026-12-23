@@ -672,3 +672,20 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 
 /* Claude come Spettro (stile minimo) */
 .cl-code { padding: 10px; background: #080c14; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Builder: altre armi e mod delle armature */
+.bgun { margin: 0 0 14px; padding: 10px; border: 1px solid var(--bg2); border-radius: 8px; }
+.bgun-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bgun-head > span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bgun .sockets { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.bgun .socket { max-height: 260px; }
+.bgun details { margin-top: 8px; }
+.bgun summary, .bmod summary { cursor: pointer; }
+.bgun-mine { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
+.bgun-mine > div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.bgun-mine .card { width: 100%; }
+.bmod { padding: 8px 0; border-bottom: 1px solid var(--bg2); }
+.bmod-sel { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
+.bmod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px; max-height: 380px; overflow: auto; margin-top: 8px; }
+.bmod-list .plug { align-items: flex-start; }
+.bmod-list .plug:disabled { opacity: .45; cursor: not-allowed; }
