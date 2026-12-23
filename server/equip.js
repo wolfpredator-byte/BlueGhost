@@ -2,7 +2,7 @@
 // runPlan() esegue esattamente quei passi. Niente viene mai smontato: l'API di Bungie non lo permette.
 // Azioni usate (permesso MoveEquipDestinyItems): TransferItem, EquipItems, InsertSocketPlugFree (solo plug gratuiti e reversibili).
 import { bungie } from './auth.js';
-import { BUCKETS, SLOT_OF } from './player.js';
+import { BUCKETS, SLOT_OF, TUNING, tuningMods, tuningPlugs } from './player.js';
 import { armorMods, MOD_CATEGORY } from './builder.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
@@ -16,7 +16,7 @@ const PAUSE_MS = 150;
 
 /**
  * request: { character, items: [instanceId], subclass: { hash, plugs: [{ i, hashes: [] }] } | null, mods: [indice statistica],
- *            armorMods: { helmet: [hash], … } }
+ *            armorMods: { helmet: [hash], … }, tuning: { helmet: hash, … } }
  * Restituisce { steps, problems }: i problemi sono pezzi che non si possono spostare o mod che non entrano.
  */
 export function planEquip(store, raw, request) {
@@ -185,6 +185,17 @@ export function planEquip(store, raw, request) {
       else if (energyOf(best) > left) problems.push(`${m.name}: ${a.l.name} non ha abbastanza energia (ne servono ${energyOf(best)}, ne ${left === 1 ? 'resta' : 'restano'} ${left}).`);
       else { a.want.push(best); left -= energyOf(best); }
     }
+  }
+  // Calibrazione delle armature di livello 5: non costa energia, ma ogni pezzo accetta solo la sua statistica.
+  const allowed = tuningPlugs(store, raw);
+  for (const [slot, hash] of Object.entries(request.tuning || {})) {
+    const a = armor.find(x => x.slot === slot), mod = tuningMods(store)[hash];
+    if (!a || !mod) continue;
+    const i = (sockets[a.l.id]?.sockets || []).findIndex(s => s.plugHash && s.isEnabled !== false && def(s.plugHash)?.plug?.plugCategoryIdentifier === TUNING);
+    const now = i < 0 ? null : String(sockets[a.l.id].sockets[i].plugHash >>> 0);
+    if (now === hash) continue;
+    if (i < 0 || !allowed[a.l.id]?.includes(hash)) problems.push(`${a.l.name}: non accetta la calibrazione "${mod.name}".`);
+    else plug(a.l, i, Number(hash));
   }
   // Mod da +10: una per pezzo, dove resta energia. Sui pezzi senza mod scelte si contano anche quelle già montate, che non si toccano.
   const sum = (l) => l.reduce((x, h) => x + energyOf(h), 0);
