@@ -112,6 +112,13 @@ for (const c of [hunter, warlock]) {
   c.pursuits[0].expirationDate = new Date(Date.now() + 5 * 3600e3).toISOString();
   for (const o of objectives[c.pursuits[1].itemInstanceId].objectives) { o.progress = o.completionValue; o.complete = true; }
 }
+// Un set completo da Cacciatore, per provare i bonus dei set.
+const ofSet = (d) => d.equippingBlock?.equipableItemSetHash;
+const setHash = ofSet(items.find(d => d.classType === 1 && ofSet(d) && items.filter(o => o.classType === 1 && ofSet(o) === ofSet(d)).length >= 5));
+for (const slot of ['helmet', 'arms', 'chest', 'legs', 'classItem']) {
+  const d = items.find(o => o.classType === 1 && ofSet(o) === setHash && o.inventory.bucketTypeHash === B[slot]);
+  if (d) vault.push(own(d, B.vault, 2000));
+}
 // Calibrazione: metà delle armature che la prevedono, ognuna con una sola statistica da alzare. Le altre l'hanno bloccata.
 for (const [id, { sockets: list }] of Object.entries(sockets)) {
   const defOf = (h) => items.find(d => d.hash >>> 0 === h);

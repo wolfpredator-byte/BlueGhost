@@ -89,11 +89,13 @@ export function tuningMods(store) {
   }
   return (store._tuning = out);
 }
-export const tuningDelta = (mod, plain) => {
-  if (!mod?.low) return mod?.d || ARMOR_STATS.map(() => 0);
+// +n alle tre statistiche più basse: così funzionano la calibrazione bilanciata e il capolavoro delle armature nuove.
+const onLowest = (plain, n) => {
   const lowest = new Set(plain.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 3).map(x => x[1]));
-  return plain.map((_, i) => lowest.has(i) ? 1 : 0);
+  return plain.map((_, i) => lowest.has(i) ? n : 0);
 };
+export const tuningDelta = (mod, plain) => mod?.low ? onLowest(plain, 1) : mod?.d || ARMOR_STATS.map(() => 0);
+const MASTERWORK = 'v460.plugs.armor.masterworks', MASTERWORK_MAX = 5;
 // Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione, il resto pesa e non serve.
 export function tuningPlugs(store, raw) {
   const part = raw.itemComponents?.reusablePlugs;
@@ -165,22 +167,30 @@ export function buildPlayer(store, raw) {
     if (out.itemType === 2 && ARMOR_SLOTS.includes(out.slot) && sk) {
       const base = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
       const modStats = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
-      let tuned = null;
+      let tuned = null, level = null, oldFull = true; // level: capolavoro delle armature nuove, da 0 a 5
       for (const s of sk) {
         if (!s.plugHash || s.isEnabled === false) continue;
         if (tuningMods(store)[s.plugHash >>> 0]) { tuned = String(s.plugHash >>> 0); continue; } // dopo, sul resto
         const pd = def(ITEM, s.plugHash), cat = pd?.plug?.plugCategoryIdentifier || '';
+        if (cat === MASTERWORK) level = Math.max(0, ...(pd.investmentStats || []).filter(x => x.isConditionallyActive).map(x => x.value));
+        else if (cat.startsWith(`${MASTERWORK}.`)) oldFull = (pd.investmentStats || []).some(x => ARMOR_STATS.includes(x.statTypeHash >>> 0));
         for (const inv of pd?.investmentStats || []) {
           const h = inv.statTypeHash >>> 0;
           if (!(h in base) || inv.isConditionallyActive) continue;
           if (cat.startsWith('enhancements.')) modStats[h] += inv.value; else base[h] += inv.value;
         }
       }
-      if (!Object.values(base).some(Boolean)) {
+      const fromTotal = !Object.values(base).some(Boolean);
+      if (fromTotal) {
         const total = it.itemInstanceId && stats[it.itemInstanceId]?.stats;
         for (const h of ARMOR_STATS) base[h] = Math.max(0, (total?.[h]?.value || 0) - modStats[h]);
       }
-      const plain = ARMOR_STATS.map(h => base[h]);
+      let plain = ARMOR_STATS.map(h => base[h]);
+      // Sulle armature nuove il gioco segna il bonus del capolavoro come "condizionato": vale solo per le statistiche senza tiro.
+      if (level && !fromTotal) plain = onLowest(plain, level).map((x, i) => x + plain[i]);
+      // Quanto crescerebbe ancora portandola al capolavoro: le vecchie danno +2 a tutte.
+      if (level !== null && level < MASTERWORK_MAX) out.grow = onLowest(plain, MASTERWORK_MAX - level);
+      else if (level === null && !oldFull) out.grow = plain.map(() => 2);
       const delta = tuningDelta(tuningMods(store)[tuned], plain);
       out.base = plain.map((v, i) => v + delta[i]);
       if (tuned) {

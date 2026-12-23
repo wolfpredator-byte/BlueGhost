@@ -80,6 +80,9 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Anche la
    calibrazione delle armature di livello 5 (la sceglie l'ottimizzatore), il manufatto stagionale (si pianifica: le API non permettono
    di attivarlo) e "crea_build" del server MCP con armi, mod e manufatto. Da provare con un account vero: mod e calibrazione.
+   Controlli dell'ottimizzatore: priorità tra le statistiche, bonus dei set, pezzi bloccati o esclusi, armature contate come già al
+   capolavoro, Spiriti degli oggetti di classe esotici. Per arrivare a DIM manca: loadout salvati sull'account, quelli del gioco e il
+   confronto con ciò che si ha addosso; perk attivati sulle armi, oggetti smarriti, ritorno all'equipaggiamento di prima; estetica.
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da

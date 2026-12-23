@@ -61,6 +61,23 @@ export function artifact(store) {
   } : null);
 }
 
+// Bonus dei set di armature: { hash: { name, perks: [{ n, name, description }] } }.
+export function armorSets(store) {
+  return (store._armorSets ??= Object.fromEntries(store.world.prepare('SELECT json FROM DestinyEquipableItemSetDefinition').all().map(r => JSON.parse(r.json))
+    .filter(s => s.setPerks?.length && s.displayProperties?.name).map(s => [String(s.hash >>> 0), { name: s.displayProperties.name, perks: s.setPerks.map(p => {
+      const d = store.getDef('DestinySandboxPerkDefinition', p.sandboxPerkHash)?.displayProperties;
+      return { n: p.requiredSetCount, name: d?.name || '', description: d?.description || '' };
+    }) }])));
+}
+
+// Gli "Spiriti" degli oggetti di classe esotici: ogni copia ne ha due. Il manifest non li elenca, ma hanno tutti la stessa prima parola.
+export function spirits(store, exoticArmor) {
+  const item = exoticArmor.find(e => slotOf(store, e.id) === 'classItem'), entries = store.getDef(ITEM, item?.id)?.sockets?.socketEntries || [];
+  const word = entries.map(e => store.entry(ITEM, e.singleInitialItemHash >>> 0)).find(e => e?.plug_cat === 'intrinsics')?.name.split(' ')[0];
+  if (!word) return [];
+  return store.cat.prepare("SELECT id AS hash, name, icon FROM catalog WHERE tbl = ? AND plug_cat = 'intrinsics' AND name LIKE ? ORDER BY name").all(ITEM, `${word} %`);
+}
+
 // Un'arma per il builder: slot e colonne di perk (canna, caricatore, peculiarità…), senza mod e cosmetici.
 export function builderWeapon(store, id) {
   const e = store.entry(ITEM, Number(id) >>> 0);
