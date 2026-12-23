@@ -44,7 +44,10 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
 
 ## Mappe
 
-La pagina `#/mappe` è il Direttore: i pianeti sono disegnati dal sito (`public/direttore.js`), senza immagini. Ognuno apre la sua mappa.
+La pagina `#/mappe` è il Direttore, uguale alla schermata Destinazioni del gioco. `public/direttore-scena.js` monta in WebGL i pezzi originali
+(`data/direttore`) nelle posizioni dello screenshot ufficiale a 1920×1080; `public/direttore.js` ha nomi, riquadro e collegamenti. Senza quei pezzi
+(online finché non si pubblicano) o senza WebGL si vede il Direttore disegnato da `public/direttore-disegnato.js`. Per rifare i pezzi:
+`pwsh scripts/mapdump/direttore.ps1 -Exe <mapdump.exe> -Out data/direttore`, dalla stessa cartella e con le stesse condizioni delle mappe (sotto).
 Le icone sono in `public/icone-mappa` (origine e licenza in `LEGGIMI.md`). Le mappe sono quelle del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
 online va deciso come usarle. Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
 

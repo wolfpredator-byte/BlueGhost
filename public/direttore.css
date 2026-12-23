@@ -1,3 +1,38 @@
+@import url('https://fonts.googleapis.com/css2?family=Sorts+Mill+Goudy&display=swap');
+/* Direttore del gioco (direttore.js): scena in WebGL, sopra i nomi e le zone da premere. Misure in rapporto a 1920×1080. */
+main:has(> .dg) { max-width: none; padding: 0; }
+.dg { position: relative; overflow: hidden; background: #04050a; }
+.dg-view { position: relative; height: calc(100vh - 58px); min-height: 420px; display: grid; place-items: center; container-type: size; }
+.dg-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dg-stage { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; container-type: inline-size; }
+.dg-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.dg-frame { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: rgba(214, 205, 190, .22); stroke-width: 1.200; pointer-events: none; }
+.dg-frame .dots { stroke-width: 6; stroke-dasharray: 1.5 9.5; }
+.dg-frame .on { stroke: rgba(236, 236, 236, .85); stroke-width: 1.500; } .dg-frame .side { stroke: rgba(210, 214, 222, .5); stroke-width: 2; }
+.dg-list, .dg-ops { list-style: none; margin: 0; padding: 0; }
+.dg-n { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; cursor: default; }
+a.dg-n { cursor: pointer; }
+.dg-n:focus-visible, .dg-o:focus-visible { outline: 2px solid #f1e7c8; outline-offset: 3px; }
+.dg-l { position: absolute; transform: translate(-50%, -.62em); display: flex; flex-direction: column; align-items: center; white-space: nowrap; pointer-events: none; transition: opacity .25s;
+  font: 400 max(9.500px, 1.02cqw) / 1.13 'Sorts Mill Goudy', 'Goudy Old Style', 'Palatino Linotype', Georgia, serif; letter-spacing: .5em; text-transform: uppercase; color: #efe9dc; text-shadow: 0 0 .35em rgba(0, 0, 0, .85), 0 1px 2px #000; }
+.dg-l span { margin-right: -.5em; }
+.dg-l.right { transform: translate(-100%, -.62em); align-items: flex-end; }
+.dg-o { position: absolute; top: 87.500%; width: 6.460%; transform: translate(-50%, -50%); }
+.dg-o svg { display: block; width: 100%; overflow: visible; fill: none; transition: transform .2s; }
+.dg-o .out { stroke: rgba(236, 236, 236, .85); stroke-width: 1.800; fill: rgba(8, 9, 16, .72); }
+.dg-o .in { stroke: var(--c); stroke-width: 2; fill: rgba(var(--bg), .82); transition: fill .2s; }
+.dg-o .tip { stroke: #eee; stroke-width: 5; }
+.dg-o:hover svg { transform: scale(1.06); } .dg-o:hover .in { fill: rgba(var(--bg), 1); }
+.dg-tip { position: absolute; z-index: 3; width: min(400px, calc(100% - 16px)); pointer-events: none; background: rgba(6, 7, 10, .93); border-top: 3px solid #efe6c4; color: #a9adb3; font-size: 15px; line-height: 1.35; }
+.dg-tip header { display: flex; align-items: stretch; background: rgba(92, 93, 95, .96); color: #fff; }
+.dg-tip header > svg, .dg-tip header > img { flex: none; width: 76px; padding: 14px; box-sizing: border-box; background: rgba(0, 0, 0, .22); object-fit: contain; fill: none; stroke: #e6e6e6; stroke-width: 1.200; }
+.dg-tip header div { padding: 10px 14px; } .dg-tip header b { display: block; font-size: 23px; line-height: 1.12; text-transform: uppercase; } .dg-tip header span { color: #c4c6c9; }
+.dg-tip p { margin: 0; padding: 14px 16px; } .dg-tip .more { border-top: 1px solid rgba(255, 255, 255, .14); color: #e2d9bd; padding-block: 10px; }
+.dg-tip footer { padding: 6px 14px; text-align: right; background: #000; color: #e8e8e8; }
+.dg.leaving .dg-stage { opacity: 0; transition: opacity .2s; }
+@media (max-width: 860px) { .dg { overflow-x: auto; } .dg-view { height: min(78vh, 640px); width: max(100%, min(78vh, 640px) * 16 / 9); } .dg-tip { display: none; } }
+@media (prefers-reduced-motion: reduce) { .dg * { transition: none !important; } }
+
 /* Direttore (#/mappe) e icone delle mappe. */
 .dir { position: relative; aspect-ratio: 16 / 10; max-width: calc((100vh - 110px) * 1.6); min-width: min(100%, 860px); margin: 0 auto; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; container-type: inline-size;
   background: radial-gradient(60% 70% at 46% 46%, rgba(96, 58, 132, .42), transparent 70%), radial-gradient(45% 55% at 88% 18%, rgba(132, 52, 58, .3), transparent 70%), radial-gradient(50% 60% at 8% 88%, rgba(26, 92, 120, .32), transparent 70%), #070a14; }

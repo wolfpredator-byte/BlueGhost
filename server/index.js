@@ -74,6 +74,15 @@ function serveMap(res, urlPath) {
   fs.createReadStream(file).pipe(res);
 }
 
+// Pezzi del Direttore, estratti dal gioco come le mappe (scripts/mapdump/direttore.ps1).
+function serveDirector(res, urlPath) {
+  const name = /^\/direttore\/([0-9A-F]{8}\.(?:png|jpg)|pezzi\.json)$/.exec(urlPath)?.[1];
+  const file = name && path.join(config.dataDir, 'direttore', name);
+  if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'Immagine non trovata' });
+  res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : MIME[path.extname(name)], 'Cache-Control': name.endsWith('.json') ? 'no-cache' : 'max-age=86400' });
+  fs.createReadStream(file).pipe(res);
+}
+
 // Editor dei punti e collegamento con Claude: solo da questo computer e mai attraverso un proxy.
 const canEditMaps = (req) => isLocal(req) && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
 
@@ -451,6 +460,7 @@ async function handler(req, res) {
     if (isRemotePath(url.pathname)) return await remote(req, res, url, callRemote);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
+    else if (url.pathname.startsWith('/direttore/')) serveDirector(res, url.pathname);
     else serveStatic(res, url.pathname);
   } catch (e) {
     console.error(e);
