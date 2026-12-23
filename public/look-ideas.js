@@ -1,5 +1,6 @@
 // Pagina Estetica: #/s/estetica è la galleria (una sala per categoria), #/s/estetica/navi la mappa di una categoria.
 // Restano come proposte #/w/est-pannelli (come Armi) e #/w/est-ventaglio (come Sottoclassi).
+import { progress, markOwned } from './collections-mode.js';
 import { viewMap } from './look-map.js';
 
 const T = 'DestinyInventoryItemDefinition';
@@ -50,7 +51,7 @@ export async function viewLookIdea(view, ctx) {
     return { total, rows: rows.map(r => ({ id: r.id, name: r.name, type: r.type_name, icon: img(r.icon), shot: img(r.image) })) };
   });
   const load = async (c) => ({ ...c, items: await Promise.all(c.pick.map(item)), n: (await rows(c)).total });
-  const more = (c) => `#/s/estetica/${c.id}`;
+  const more = (c) => `${ctx.base || '#/s/estetica'}/${c.id}`;
   const cats = await Promise.all(CATS.filter(c => !c.only || c.only === view).map(load));
   if (ctx.stale()) return;
   await VIEWS[view]({ ...ctx, cats, rows, more, link: (i) => ctx.defLink(T, i.id) });
@@ -183,7 +184,7 @@ async function ventaglio({ $app, esc, fmt, cats, rows, more, link, ARROW, stale 
 }
 
 // ---------- 3. galleria ----------
-async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale }) {
+async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale, own }) {
   const by = Object.fromEntries(cats.map(c => [c.id, c]));
   const [all, emo, fin, ...shelves] = await Promise.all([rows(cat('shader'), { limit: 500 }), rows(cat('emote'), { tier: 6 }), rows(cat('finali'), { tier: 5, limit: 150 }), ...['navi', 'astori', 'decori'].map(id => rows(cat(id), { tier: 6 }))]);
   const tail = await rows(cat('shader'), { limit: 500, offset: 500 });
@@ -207,7 +208,7 @@ async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale }
   const order = ['shader', 'spettri', 'navi', 'astori', 'decori', 'emblemi', 'emote', 'finali'];
   $app.innerHTML = `<div class="wx lk lk-g">
     <section class="eg-open" aria-roledescription="carosello" aria-label="Categorie di Estetica">${order.map(id => slide(by[id])).join('')}
-      <div class="eg-title"><h1>Estetica</h1>
+      <div class="eg-title">${own !== undefined ? `<a class="cm-back" href="#/collezioni-idee/galleria">${ARROW}Collezioni</a>` : ""}<h1>Estetica</h1>${own !== undefined ? progress(own, fmt) : ""}
         <a class="eg-list" href="#/s/estetica/componi">Lista cosmetici ${ARROW}</a>
         <div class="eg-ctl"><button type="button" data-go="-1" aria-label="Precedente">${ARROW}</button><button type="button" class="eg-pause" aria-label="Ferma il carosello"><i></i></button><button type="button" data-go="1" aria-label="Successiva">${ARROW}</button></div></div><p></p>
       <nav class="eg-idx" aria-label="Categorie">${order.map(id => `<button type="button" data-to="${id}" style="--el:${by[id].color}">${by[id].name}<small>${fmt(by[id].n)}</small><i></i></button>`).join('')}</nav></section>
@@ -220,6 +221,7 @@ async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale }
     <section class="eg-room eg-gold" id="eg-emote">${head(by.emote)}<div class="eg-emo">${[...by.emote.items, ...emo.rows.filter(r => !by.emote.pick.includes(r.id))].slice(0, 33).map(x => `<a href="${link(x)}"><img loading="lazy" src="${x.icon}" alt="">${esc(x.name)}</a>`).join('')}</div></section>
     <section class="eg-room eg-fin" id="eg-finali" style="--el:${by.finali.color}">${head(by.finali)}${[0, 8].map(n => `<div class="eg-cut">${by.finali.items.slice(n, n + 8).map(x => `<a href="${link(x)}"><img loading="lazy" src="${x.icon}" alt=""><b>${esc(x.name)}</b></a>`).join('')}</div>`).join('')}</section></div>`;
   const root = $app.querySelector('.lk-g'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  markOwned(root, own);
   root.querySelector('.eg-idx').onclick = (e) => { const b = e.target.closest('button'); if (b) root.querySelector(`#eg-${b.dataset.to}`).scrollIntoView({ behavior: calm.matches ? 'instant' : 'smooth' }); };
   carousel(root.querySelector('.eg-open'), order.map(id => by[id]));
   root.querySelectorAll('.ws-nav button').forEach(b => { b.onclick = () => { const r = b.closest('.ws-shelf').querySelector('.ws-rail'); r.scrollBy({ left: b.dataset.dir * r.clientWidth * .7, behavior: calm.matches ? 'auto' : 'smooth' }); }; });
@@ -229,7 +231,7 @@ async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale }
 }
 
 // La linea sotto la categoria attiva è anche l'orologio: quando finisce di riempirsi si passa alla prossima.
-function carousel(box, list) {
+export function carousel(box, list) {
   const tabs = [...box.querySelectorAll('.eg-idx button')], slides = [...box.querySelectorAll('.eg-slide')], text = box.querySelector(':scope > p'), pause = box.querySelector('.eg-pause');
   let at = -1, downX = null;
   const show = (i) => {
@@ -260,7 +262,7 @@ function wall(room, looks, { esc, link, ARROW }) {
   const sorted = [...vivid, ...grey], out = [];
   for (let i = 0; i < sorted.length; i += rowsN) out.push(...sorted.slice(i, i + rowsN).sort((a, b) => b.look.sort.l - a.look.sort.l));
   grid.style.setProperty('--rows', rowsN);
-  grid.innerHTML = out.map((x, i) => `<button type="button" data-i="${i}" tabindex="-1" aria-pressed="false" aria-label="${esc(x.name)}"><img src="${x.icon}" alt="" draggable="false"></button>`).join('');
+  grid.innerHTML = out.map((x, i) => `<button type="button" data-i="${i}" data-id="${x.id}" tabindex="-1" aria-pressed="false" aria-label="${esc(x.name)}"><img src="${x.icon}" alt="" draggable="false"></button>`).join('');
   grid.classList.remove('wait');
   const tiles = [...grid.children];
   let pinned = -1, shown = -1, big = [];

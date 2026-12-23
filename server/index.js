@@ -23,6 +23,7 @@ import { chaptersOf, loreIndex, loreMentions } from './lore.js';
 import { loreArchive, loreEntry } from './lore-archive.js';
 import { loreCategories } from './lore-categories.js';
 import { triumphPage, triumphNode, triumphHome } from './triumph.js';
+import { collectionNode, unlockedSet } from './collections.js';
 import { activityPage } from './activity.js';
 import { activityHub, activityWeek, activityMode, activitySearch } from './activity-hub.js';
 import { loreTimeline } from './lore-timeline.js';
@@ -262,7 +263,8 @@ async function api(req, res, url) {
       if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per vedere la tua collezione' });
       if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
       try {
-        return send(res, 200, { demo, ...buildOwned(store, await rawCollection(session), 'estetica') });
+        const sec = ['armi', 'armature', 'estetica'].includes(q.sezione) ? q.sezione : 'estetica';
+        return send(res, 200, { demo, ...buildOwned(store, await rawCollection(session), sec) });
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
@@ -340,6 +342,14 @@ async function api(req, res, url) {
     }
     case 'node': {
       const data = store.node(parts[1]);
+      return data ? send(res, 200, data) : send(res, 404, { error: 'Nodo non trovato' });
+    }
+    // A Collezioni node with progress and art; with the player's unlocks when signed in (or the local demo).
+    case 'collezione': {
+      const session = sessionOf(req);
+      const demo = !session && !!config.demoProfile && isLocal(req);
+      const raw = session || demo ? await rawCollection(session).catch(() => null) : null;
+      const data = collectionNode(store, parts[1], unlockedSet(raw));
       return data ? send(res, 200, data) : send(res, 404, { error: 'Nodo non trovato' });
     }
     // A lore book with the text of every chapter, for the library reader (one request instead of two per chapter).

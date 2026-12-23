@@ -63,16 +63,18 @@ export function buildOwned(store, raw, secId) {
     }
   }
   const owned = [], unknown = [];
+  let groups = 0, got = 0; // per le collezioni: quanti oggetti (varianti contate una volta) e quanti sbloccati
   for (const group of store.collectionIndex(secId)) {
     const marks = group.flatMap(i => {
       const p = plugs.get(i.id);
       // I decori universali risultano sempre attivi: per loro conta se si possono inserire.
       return [i.collectible && seen.get(i.collectible), p && (i.universal ? p.insert : p.enabled)].filter(v => typeof v === 'boolean');
     });
+    if (marks.length) { groups++; if (marks.includes(true)) got++; }
     if (marks.includes(true)) owned.push(...group.map(i => i.id));
     else if (!marks.length) unknown.push(...group.map(i => i.id));
   }
-  return { owned, unknown };
+  return { owned, unknown, total: groups, got };
 }
 
 export function buildPlayer(store, raw) {
@@ -106,10 +108,13 @@ export function buildPlayer(store, raw) {
       tierType: e.tier_type, itemType: e.item_type, quantity: it.quantity > 1 ? it.quantity : undefined,
       slot: SLOT_OF[d?.inventory?.bucketTypeHash] || null,
       classType: d?.classType ?? 3,
+      // Art for the vault: the screenshot and the season watermark that goes over the icon.
+      ...(d?.screenshot && { screenshot: d.screenshot }),
+      ...((d?.iconWatermark || d?.quality?.displayVersionWatermarkIcons?.[0]) && { watermark: d.iconWatermark || d.quality.displayVersionWatermarkIcons[0] }),
     };
     if (inst) {
       if (inst.primaryStat?.value) out.power = inst.primaryStat.value;
-      if (inst.damageTypeHash) out.element = nameOf('DestinyDamageTypeDefinition', inst.damageTypeHash);
+      if (inst.damageTypeHash) { out.element = nameOf('DestinyDamageTypeDefinition', inst.damageTypeHash); out.elementHash = String(inst.damageTypeHash >>> 0); out.elementIcon = def('DestinyDamageTypeDefinition', inst.damageTypeHash)?.displayProperties?.icon || null; }
       if (inst.energy) out.energy = { used: inst.energy.energyUsed, capacity: inst.energy.energyCapacity };
       if (it.state & 4) out.masterwork = true;
       if (it.state & 8) out.crafted = true;

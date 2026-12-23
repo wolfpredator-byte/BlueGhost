@@ -2,6 +2,7 @@
 // è la pagina di un gruppo: vetrina e poi scaffali. Le differenze tra le due sezioni stanno in SEZIONI.
 // Gli elenchi completi con i filtri: #/s/armi?tab=armi e #/s/armature?tab=armature (weapons-lists.js).
 // Le idee di partenza restano a #/w/vetrina, #/w/scaffali e #/w/elementi.
+import { progress, markOwned } from './collections-mode.js';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
 const KINETIC = '#dfe8f3';
 
@@ -206,7 +207,7 @@ function remember(api, path) {
   return data;
 }
 
-export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, stale }) {
+export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, stale, own, base = `#/s/${secId}` }) {
   const api = (path) => remember(fetchApi, path);
   const kit = SEZIONI[secId], arm = secId === 'armature';
   const views = { ...(arm ? {} : { vetrina, scaffali }), elementi, ...Object.fromEntries(kit.groups.map(e => [e.slug, () => elemento(e)])) };
@@ -228,7 +229,7 @@ export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, i
 
   const f = everything.facets;
   const chips = (label, list) => `<section><b>${label}</b><div>${list.map(([text, p]) => `<a href="${link(p)}">${esc(text)}</a>`).join('')}</div></section>`;
-  const top = `<header class="wx-top"><h1>${kit.title}</h1>
+  const top = `<header class="wx-top">${own !== undefined ? `<a class="cm-back" href="#/collezioni-idee/galleria">${ARROW}Collezioni</a>` : ""}<h1>${kit.title}</h1>${own !== undefined ? progress(own, fmt) : ""}
     <form><input type="search" name="q" placeholder="${kit.find}" aria-label="${kit.find}"></form>
     <details class="wx-filters"><summary>Filtri</summary><div class="wx-pop">
       ${chips(arm ? 'Classe' : 'Danno', groups.map(g => [g.name, { [kit.filter]: g.id }]))}
@@ -237,6 +238,7 @@ export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, i
     <a class="wx-all" href="${link({})}">${kit.all(fmt(everything.total))}</a></header>`;
 
   await views[idea]();
+  if (own) markOwned($app.querySelector(".wx"), own);
   const search = $app.querySelector('.wx-top form');
   if (search) search.onsubmit = (e) => { e.preventDefault(); location.hash = `#/s/${secId}?${new URLSearchParams({ tab: secId, q: search.q.value.trim() })}`; };
 
@@ -307,9 +309,9 @@ export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, i
     const guns = e.vetrina.map(id => byId.get(id)).filter(Boolean);
     const shelves = await (arm ? armorShelves(e, guns) : weaponShelves(e, guns));
     if (stale()) return;
-    const head = `<header class="wx-top"><a class="wx-back" href="#/s/${secId}">${ARROW}${kit.title}</a><h1>${esc(e.name)}</h1>
-      <nav class="wx-els" aria-label="${kit.nav}">${groups.map(x => `<a href="#/s/${secId}/${x.slug}" style="--el:${x.color}" title="${esc(x.name)}" ${x === e ? 'aria-current="page"' : ''}>${x.icon ? `<img src="${img(x.icon)}" alt="${esc(x.name)}" width="24" height="24">` : esc(x.name)}</a>`).join('')}</nav>
-      <a class="wx-all" href="${link({ [kit.filter]: e.id })}">${kit.all(fmt(e.n))}</a></header>`;
+    const head = `<header class="wx-top"><a class="wx-back" href="${base}">${ARROW}${kit.title}</a><h1>${esc(e.name)}</h1>
+      <nav class="wx-els" aria-label="${kit.nav}">${groups.map(x => `<a href="${base}/${x.slug}" style="--el:${x.color}" title="${esc(x.name)}" ${x === e ? 'aria-current="page"' : ''}>${x.icon ? `<img src="${img(x.icon)}" alt="${esc(x.name)}" width="24" height="24">` : esc(x.name)}</a>`).join('')}</nav>
+      ${own !== undefined ? progress(own, fmt) : ""}<a class="wx-all" href="${link({ [kit.filter]: e.id })}">${kit.all(fmt(e.n))}</a></header>`;
     $app.innerHTML = `<div class="wx wx-el ${arm ? 'wx-arm' : ''}" style="--el:${e.color}">
       ${guns.length ? `<section class="wv">${head}${spotlight(guns)}</section>` : head}
       <div class="ws">${shelves.map(s => shelf(s.title, `<p>${s.say}</p><p class="ws-types">${s.counts.map(([t, n]) => `<a href="${link({ [kit.filter]: e.id, typeName: t })}">${esc(t)} <small>${n}</small></a>`).join('')}</p>`, s.guns)).join('')}</div></div>`;
@@ -353,13 +355,13 @@ export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, i
       const own = exotics.rows.filter(r => String(r[kit.field]) === e.id);
       const guns = [...(art ? [art] : []), ...own.filter(r => r !== art)].slice(0, 6);
       const on = e.id === kit.open; // tornando indietro si ritrova aperto l'elemento da cui si arriva
-      return `<section class="we-p ${on ? 'on' : ''}" data-to="#/s/${secId}/${e.slug}" data-lead="${esc(img(byId.get(e.vetrina[0])?.image))}" style="--el:${e.color};--dx:${e.dx}">
+      return `<section class="we-p ${on ? 'on' : ''}" data-to="${base}/${e.slug}" data-lead="${esc(img(byId.get(e.vetrina[0])?.image))}" style="--el:${e.color};--dx:${e.dx}">
         ${art ? `<img class="we-art" src="${img(art.image)}" alt="">` : ''}
         <button class="we-tab" type="button" aria-expanded="${on}"><b>${esc(e.name)}</b>${icon}</button>
-        <div class="we-in"><div class="we-title">${icon}<h2><a href="#/s/${secId}/${e.slug}">${esc(e.name)}</a></h2></div>
+        <div class="we-in"><div class="we-title">${icon}<h2><a href="${base}/${e.slug}">${esc(e.name)}</a></h2></div>
           <p class="we-say">${e.say}</p>
           <div class="we-rack">${guns.map(g => `<a href="${defLink(g.tbl, g.id)}"><img data-src="${esc(img(g.image))}" alt=""><span><b>${esc(nameOf(g))}</b><small>${esc(g.type_name)}</small></span></a>`).join('')}</div>
-          <a class="we-more" href="#/s/${secId}/${e.slug}">${kit.explore(fmt(e.n))} ${ARROW}</a></div></section>`;
+          <a class="we-more" href="${base}/${e.slug}">${kit.explore(fmt(e.n))} ${ARROW}</a></div></section>`;
     }).join('')}</div></div>`;
     const panels = [...$app.querySelectorAll('.we-p')];
     const warm = (p) => {

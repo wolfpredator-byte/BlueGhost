@@ -1,5 +1,6 @@
 import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
 import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
+import { ownedIn } from './collections-mode.js';
 import { viewList } from './weapons-lists.js';
 import { viewArmorPiece } from './armor-piece.js';
 import { viewWeaponPiece } from './weapon-piece.js';
@@ -19,6 +20,8 @@ import { createLibrary } from './lore.js';
 import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
+import { viewVaultPage } from './vault.js';
+import { viewCollectionIdea } from './collections-ideas.js';
 
 const BNET = 'https://www.bungie.net';
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
@@ -754,44 +757,16 @@ async function viewMe(params) {
   wireMeHeader();
 }
 
-// Tutti gli oggetti: deposito + zaini dei personaggi, con ricerca e filtri. Le scelte stanno nell'indirizzo.
-const VAULT_KINDS = { armi: 'Armi', armature: 'Armature', altro: 'Altro' };
-const kindOf = (it) => it.itemType === 3 ? 'armi' : it.itemType === 2 ? 'armature' : 'altro';
+// Tutti gli oggetti: il deposito e quello che hanno addosso i personaggi (vault.js). I filtri stanno nell'indirizzo.
 const SLOT_LABEL = { kinetic: 'Cinetiche', energy: 'Energetiche', power: 'Pesanti', helmet: 'Elmi', arms: 'Guanti', chest: 'Corazze', legs: 'Gambali', classItem: 'Oggetti di classe' };
 
 async function viewVault(params) {
   if (!ME) await loadMe();
   if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq;
   const p = await loadProfile();
-  const classNames = Object.fromEntries(p.characters.map(c => [c.classType, c.className]));
-  const all = [
-    ...p.vault.map(it => ({ ...it, where: 'Deposito' })),
-    ...p.characters.flatMap(c => [...c.weapons, ...c.armor].map(it => ({ ...it, where: `${c.className} (equipaggiato)` }))),
-    ...p.characters.flatMap(c => c.carried.map(it => ({ ...it, where: c.className }))),
-  ];
-  const q = (params.get('q') || '').toLowerCase(), kind = params.get('tipo') || '', cls = params.get('classe') || '', tier = params.get('rarita') || '';
-  const list = all.filter(it => (!kind || kindOf(it) === kind) && (!cls || String(it.classType) === cls) && (!tier || String(it.tierType) === tier)
-    && (!q || [it.name, it.type, it.element, ...(it.perks || []).map(x => x.name)].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => (b.power || 0) - (a.power || 0));
-  const groups = Object.entries(SLOT_LABEL).map(([k, label]) => ({ label, rows: list.filter(it => it.slot === k) }))
-    .concat([{ label: 'Altro', rows: list.filter(it => !SLOT_LABEL[it.slot]) }]).filter(g => g.rows.length);
-  const opt = (v, label, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(label)}</option>`;
-  $app.innerHTML = `${meHeader(p, 'vault')}
-    <form class="filters" id="vaultForm">
-      <input type="search" name="q" value="${esc(params.get('q') || '')}" placeholder="Nome, tipo, elemento o perk (es. Adagio)">
-      <select name="tipo">${opt('', 'Tutti i tipi', kind)}${Object.entries(VAULT_KINDS).map(([k, l]) => opt(k, l, kind)).join('')}</select>
-      <select name="classe">${opt('', 'Tutte le classi', cls)}${Object.entries(classNames).map(([k, l]) => opt(k, l, cls)).join('')}</select>
-      <select name="rarita">${opt('', 'Tutte le rarità', tier)}${opt('6', 'Esotiche', tier)}${opt('5', 'Leggendarie', tier)}</select>
-    </form>
-    <p class="muted">${fmt(list.length)} oggetti${list.length !== all.length ? ` su ${fmt(all.length)}` : ''}. Il perk cercato trova le armi che ce l'hanno davvero.</p>
-    ${groups.map(g => `<h2 class="sec">${esc(g.label)} <small class="muted">${g.rows.length}</small></h2>
-      <div class="cards">${g.rows.map(it => ownedCard(it, { where: it.where })).join('')}</div>`).join('') || '<div class="empty">Nessun oggetto con questi filtri.</div>'}`;
-  wireMeHeader();
-  const f = document.getElementById('vaultForm');
-  const apply = () => setParams('/me/deposito', [...new FormData(f)]);
-  f.onchange = apply;
-  f.onsubmit = (e) => { e.preventDefault(); apply(); };
-  let t; f.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { apply(); }, 400); };
+  if (seq !== routeSeq) return;
+  viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
 // ---------- cosa faccio oggi (home) ----------
@@ -1754,6 +1729,16 @@ async function dispatch(parts, params) {
       home, fallback: () => viewMe(params), stale: () => seq !== routeSeq });
   };
   if (p0 === 'w' && isGuardianIdea(p1)) return guardian(p1, `#/w/${p1}`);
+  // Collezioni di armi, armature ed estetica: le pagine vere, con sopra cosa hai sbloccato (collections-mode.js).
+  if (p0 === 'collezioni-idee' && ['armi', 'armature', 'estetica'].includes(p1)) {
+    const seq = routeSeq, base = `#/collezioni-idee/${p1}`;
+    const own = await ownedIn(api, p1);
+    if (seq !== routeSeq) return;
+    const ctx = { $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, TIERS: TIER_COLORS, stale: () => seq !== routeSeq, own, base };
+    if (p1 === 'estetica') return isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea('est-galleria', ctx);
+    return viewWeaponIdeas(p1, isGroup(p1, p2) ? p2 : 'elementi', ctx);
+  }
+  if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');

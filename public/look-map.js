@@ -61,8 +61,8 @@ export async function viewMap(ctx, c, cats) {
 
   $app.innerHTML = `<div class="wx mp" style="--el:${c.color}">
     <canvas class="mp-sky" tabindex="0" role="application" aria-label="Mappa di ${esc(c.name)}. Frecce per spostarsi, Invio per aprire la scheda, più e meno per lo zoom."></canvas>
-    <header class="mp-top"><a class="wx-back" href="#/s/estetica">${ARROW}Estetica</a>
-      <details class="wl-menu mp-cat"><summary><h1>${c.name}</h1><i class="nav-chev"></i></summary><div class="wl-pop"><div class="wl-opts">${cats.map(x => `<a href="#/s/estetica/${x.id}" ${x === c ? 'aria-current="true"' : ''} style="--c:${x.color}"><span>${x.name}</span></a>`).join('')}</div></div></details>
+    <header class="mp-top"><a class="wx-back" href="${ctx.base || "#/s/estetica"}">${ARROW}Estetica</a>
+      <details class="wl-menu mp-cat"><summary><h1>${c.name}</h1><i class="nav-chev"></i></summary><div class="wl-pop"><div class="wl-opts">${cats.map(x => `<a href="${ctx.base || "#/s/estetica"}/${x.id}" ${x === c ? 'aria-current="true"' : ''} style="--c:${x.color}"><span>${x.name}</span></a>`).join('')}</div></div></details>
       <p class="mp-say"></p><div class="mp-own"></div></header>
     <div class="mp-tools"></div>
     <section class="mp-info" aria-live="polite"></section>
