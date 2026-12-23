@@ -14,7 +14,7 @@ const SLOTS = { armi: [['kinetic', 'Cinetiche'], ['energy', 'Energetiche'], ['po
   armature: [['helmet', 'Elmi'], ['arms', 'Guanti'], ['chest', 'Corazze'], ['legs', 'Gambali'], ['classItem', 'Oggetti di classe']] };
 const TIERS = [['6', 'Esotiche'], ['5', 'Leggendarie']];
 
-export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh, equipFlow }) {
+export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh, equipFlow, marks = {} }) {
   const items = gather(p);
   const link = (it) => defLink('DestinyInventoryItemDefinition', it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(x => `${x.i}:${x.hash}`).join(',')}${it.alt?.length ? `&v=${it.alt.map(x => x.hash).join('.')}` : ''}` : ''); // v: i perk che la copia ha ma non sono attivi
   const st = { kind: params.get('tipo') === 'armature' ? 'armature' : 'armi', el: params.get('el') || '', cls: params.get('classe') || '',
@@ -23,7 +23,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
   $app.innerHTML = `<div class="vx va">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Deposito</h1></div>
       <div class="vx-headr"><p class="vx-sum">${fmt(items.length)} oggetti · ${n('armi')} armi · ${n('armature')} armature${p.demo ? ' · <span class="vx-demo">profilo di prova</span>' : ''}</p>
-        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito" class="on">Tutti gli oggetti</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
+        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito" class="on">Tutti gli oggetti</a><a href="#/me/pulizia">Pulizia</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
     <div class="va-losts"></div>
     <div class="va-panels"></div>
     <div class="vx-bar"></div>
@@ -74,7 +74,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
       if (!row.length) return '';
       return `<section class="va-sec"><h2>${label}<small>${row.length}</small></h2><div class="va-grid">${row.map(it => `<a class="va-card${it.tierType === 6 ? ' exo' : ''}" href="${link(it)}" style="--el:${it.color}">
         <span class="shot">${it.screenshot ? `<img src="${img(it.screenshot)}" alt="" loading="lazy">` : ''}</span>
-        <span class="row">${iconHtml(it, img)}<span class="t"><b>${esc(it.name)}</b><small>${it.elementIcon ? `<img class="vx-el" src="${img(it.elementIcon)}" alt="" width="14" height="14">` : ''}${esc(it.type || '')}${!weapons ? ` · ${esc(it.clsName)}` : ''}</small></span><span class="pw">${it.power || ''}</span></span>${gradeBadge(it.grade, esc)}
+        <span class="row">${iconHtml(it, img)}<span class="t"><b>${esc(it.name)}</b><small>${it.elementIcon ? `<img class="vx-el" src="${img(it.elementIcon)}" alt="" width="14" height="14">` : ''}${esc(it.type || '')}${!weapons ? ` · ${esc(it.clsName)}` : ''}</small></span><span class="pw">${it.power || ''}</span></span>${gradeBadge(it.grade, esc)}${marks[it.instanceId] === 'junk' ? '<span class="va-junk">Da scartare</span>' : ''}
         ${weapons ? `<span class="traits">${it.traits.map(x => `<span title="${esc(x.name)}"><img src="${img(x.icon)}" alt="" loading="lazy">${esc(x.name)}</span>`).join('')}</span>`
           : `<span class="arm">${it.archetype && it.tierType === 6 ? `<em>${esc(it.archetype.name)}</em>` : '<span></span>'}<span class="tot"><b>${it.total}</b> statistiche</span></span>`}
         <span class="vx-where${it.equipped ? ' eq' : ''}">${it.equipped ? `Equipaggiato · ${esc(it.where)}` : esc(it.where)}</span></a>`).join('')}</div></section>`;

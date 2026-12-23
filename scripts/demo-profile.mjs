@@ -130,6 +130,10 @@ for (const [id, { sockets: list }] of Object.entries(sockets)) {
   const stat = pick(mods.map(plus).filter(Boolean));
   reusable[id] = { plugs: { [i]: mods.filter(d => !plus(d) || plus(d) === stat).map(d => ({ plugItemHash: d.hash >>> 0, canInsert: true, enabled: true })) } };
 }
+// Per la pulizia del deposito: dodici doppioni e tre armi su quattro sbloccate.
+const guns = vault.map(it => items.find(d => d.hash >>> 0 === it.itemHash)).filter(d => d.itemType === 3 && d.inventory.tierType === 5);
+for (const d of guns.slice(0, 12)) vault.push(own(d, B.vault, 1960 + rnd(40)));
+vault.filter(it => items.find(d => d.hash >>> 0 === it.itemHash).itemType === 3).forEach((it, i) => { if (i % 4) it.state &= ~1; });
 // Armi con due perk tra cui scegliere in ogni colonna casuale.
 for (const it of [...vault, ...hunter.equipment, ...warlock.equipment]) {
   const d = items.find(x => x.hash >>> 0 === it.itemHash);

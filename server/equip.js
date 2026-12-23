@@ -162,6 +162,25 @@ export function planEquip(store, raw, request) {
     return null;
   };
 
+  // Armi da smontare: si portano sul personaggio finché c'è posto, senza mandare via niente e senza toccare quelle equipaggiate.
+  if (request.bring) {
+    const full = new Map();
+    for (const id of request.bring) {
+      const l = loc.get(id);
+      if (!l || (l.where === request.character && !l.equipped && !l.post)) continue; // smontata nel frattempo, o già lì
+      if (!WEAPONS.includes(l.bucket) || l.equipped || l.post || l.fixed) { problems.push(`${l.name}: resta dov'è.`); continue; }
+      const here = [...loc.values()].filter(o => o.where === request.character && o.bucket === l.bucket && !o.post).length;
+      if (here >= room(l.bucket)) { full.set(l.bucket, (full.get(l.bucket) || 0) + 1); continue; }
+      if (l.where !== 'vault') {
+        if (vaultCount >= vaultSize) { problems.push(`${l.name}: è su ${className(l.where)} e il deposito è pieno.`); continue; }
+        transfer(l, true);
+      }
+      transfer(l, false);
+    }
+    for (const [b, n] of full) problems.push(`${store.getDef('DestinyInventoryBucketDefinition', b)?.displayProperties?.name || 'Slot'}: ${n === 1 ? 'un\'arma non ci sta' : `${n} armi non ci stanno`}, perché ${className(request.character)} ha lo slot pieno.`);
+    return { steps, problems };
+  }
+
   if (request.pull) {
     for (const it of (raw.characterInventories?.data?.[request.character]?.items || []).filter(i => i.bucketHash === POSTMASTER && request.pull.includes(lostKey(i)))) {
       const l = loc.get(String(it.itemInstanceId)), name = nameOf(it.itemHash);

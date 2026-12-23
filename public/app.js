@@ -23,6 +23,7 @@ import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
 import { gradeBadge } from './roll-grade.js';
 import { viewVaultPage } from './vault.js';
+import { viewCleanup } from './cleanup.js';
 import { viewLoadouts, UNDO } from './loadout.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
@@ -702,6 +703,7 @@ function meHeader(p, active) {
     <nav class="tabs">
       <a href="#/me" class="${active === 'me' ? 'on' : ''}">Personaggi</a>
       <a href="#/me/deposito" class="${active === 'vault' ? 'on' : ''}">Tutti gli oggetti</a>
+      <a href="#/me/pulizia">Pulizia</a>
       <a href="#/me/loadout">Loadout</a>
     </nav>
     <span class="me-actions">
@@ -779,9 +781,19 @@ async function viewVault(params) {
   if (!ME) await loadMe();
   if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
   const seq = routeSeq;
-  const p = await loadProfile();
+  const [p, junk] = await Promise.all([loadProfile(), api('me/junk').catch(() => null)]);
   if (seq !== routeSeq) return;
-  viewVaultPage(p, params, { $app, esc, img, fmt, defLink, equipFlow, onRefresh: async () => { await loadProfile(true); route(); } });
+  viewVaultPage(p, params, { $app, marks: junk?.marks || {}, esc, img, fmt, defLink, equipFlow, onRefresh: async () => { await loadProfile(true); route(); } });
+}
+
+// Pulizia del deposito (cleanup.js): armi da scartare in base al voto e ai filtri.
+async function viewCleanupPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq, p = await loadProfile(), first = await api('me/junk');
+  if (seq !== routeSeq) return;
+  const post = async (body) => { const res = await postJson('me/junk', body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
+  viewCleanup(p, params, { $app, esc, img, defLink, equipFlow, first, post, localBuilds: savedBuilds(), onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
 // ---------- cosa faccio oggi (home) ----------
@@ -2125,6 +2137,7 @@ async function dispatch(parts, params) {
   if (p0 === 'collezioni') { const seq = routeSeq; return viewCollectionIdea('galleria', p1, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
+  if (p0 === 'me' && p1 === 'pulizia') return viewCleanupPage(params);
   if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');

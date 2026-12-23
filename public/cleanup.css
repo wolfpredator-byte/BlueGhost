@@ -1,0 +1,22 @@
+/* Pulizia del deposito (cleanup.js) */
+.cl.busy .cl-b, .cl.busy .cl-all { opacity: .5; pointer-events: none; }
+.cl-say { max-width: 68ch; margin: 0 0 14px; color: var(--soft); font-size: 16px; }
+.cl-note { min-height: 34px; margin: 0; font-weight: 600; } .cl-hint { max-width: 76ch; color: var(--soft); font-size: 14px; }
+.cl-h { margin: 26px 0 14px; font: 800 28px Archivo, var(--font); font-stretch: 115%; } .cl-h small { color: var(--dim); font-size: 16px; }
+.cl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 16px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.cl-bar label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--soft); font-size: 14px; }
+.cl-bar select, .cl-bar input[type=search] { min-width: 0; max-width: 100%; height: 38px; padding: 0 10px; border: 1px solid #ffffff24; border-radius: 8px; background: #0a0f17; color: var(--ink); font: 500 14px var(--font); }
+.cl-bar input[type=checkbox] { width: 18px; height: 18px; accent-color: #ffd35c; } .cl-q { flex: 1 1 180px; } .cl-q input { width: 100%; }
+.cl-all, .cl-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
+.cl-rows { margin: 0; padding: 0; list-style: none; }
+.cl-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px; padding: 11px 0; border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 84px; }
+.cl-row .ic { width: 48px; height: 48px; border-radius: 6px; } .cl-t small { display: block; margin-top: 2px; color: var(--soft); font-size: 13px; }
+.cl-t a:hover b { text-decoration: underline; }
+.cl-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .cl-tags i { padding: 3px 9px; border-radius: 99px; background: #ffffff0f; color: var(--soft); font-size: 12px; font-style: normal; }
+.cl-b { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.cl-safe summary { padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; font-weight: 700; } .cl-safe summary small { color: var(--dim); }
+.va-junk { position: absolute; top: 10px; left: 10px; padding: 4px 9px; border-radius: 6px; background: #e56b6b; color: #0a0f17; font: 800 12px var(--font); }
+@media (max-width: 760px) {
+  .cl-row { grid-template-columns: 40px minmax(0, 1fr); } .cl-row .ic { width: 40px; height: 40px; align-self: start; }
+  .cl-tags, .cl-b { grid-column: 2; justify-content: flex-start; } .cl-bar label { flex: 1 1 100%; } .cl-bar select { flex: 1; }
+}
