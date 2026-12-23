@@ -14,6 +14,8 @@ import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
 import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
 import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
+import { liveState, decide } from './live.js';
+import { advice } from './advice.js';
 import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
@@ -382,6 +384,23 @@ async function api(req, res, url) {
         return send(res, 200, body ? changeMarks(store, session, raw, body) : junkState(store, session, raw));
       } catch (e) {
         if (res.headersSent) throw e;
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
+    // Companion: ultimi oggetti ottenuti, e la decisione su uno di loro.
+    if (parts[1] === 'live') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per usare il companion' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try {
+        if (req.method !== 'POST' && parts[2] === 'advice') return send(res, 200, { demo, ...(await advice(store, session, q.c)) });
+        if (req.method !== 'POST') return send(res, 200, { demo, ...(await liveState(store, session, q.v)) });
+        const s = session || demoSession;
+        if (s.running) return send(res, 409, { error: 'Sto già spostando o bloccando qualcosa: aspetta che finisca.' });
+        return send(res, 200, await decide(store, session, await readJson(req)));
+      } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }

@@ -103,7 +103,7 @@ const withChallenges = world.prepare('SELECT json FROM DestinyActivityDefinition
 const demoActivities = () => Array.from({ length: 8 }, (_, i) => { const a = pick(withChallenges); return {
   activityHash: a.hash >>> 0, isVisible: true, isFocusedActivity: i < 3,
   challenges: a.challenges.slice(0, 2).map(c => ({ objective: { objectiveHash: c.objectiveHash, progress: i % 3 === 0 ? 1 : 0, completionValue: 1, complete: i % 3 === 0, visible: true } })),
-  visibleRewards: [{ rewardItems: (a.rewards || []).flatMap(r => r.rewardItems || []).map(x => ({ itemQuantity: { itemHash: x.itemHash, quantity: 1 } })) }] }; });
+  visibleRewards: [{ rewardItems: [...(i < 3 ? [forSale.filter(d => d.itemType === 3)[60 + i], forSale.filter(d => d.itemType === 2)[30 + i]].map(d => ({ itemHash: d.hash >>> 0 })) : []), ...(a.rewards || []).flatMap(r => r.rewardItems || [])].map(x => ({ itemQuantity: { itemHash: x.itemHash, quantity: 1 } })) }] }; });
 const demoMilestones = () => Object.fromEntries(DEMO_RAIDS.map(([m, a, n, done]) => [m, { milestoneHash: m, activities: [{ activityHash: a,
   challenges: [{ objective: { objectiveHash: 0, complete: done === n } }], phases: Array.from({ length: n }, (_, i) => ({ complete: i < done })) }] }]));
 const ids = [hunter, warlock].map(c => c.character.characterId);
@@ -182,7 +182,22 @@ function demoLoadouts(c) {
   const one = (n, list) => ({ nameHash: looks[0][n].hash, iconHash: looks[1][n].hash, colorHash: looks[2][n].hash, items: list });
   return { loadouts: [one(0, now), one(4, swap), one(7, lost), ...Array.from({ length: 3 }, () => ({ nameHash: UNSET, iconHash: UNSET, colorHash: UNSET, items: Array.from({ length: 10 }, () => ({ itemInstanceId: '0', plugItemHashes: [] })) }))] };
 }
+// Offerte dei venditori, solo per il companion in locale: quaranta armi e dieci armature con i loro perk.
+const demoVendors = { sales: { data: {} }, items: {}, missing: 0 };
+const forSale = items.filter(d => [2, 3].includes(d.itemType) && d.inventory?.tierType === 5 && (d.sockets?.socketEntries || []).some(s => s.randomizedPlugSetHash));
+for (const [n, h] of [672118013, 3603221665].entries()) {
+  const saleItems = {}, c = { instances: { data: {} }, sockets: { data: {} }, stats: { data: {} } };
+  [...forSale.filter(d => d.itemType === 3).slice(n * 20, n * 20 + 20), ...forSale.filter(d => d.itemType === 2).slice(n * 5, n * 5 + 5)].forEach((d, i) => {
+    const id = own(d, B.vault, 2000).itemInstanceId;
+    saleItems[i] = { vendorItemIndex: i, itemHash: d.hash >>> 0, saleStatus: i % 7 === 6 ? 2 : 0, costs: [{ itemHash: 3159615086, quantity: 2500 }] };
+    c.instances.data[i] = { ...instances[id], gearTier: 5 }; c.sockets.data[i] = sockets[id]; c.stats.data[i] = stats[id];
+    delete instances[id]; delete sockets[id]; delete stats[id];
+  });
+  demoVendors.sales.data[h] = { saleItems }; demoVendors.items[h] = c;
+}
+
 const profile = {
+  demoVendors,
   characterLoadouts: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, demoLoadouts(c)])) },
   characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
   characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones(), seasonalArtifact: demoArtifact() }])) },

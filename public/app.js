@@ -25,6 +25,7 @@ import { gradeBadge } from './roll-grade.js';
 import { viewVaultPage } from './vault.js';
 import { viewCleanup } from './cleanup.js';
 import { viewLoadouts, UNDO } from './loadout.js';
+import { viewCompanion } from './companion.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
 const BNET = 'https://www.bungie.net';
@@ -703,6 +704,7 @@ function meHeader(p, active) {
     <nav class="tabs">
       <a href="#/me" class="${active === 'me' ? 'on' : ''}">Personaggi</a>
       <a href="#/me/deposito" class="${active === 'vault' ? 'on' : ''}">Tutti gli oggetti</a>
+      <a href="#/me/companion">Companion</a>
       <a href="#/me/pulizia">Pulizia</a>
       <a href="#/me/loadout">Loadout</a>
     </nav>
@@ -775,6 +777,16 @@ async function viewLoadoutPage(params) {
   if (seq !== routeSeq) return;
   viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, builds, changeBuilds, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), equipFlow,
     reload: async (fresh) => { if (fresh) await loadProfile(true); route(); }, stale: () => seq !== routeSeq });
+}
+
+// Companion (companion.js): loadout e oggetti appena ottenuti, da tenere aperto mentre si gioca.
+async function viewCompanionPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq, [p, builds] = await Promise.all([loadProfile(), accountBuilds()]), first = await api('me/live');
+  if (seq !== routeSeq) return;
+  const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
+  viewCompanion(p, first, { $app, esc, img, defLink, api, post, send: sendLines, builds, equipFlow, who: ME.user?.name || 'prova' });
 }
 
 async function viewVault(params) {
@@ -2154,6 +2166,7 @@ async function dispatch(parts, params) {
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
   if (p0 === 'me' && p1 === 'pulizia') return viewCleanupPage(params);
+  if (p0 === 'me' && p1 === 'companion') return viewCompanionPage(params);
   if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');

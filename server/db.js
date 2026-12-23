@@ -55,6 +55,7 @@ export class Store {
       this.keyColumn[t] = cols.includes('id') ? 'id' : 'key';
     }
     this.defCache = new Map();
+    this.entryCache = new Map();
     this.hasRefs = !!this.cat.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'refs'`).get();
     if (this.hasRefs) {
       this.tblByIdx = Object.fromEntries(this.cat.prepare('SELECT i, name FROM tblnames').all().map(r => [r.i, r.name]));
@@ -145,7 +146,16 @@ export class Store {
   }
 
   entry(tbl, id) {
-    return this.cat.prepare('SELECT tbl, id, name, description, icon, type_name, tier_name, tier_type, item_type, plug_cat FROM catalog WHERE tbl = ? AND id = ?').get(tbl, String(id));
+    // Un profilo chiede migliaia di voci, quasi sempre le stesse. Se ne dà una copia, così chi la riceve può cambiarla.
+    const ck = tbl + ':' + id;
+    let row = this.entryCache.get(ck);
+    if (row === undefined) {
+      this.entryQuery ||= this.cat.prepare('SELECT tbl, id, name, description, icon, type_name, tier_name, tier_type, item_type, plug_cat FROM catalog WHERE tbl = ? AND id = ?');
+      row = this.entryQuery.get(tbl, String(id)) || null;
+      if (this.entryCache.size > 20000) this.entryCache.clear();
+      this.entryCache.set(ck, row);
+    }
+    return row ? { ...row } : undefined;
   }
 
   lookup(id) {

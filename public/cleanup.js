@@ -38,7 +38,7 @@ export function viewCleanup(p, params, { $app, esc, img, first, localBuilds, pos
   $app.innerHTML = `<div class="vx cl">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Pulizia</h1></div>
       <div class="vx-headr"><p class="vx-sum">${many(of('armi').length, 'arma', 'armi')} · ${many(of('armature').length, 'armatura', 'armature')}${p.demo ? ' · <span class="vx-demo">profilo di prova</span>' : ''}</p>
-        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia" class="on">Pulizia</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
+        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/companion">Companion</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia" class="on">Pulizia</a><a href="#/me/loadout">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
     <ol class="cl-say"><li>Segna qui cosa scartare.</li><li>Applica i lucchetti: in gioco resta bloccato quello che tieni e sbloccato quello che scarti.</li><li>In gioco apri il deposito e smonta quello che non ha il lucchetto.</li></ol>
     <p class="cl-note" aria-live="polite"></p>
     <section class="cl-list"></section>

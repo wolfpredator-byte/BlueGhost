@@ -9,7 +9,9 @@ const ITEM = 'DestinyInventoryItemDefinition';
 const XUR = 2190858386;
 // Venditori con armi che ruotano. Quelli con elenchi fissi (monumento, equipaggiamento storico…) non dicono niente su "oggi".
 const VENDORS = [672118013, 153857624, 69482069, 3603221665, 248695599, 895295461, 765357505, 350061650, 3751514131, 537912098];
-const PUBLIC_MS = 10 * 60e3, VENDOR_MS = 5 * 60e3;
+// Xûr e le sue due vetrine: Bungie le elenca anche nei giorni in cui non c'è.
+export const XUR_ALL = [XUR, 3751514131, 537912098];
+const PUBLIC_MS = 10 * 60e3, VENDOR_MS = 15 * 60e3;
 const HOUR = 3600e3, DAY = 24 * HOUR;
 
 // Reset: ogni giorno alle 17:00 UTC, quello settimanale il martedì. Xûr c'è dal venerdì al martedì, sempre alle 17:00 UTC.
@@ -54,7 +56,7 @@ const itemCard = (store, hash) => {
   const e = store.entry(ITEM, hash >>> 0);
   return e?.name ? { hash: e.id, name: e.name, icon: e.icon, type: e.type_name, tierType: e.tier_type, itemType: e.item_type } : null;
 };
-const costsOf = (store, sale) => (sale.costs || []).map(c => ({ ...itemCard(store, c.itemHash), quantity: c.quantity })).filter(c => c.name);
+export const costsOf = (store, sale) => (sale.costs || []).map(c => ({ ...itemCard(store, c.itemHash), quantity: c.quantity })).filter(c => c.name);
 
 function raids(store, milestones) {
   return Object.values(milestones || {}).filter(m => m.activities?.length).map(m => {
@@ -105,7 +107,7 @@ export async function publicToday(store) {
 // ---------- parte personale ----------
 
 // Attività con una sfida o messe in evidenza da Bungie per questo personaggio, una voce per nome.
-function activitiesOf(store, list) {
+export function activitiesOf(store, list, max = 24) {
   const by = new Map();
   for (const a of list || []) {
     const challenges = (a.challenges || []).map(c => c.objective).filter(o => o && o.visible !== false);
@@ -136,7 +138,7 @@ function activitiesOf(store, list) {
     // Le sfide senza un testo proprio ("Sfida 0/1") contano per sapere se è fatta, ma non dicono niente: non si mostrano.
     const shown = [...new Map(objectives.filter(o => o.label !== 'Sfida' || o.total > 1).map(o => [o.label, o])).values()];
     return { ...e, objectives: shown, rewards: [...e.rewards.values()].slice(0, 8), done: objectives.length > 0 && objectives.every(o => o.complete) };
-  }).sort((a, b) => a.done - b.done || b.focused - a.focused || a.name.localeCompare(b.name)).slice(0, 24);
+  }).sort((a, b) => a.done - b.done || b.focused - a.focused || a.name.localeCompare(b.name)).slice(0, max);
 }
 
 // Avanzamento settimanale per pietra miliare: sfide e fasi, sulla versione dell'attività in cui si è più avanti.
@@ -154,23 +156,43 @@ function weeklyOf(milestones) {
   return out;
 }
 
-async function vendorWeapons(store, session, characterId) {
+// Cosa vende ogni venditore a questo personaggio. L'elenco completo arriva senza perk né statistiche: quelli si chiedono un venditore alla volta.
+export async function vendorSales(store, session, characterId) {
   session.vendors ||= {};
-  let v = session.vendors[characterId];
-  if (!v || Date.now() - v.at > VENDOR_MS || Date.now() > v.until) {
-    const m = session.membership;
-    const data = await bungie(session, `/Platform/Destiny2/${m.membershipType}/Profile/${m.membershipId}/Character/${characterId}/Vendors/?components=305,400,402`);
-    v = session.vendors[characterId] = { at: Date.now(), until: nextReset(Date.now()), data };
-  }
-  const { vendors, sales, itemComponents } = v.data;
-  return VENDORS.filter(h => vendors?.data?.[h]?.enabled !== false && sales?.data?.[h]).map(h => {
+  const old = session.vendors[characterId];
+  if (old && Date.now() - old.at < VENDOR_MS && Date.now() < old.until) return old.data;
+  const load = (async () => {
+    const m = session.membership, base = `/Platform/Destiny2/${m.membershipType}/Profile/${m.membershipId}/Character/${characterId}/Vendors/`;
+    const { vendors, sales } = await bungie(session, `${base}?components=400,402`);
+    const gear = (s) => { const d = store.getDef(ITEM, s.itemHash); return [2, 3].includes(d?.itemType) && d.inventory?.tierType >= 5; };
+    const here = resets().xurHere, items = {};
+    const want = [...new Set([...VENDORS, XUR])].filter(h => (here || !XUR_ALL.includes(h)) && vendors?.data?.[h]?.enabled !== false && Object.values(sales?.data?.[h]?.saleItems || {}).some(gear));
+    let missing = 0;
+    await Promise.all(want.map(async h => {
+      try { items[h] = (await bungie(session, `${base}${h}/?components=300,304,305,310`)).itemComponents || {}; } catch (e) { if (e.status === 401 || e.code === 5) throw e; missing++; }
+    }));
+    return { vendors, sales, items, missing };
+  })();
+  // Se due pagine lo chiedono insieme si aspetta la stessa risposta; un errore non si tiene.
+  const now = Date.now();
+  session.vendors[characterId] = { at: now, until: nextReset(now), data: load };
+  try {
+    const data = await load;
+    if (data.missing) session.vendors[characterId].at = now - VENDOR_MS + 60e3; // si riprova tra un minuto
+    return data;
+  } catch (e) { delete session.vendors[characterId]; throw e; }
+}
+
+async function vendorWeapons(store, session, characterId) {
+  const { vendors, sales, items: parts } = await vendorSales(store, session, characterId), xurHere = resets().xurHere;
+  return VENDORS.filter(h => xurHere || !XUR_ALL.includes(h)).filter(h => vendors?.data?.[h]?.enabled !== false && sales?.data?.[h]).map(h => {
     const def = store.getDef('DestinyVendorDefinition', h);
     const seen = new Set();
     const items = Object.entries(sales.data[h].saleItems || {}).map(([index, s]) => {
       const it = itemCard(store, s.itemHash);
       if (!it || it.itemType !== 3 || it.tierType < 5 || seen.has(it.hash)) return null;
       seen.add(it.hash);
-      const sockets = itemComponents?.[h]?.sockets?.data?.[index]?.sockets || [];
+      const sockets = parts[h]?.sockets?.data?.[index]?.sockets || [];
       it.plugs = sockets.map((x, i) => x.plugHash && x.isEnabled !== false ? { i, hash: String(x.plugHash >>> 0) } : null).filter(Boolean);
       it.perks = it.plugs.map(p => store.entry(ITEM, p.hash)).filter(isPerkPlug).map(e => ({ hash: e.id, name: e.name, icon: e.icon }));
       it.costs = costsOf(store, s);
