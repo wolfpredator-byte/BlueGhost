@@ -76,15 +76,16 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    giusti), armatura ed arma esotica, sinergie della build ("si alimentano a vicenda", "manca chi la genera", "generate ma non
    sfruttate"), obiettivi per le sei statistiche e ottimizzatore sulle armature possedute (statistiche di base + frammenti +
    fino a 5 mod da +10, con i bonus dei set). Build nell'indirizzo, salvabili nel browser; dal profilo "Apri questa build nel
-   builder". Manca: armi non esotiche e mod di combattimento, mod di calibrazione delle armature di livello 5, costo di energia
-   delle mod, artefatto.
+   builder". Dal 23/12/2026 anche le altre armi con i perk scelti e le proprie copie a confronto, e le mod da combattimento con il
+   costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Manca: mod di
+   calibrazione delle armature di livello 5, manufatto stagionale, armi e mod in "crea_build" del server MCP.
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da
    farmare (serve una lista curata: Bungie dice cosa è disponibile, non cosa vale la pena).
    *Loadout equipaggiabili: prima versione* (`server/equip.js`): dal builder, armi, armature, sottoclasse con aspetti e frammenti e
-   mod da +10; prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti, mod di
-   combattimento, loadout del gioco.
+   mod (da +10 e da combattimento); prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti,
+   loadout del gioco.
    *Sfide: prima versione* (`public/sfide.js`, `server/challenges.js`): build e attività a caso (anche solo tra la propria roba), "da zero
    a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
    *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.

@@ -2,7 +2,8 @@
 // runPlan() esegue esattamente quei passi. Niente viene mai smontato: l'API di Bungie non lo permette.
 // Azioni usate (permesso MoveEquipDestinyItems): TransferItem, EquipItems, InsertSocketPlugFree (solo plug gratuiti e reversibili).
 import { bungie } from './auth.js';
-import { ARMOR_STATS, BUCKETS } from './player.js';
+import { BUCKETS, SLOT_OF } from './player.js';
+import { armorMods, MOD_CATEGORY } from './builder.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 const POSTMASTER = 215593132;
@@ -14,7 +15,8 @@ const WEAPONS = ['kinetic', 'energy', 'power'].map(k => BUCKETS[k]);
 const PAUSE_MS = 150;
 
 /**
- * request: { character, items: [instanceId], subclass: { hash, plugs: [{ i, hashes: [] }] } | null, mods: [indice statistica] }
+ * request: { character, items: [instanceId], subclass: { hash, plugs: [{ i, hashes: [] }] } | null, mods: [indice statistica],
+ *            armorMods: { helmet: [hash], … } }
  * Restituisce { steps, problems }: i problemi sono pezzi che non si possono spostare o mod che non entrano.
  */
 export function planEquip(store, raw, request) {
@@ -151,25 +153,74 @@ export function planEquip(store, raw, request) {
     }
   }
 
-  // Mod da +10: una per pezzo, dove c'è l'energia. Si tocca solo l'alloggiamento della mod generale.
+  // Mod delle armature. Per ogni pezzo: prima si decide cosa resta e cosa entra, poi si mettono in fila i cambi
+  // partendo da quelli che liberano energia, così il gioco non rifiuta mai un inserimento per energia insufficiente.
+  const catalog = armorMods(store);
+  const energyOf = (h) => def(h)?.plug?.energyCost?.energyCost || 0;
+  // Gli insiemi di plug del profilo dicono quali mod sono sbloccate, comprese quelle scontate dal manufatto. Il profilo di prova non li ha.
+  const usable = new Map();
+  for (const part of [raw.profilePlugSets?.data, raw.characterPlugSets?.data?.[request.character]]) {
+    for (const list of Object.values(part?.plugs || {})) for (const p of list) if (p.canInsert && p.enabled) usable.set(p.plugItemHash >>> 0, true);
+  }
+  const armor = ready.filter(l => ARMOR.includes(l.bucket)).map(l => {
+    const list = sockets[l.id]?.sockets || [], slot = SLOT_OF[l.bucket];
+    const at = (cat) => list.map((s, i) => ({ i, now: (s.plugHash || 0) >>> 0 })).filter(s => s.now && def(s.now)?.plug?.plugCategoryIdentifier === cat && !/bloccat/i.test(nameOf(s.now)));
+    const general = at(GENERAL_MOD)[0] || null, combat = at(MOD_CATEGORY[slot]), e = instances[l.id]?.energy;
+    // Energia occupata da altro (per esempio mod delle incursioni): non si tocca.
+    const other = Math.max(0, (e?.energyUsed || 0) - [general, ...combat].reduce((a, s) => a + (s ? energyOf(s.now) : 0), 0));
+    return { l, slot, general, combat, room: (e?.energyCapacity || 0) - other, want: [] };
+  });
+  for (const [slot, hashes] of Object.entries(request.armorMods || {})) {
+    if (!hashes?.length) continue;
+    const a = armor.find(x => x.slot === slot);
+    if (!a) { problems.push(`Mod scelte per lo slot ${store.getDef('DestinyInventoryBucketDefinition', BUCKETS[slot])?.displayProperties?.name || slot}: nella build manca il pezzo su cui metterle.`); continue; }
+    let left = a.room;
+    for (const h of hashes) {
+      const m = catalog[slot].find(x => x.hashes.includes(String(h)));
+      if (!m) continue;
+      // La versione più economica che il giocatore può inserire; senza dati sullo sblocco, quella normale.
+      const best = usable.size ? m.hashes.map(Number).filter(x => usable.has(x) || a.combat.some(s => s.now === x)).sort((x, y) => energyOf(x) - energyOf(y))[0] : Number(m.hash);
+      if (best === undefined) problems.push(`${m.name}: non l'hai ancora sbloccata.`);
+      else if (a.want.length >= a.combat.length) problems.push(`${m.name}: ${a.l.name} non ha un alloggiamento libero.`);
+      else if (energyOf(best) > left) problems.push(`${m.name}: ${a.l.name} non ha abbastanza energia (ne servono ${energyOf(best)}, ne ${left === 1 ? 'resta' : 'restano'} ${left}).`);
+      else { a.want.push(best); left -= energyOf(best); }
+    }
+  }
+  // Mod da +10: una per pezzo, dove resta energia. Sui pezzi senza mod scelte si contano anche quelle già montate, che non si toccano.
+  const sum = (l) => l.reduce((x, h) => x + energyOf(h), 0);
   const mods = [...(request.mods || [])];
-  const spots = ready.filter(l => ARMOR.includes(l.bucket)).map(l => {
-    const list = sockets[l.id]?.sockets || [];
-    const socket = list.findIndex(s => s.plugHash && def(s.plugHash)?.plug?.plugCategoryIdentifier === GENERAL_MOD);
-    if (socket < 0) return null;
-    const now = list[socket].plugHash >>> 0, e = instances[l.id]?.energy;
-    return { l, socket, now, spare: (e?.energyCapacity || 0) - (e?.energyUsed || 0) + (def(now)?.plug?.energyCost?.energyCost || 0) };
-  }).filter(Boolean);
+  const spots = armor.filter(a => a.general).map(a => ({ a, spare: a.room - sum(a.want.length ? a.want : a.combat.map(s => s.now)) }));
+  const take = (s, h) => { s.a.stat = h; spots.splice(spots.indexOf(s), 1); };
   for (const s of [...spots]) {
-    const i = mods.findIndex(m => STAT_MODS[m] === s.now);
-    if (i >= 0) { mods.splice(i, 1); spots.splice(spots.indexOf(s), 1); } // c'è già
+    const i = mods.findIndex(m => STAT_MODS[m] === s.a.general.now);
+    if (i >= 0 && s.spare >= energyOf(s.a.general.now)) { mods.splice(i, 1); take(s, s.a.general.now); } // c'è già
   }
   for (const m of mods) {
-    const cost = def(STAT_MODS[m])?.plug?.energyCost?.energyCost ?? 3;
-    const s = spots.filter(x => x.spare >= cost).sort((a, b) => a.spare - b.spare)[0];
+    const s = spots.filter(x => x.spare >= energyOf(STAT_MODS[m])).sort((x, y) => x.spare - y.spare)[0];
     if (!s) { problems.push(`${nameOf(STAT_MODS[m])}: nessun pezzo ha abbastanza energia libera, togli una mod in gioco.`); continue; }
-    spots.splice(spots.indexOf(s), 1);
-    plug(s.l, s.socket, STAT_MODS[m]);
+    take(s, STAT_MODS[m]);
+  }
+  for (const a of armor) {
+    if (!a.want.length && !a.stat) continue;
+    const next = new Map(), missing = [...a.want];
+    for (const s of a.combat) { const i = missing.indexOf(s.now); if (i >= 0) { next.set(s.i, s.now); missing.splice(i, 1); } }
+    // Le mod nuove entrano prima negli alloggiamenti vuoti, poi al posto di quelle non scelte.
+    for (const s of a.combat.filter(s => !next.has(s.i)).sort((x, y) => energyOf(x.now) - energyOf(y.now))) next.set(s.i, missing.length ? missing.shift() : s.now);
+    if (a.general) next.set(a.general.i, a.stat || a.general.now);
+    // Troppa energia: si svuotano le mod che non fanno parte della build, dalla più cara.
+    const chosen = [...a.want, ...(a.stat ? [a.stat] : [])];
+    const extra = [...next].filter(([, h]) => { const i = chosen.indexOf(h); if (i >= 0) { chosen.splice(i, 1); return false; } return energyOf(h) > 0; })
+      .sort((x, y) => energyOf(y[1]) - energyOf(x[1]));
+    while (sum([...next.values()]) > a.room && extra.length) {
+      const [i] = extra.shift();
+      next.set(i, def(a.l.hash)?.sockets?.socketEntries?.[i]?.singleInitialItemHash >>> 0);
+    }
+    const now = new Map([a.general, ...a.combat].filter(Boolean).map(s => [s.i, s.now]));
+    const changes = [...next].filter(([i, h]) => h && h !== now.get(i)).sort((x, y) => (energyOf(x[1]) - energyOf(now.get(x[0]))) - (energyOf(y[1]) - energyOf(now.get(y[0]))));
+    for (const [i, h] of changes) {
+      if (energyOf(h)) plug(a.l, i, h);
+      else steps.push({ type: 'plug', id: a.l.id, character: request.character, socket: i, plug: h, text: `${a.l.name}: togli ${nameOf(now.get(i))}, per fare spazio` });
+    }
   }
   return { steps, problems };
 }
