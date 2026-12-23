@@ -229,7 +229,7 @@ export async function viewWeaponIdeas(secId, idea, { $app, api: fetchApi, esc, i
 
   const f = everything.facets;
   const chips = (label, list) => `<section><b>${label}</b><div>${list.map(([text, p]) => `<a href="${link(p)}">${esc(text)}</a>`).join('')}</div></section>`;
-  const top = `<header class="wx-top">${own !== undefined ? `<a class="cm-back" href="#/collezioni-idee/galleria">${ARROW}Collezioni</a>` : ""}<h1>${kit.title}</h1>${own !== undefined ? progress(own, fmt) : ""}
+  const top = `<header class="wx-top">${own !== undefined ? `<a class="cm-back" href="#/collezioni">${ARROW}Collezioni</a>` : ""}<h1>${kit.title}</h1>${own !== undefined ? progress(own, fmt) : ""}
     <form><input type="search" name="q" placeholder="${kit.find}" aria-label="${kit.find}"></form>
     <details class="wx-filters"><summary>Filtri</summary><div class="wx-pop">
       ${chips(arm ? 'Classe' : 'Danno', groups.map(g => [g.name, { [kit.filter]: g.id }]))}

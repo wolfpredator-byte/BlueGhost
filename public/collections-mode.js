@@ -1,4 +1,4 @@
-// Collezioni con le pagine vere: #/collezioni-idee/armi, /armature e /estetica aprono Armi, Armature ed Estetica
+// Collezioni con le pagine vere: #/collezioni/armi, /armature e /estetica aprono Armi, Armature ed Estetica
 // in "modo collezione". La pagina resta la stessa; sopra si vede cosa hai sbloccato e cosa ti manca.
 const ITEM = '#/d/DestinyInventoryItemDefinition/';
 

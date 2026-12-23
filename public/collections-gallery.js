@@ -1,4 +1,4 @@
-// Collezioni in the language of the Estetica page (#/collezioni-idee/galleria[/<node>]):
+// La pagina Collezioni (#/collezioni[/<node>]), nel linguaggio della pagina Estetica:
 // the home is a full-screen carousel with the categories as its index, then a room per category;
 // a section page has the map's header (title, what you have, Tutte / Sbloccate / Mancanti) and walls of icons
 // with the bar at the bottom that follows the pointer, like the shader wall.
@@ -19,7 +19,7 @@ const CATS = [
   ['medaglie', 'Medaglie', '#ee6a4f', 'Le imprese del Crogiolo, dell\'Azzardo e dell\'Avanguardia.'],
 ];
 // Armi, Armatura e Stile aprono le pagine vere in modo collezione (collections-mode.js).
-const TWIN = { armi: '#/collezioni-idee/armi', armatura: '#/collezioni-idee/armature', stile: '#/collezioni-idee/estetica' };
+const TWIN = { armi: '#/collezioni/armi', armatura: '#/collezioni/armature', stile: '#/collezioni/estetica' };
 const TWIN_OF = { 1528930164: TWIN.armi, 1605042242: TWIN.armatura, 3066887728: TWIN.stile };
 const KEY_OF = { Esotiche: 'esotiche', Armi: 'armi', Armatura: 'armatura', Equipaggiamento: 'equipaggiamento', Stile: 'stile' };
 const TIER = { 6: ['Esotico', '#e8c46a'], 5: ['Leggendario', '#b185df'], 4: ['Raro', '#5c9ad6'], 3: ['Non comune', '#4fa36b'], 2: ['Comune', '#c3bcb4'] };
@@ -45,7 +45,7 @@ async function home(ctx) {
   by.catalizzatori = { ...(cataNode || cata), name: 'Catalizzatori' };
   by.medaglie = { ...(medNode || med), name: 'Medaglie' };
   const cats = CATS.filter(([id]) => by[id]).map(([id, name, color, say]) => ({ id, name, color, say, node: by[id] }));
-  const href = (h) => `#/collezioni-idee/galleria/${h}`;
+  const href = (h) => `#/collezioni/${h}`;
   const nums = (x) => x.got != null ? `${fmt(x.got)}/${fmt(x.total)}` : fmt(x.total);
   const sayOf = (c) => c.node.got != null && c.node.total ? `${c.say} Ne hai ${fmt(c.node.got)} su ${fmt(c.node.total)}.` : c.say;
   // A slide: the best screenshot, or a wall of icons where there are none.
@@ -97,7 +97,7 @@ async function room(hash, params, ctx) {
   const leafKids = n.nodes.length && n.nodes.length <= 8 && n.nodes.every(c => c.leaf) ? n.nodes : [];
   const leaves = await Promise.all(leafKids.map(c => get(c.hash)));
   if (stale()) return;
-  const href = (h) => `#/collezioni-idee/galleria/${h}`;
+  const href = (h) => `#/collezioni/${h}`;
   const groups = [...(n.items.length || n.records.length ? [{ name: '', node: n }] : []), ...leaves.map((l, i) => ({ name: leafKids[i].name, node: l }))];
   const all = groups.flatMap(g => [...g.node.items, ...g.node.records.map(r => ({ ...r, rec: true }))]);
   const cards = leafKids.length ? [] : n.nodes;
@@ -105,7 +105,7 @@ async function room(hash, params, ctx) {
   if (cards.length >= 2 && cards.length <= 8) return panels(n, cards, ctx);
   const st ={ own: params.get('mostra') || '', q: '' };
   const parent = n.crumbs.at(-1);
-  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni-idee/galleria', 'Collezioni'] : [href(parent.hash), parent.name];
+  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni', 'Collezioni'] : [href(parent.hash), parent.name];
   const color = TIER[6][1];
   const own = n.got != null && n.total;
   $app.innerHTML = `<div class="wx lk cg cg-room" style="--el:${color}">
@@ -166,14 +166,14 @@ const CLASS_COLOR = { Titani: '#ee6a4f', Cacciatori: '#5cc3e8', Stregoni: '#f0c0
 
 async function panels(n, kids, ctx) {
   const { $app, api, esc, img, fmt, ARROW, defLink, stale } = ctx;
-  const href = (h) => `#/collezioni-idee/galleria/${h}`;
+  const href = (h) => `#/collezioni/${h}`;
   const full = await Promise.all(kids.map(k => api(`collezione/${k.hash}`).catch(() => null)));
   if (stale()) return;
   const key = [n.name, ...n.crumbs.map(c => c.name)].map(x => KEY_OF[x]).find(Boolean);
   const cat = CATS.find(c => c[0] === key) || CATS[0];
   const palette = [cat[2], ...CATS.map(c => c[2]).filter(c => c !== cat[2])];
   const parent = n.crumbs.at(-1);
-  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni-idee/galleria', 'Collezioni'] : [href(parent.hash), parent.name];
+  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni', 'Collezioni'] : [href(parent.hash), parent.name];
   const count = (x) => x.got != null ? `${fmt(x.got)} su ${fmt(x.total)}` : `${fmt(x.total)} voci`;
   // What each panel shows on its rack: the sub-sections with their cover, or for a leaf its best pieces.
   const rack = (k) => {
