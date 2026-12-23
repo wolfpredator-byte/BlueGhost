@@ -25,7 +25,7 @@ export const PLACES = [
   { id: 'lore', g: 2, ic: 'lore', name: 'Lore', href: '#/t/lore', art: PGCR('raid_garden_of_salvation'), op: '50%', x: 78.5, y: 680, d: 132, say: 'I libri di lore, pagina per pagina, da leggere con calma.' },
   { id: 'titoli', g: 3, ic: 'titoli', name: 'Titoli', href: '#/t/trionfi?tab=titoli', x: 41.5, y: 945, d: 92, say: 'I sigilli e i trionfi che servono per sbloccare ogni titolo.' },
   { id: 'trionfi', g: 3, ic: 'trionfi', name: 'Trionfi', href: '#/t/trionfi', art: PGCR('raid_kings_fall'), op: '50%', x: 56, y: 880, d: 150, say: 'Tutti i trionfi attivi e storici, con obiettivi e ricompense.' },
-  { id: 'collezioni', g: 3, ic: 'collezioni', name: 'Collezioni', href: '#/t/collezioni', x: 71, y: 920, d: 108, say: "L'albero delle collezioni come nel gioco, con distintivi e catalizzatori." },
+  { id: 'collezioni', g: 3, ic: 'collezioni', name: 'Collezioni', href: '#/collezioni', x: 71, y: 920, d: 108, say: "Cosa hai sbloccato e cosa ti manca: armi, armature, estetica, distintivi e catalizzatori." },
 ];
 // Fondali per le sezioni che nella carta del Direttore hanno solo l'icona.
 const EXTRA = { sfide: PGCR('raid_gateways'), builder: SHOT('2966741808'), sinergie: SHOT('2328211300'), valute: PGCR('raid_root_of_nightmares'), altro: PGCR('raid_crotas_end'), titoli: PGCR('raid_beanstalk'), collezioni: PGCR('raid_splinter') };

@@ -215,7 +215,7 @@ async function viewHome() {
     ['attivita', 'Attività', '#/s/attivita', S.counts.attivita, 'Assalti, incursioni, segrete, Crogiolo e missioni, con i loro modificatori.'],
     ['trionfi', 'Trionfi', '#/t/trionfi', null, 'Tutti i trionfi attivi e storici, con obiettivi e ricompense.'],
     ['titoli', 'Titoli', '#/t/trionfi?tab=titoli', null, 'I sigilli e i trionfi che servono per sbloccare ogni titolo.'],
-    ['collezioni', 'Collezioni', '#/t/collezioni', null, "L'albero delle collezioni come nel gioco, con distintivi e catalizzatori."],
+    ['collezioni', 'Collezioni', '#/collezioni', null, "Cosa hai sbloccato e cosa ti manca: armi, armature, estetica, distintivi e catalizzatori."],
     ['lore', 'Lore', '#/lore', null, 'Tutta la lore: libri, voci, uscite, categorie e la storia del mondo.'],
     ['altro', 'Sottoclassi', '#/s/sottoclassi', S.counts.sottoclassi, 'Super, aspetti, frammenti, granate, corpo a corpo e abilità di ogni classe.'],
     ['altro', 'Altro', '#/s/altro', S.counts.altro, 'Missioni, taglie, consumabili e artefatti stagionali.'],
@@ -2096,15 +2096,22 @@ async function dispatch(parts, params) {
       home, fallback: () => viewMe(params), stale: () => seq !== routeSeq });
   };
   if (p0 === 'w' && isGuardianIdea(p1)) return guardian(p1, `#/w/${p1}`);
-  // Collezioni di armi, armature ed estetica: le pagine vere, con sopra cosa hai sbloccato (collections-mode.js).
-  if (p0 === 'collezioni-idee' && ['armi', 'armature', 'estetica'].includes(p1)) {
-    const seq = routeSeq, base = `#/collezioni-idee/${p1}`;
+  // Collezioni (collections-gallery.js): #/collezioni è la galleria, #/collezioni/<nodo> una sezione.
+  // I primi indirizzi (l'albero e le proposte) portano qui.
+  if (p0 === 't' && p1 === 'collezioni' && !params.size) return location.replace('#/collezioni');
+  if (p0 === 'collezioni-idee' && (p1 === 'galleria' || ['armi', 'armature', 'estetica'].includes(p1))) {
+    return location.replace(['#/collezioni', ...(p1 === 'galleria' ? [] : [p1]), ...parts.slice(2)].join('/') + (params.size ? `?${params}` : ''));
+  }
+  // Armi, armature ed estetica: le pagine vere, con sopra cosa hai sbloccato (collections-mode.js).
+  if (p0 === 'collezioni' && ['armi', 'armature', 'estetica'].includes(p1)) {
+    const seq = routeSeq, base = `#/collezioni/${p1}`;
     const own = await ownedIn(api, p1);
     if (seq !== routeSeq) return;
     const ctx = { $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, TIERS: TIER_COLORS, stale: () => seq !== routeSeq, own, base };
     if (p1 === 'estetica') return isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea('est-galleria', ctx);
     return viewWeaponIdeas(p1, isGroup(p1, p2) ? p2 : 'elementi', ctx);
   }
+  if (p0 === 'collezioni') { const seq = routeSeq; return viewCollectionIdea('galleria', p1, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
   if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);

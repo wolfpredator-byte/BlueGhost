@@ -208,7 +208,7 @@ async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale, 
   const order = ['shader', 'spettri', 'navi', 'astori', 'decori', 'emblemi', 'emote', 'finali'];
   $app.innerHTML = `<div class="wx lk lk-g">
     <section class="eg-open" aria-roledescription="carosello" aria-label="Categorie di Estetica">${order.map(id => slide(by[id])).join('')}
-      <div class="eg-title">${own !== undefined ? `<a class="cm-back" href="#/collezioni-idee/galleria">${ARROW}Collezioni</a>` : ""}<h1>Estetica</h1>${own !== undefined ? progress(own, fmt) : ""}
+      <div class="eg-title">${own !== undefined ? `<a class="cm-back" href="#/collezioni">${ARROW}Collezioni</a>` : ""}<h1>Estetica</h1>${own !== undefined ? progress(own, fmt) : ""}
         <a class="eg-list" href="#/s/estetica/componi">Lista cosmetici ${ARROW}</a>
         <div class="eg-ctl"><button type="button" data-go="-1" aria-label="Precedente">${ARROW}</button><button type="button" class="eg-pause" aria-label="Ferma il carosello"><i></i></button><button type="button" data-go="1" aria-label="Successiva">${ARROW}</button></div></div><p></p>
       <nav class="eg-idx" aria-label="Categorie">${order.map(id => `<button type="button" data-to="${id}" style="--el:${by[id].color}">${by[id].name}<small>${fmt(by[id].n)}</small><i></i></button>`).join('')}</nav></section>
