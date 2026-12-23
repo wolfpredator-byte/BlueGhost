@@ -90,7 +90,7 @@ export function viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, b
   $app.innerHTML = `<div class="vx lo">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Loadout</h1></div>
       <div class="vx-headr">${p.demo ? '<p class="vx-sum"><span class="vx-demo">profilo di prova</span></p>' : ''}
-        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/loadout" class="on">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
+        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia">Pulizia</a><a href="#/me/loadout" class="on">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
     <div class="vx-chips">${p.characters.map(x => `<a class="vx-chip${x === c ? ' on' : ''}" href="#/me/loadout?p=${x.id}">${esc(x.className)} <small>◆ ${x.light}</small></a>`).join('')}</div>
     ${p.undo?.[c.id] ? `<p class="lo-imp"><button type="button" class="vx-chip" data-undo>Torna a com'era</button> <span class="lo-n">L'equipaggiamento di prima del cambio del ${new Date(p.undo[c.id]).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</span></p><div data-undo-out></div>` : ''}
     <h2>Build salvate <small>${here.length}</small></h2>

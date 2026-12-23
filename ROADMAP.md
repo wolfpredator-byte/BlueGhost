@@ -105,7 +105,8 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    - **Voto dei roll.** *Fatto* (`server/rolls.js`, `public/roll-grade.js`): grado da S a F per ogni arma posseduta, con il perché, più i roll
      consigliati nella pagina di ogni arma. Fonte: la raccolta usata da DIM (licenza MIT). Le armi appena uscite possono non avere ancora consigli.
      Manca: le correzioni dell'autore.
-   - **Pulizia del deposito.** Filtri (grado minimo, doppioni, tipo, elemento) e lista "da scartare" salvata sul sito, con le armi bloccate
-     o usate in una build sempre escluse. L'API di Bungie non permette di smontare: il sito segna e porta le armi sul personaggio, si smontano in gioco.
+   - **Pulizia del deposito.** *Fatto per le armi* (`#/me/pulizia`, `server/junk.js`, `public/cleanup.js`, regole in `public/cleanup-rules.js`):
+     filtri (grado, doppioni, tipo, elemento) e lista "da scartare" salvata sul sito, con esotiche, armi bloccate, create o usate in una build
+     o in un loadout sempre escluse. Mancano le armature. L'API di Bungie non permette di smontare: il sito segna e porta le armi sul personaggio, si smontano in gioco.
    - **Companion.** Loadout pronti da equipaggiare e, rileggendo il profilo a intervalli, avviso sonoro con il grado di ogni arma nuova.
      Che si stia giocando si può sapere: il profilo di Bungie dice l'attività in corso. Le novità arrivano con un po' di ritardo (da misurare).

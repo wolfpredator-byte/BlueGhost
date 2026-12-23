@@ -14,6 +14,7 @@ import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
 import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
 import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
+import { junkState, junkToBring, changeMarks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
@@ -221,6 +222,8 @@ async function equipApi(req, res, session, step) {
       ask = restoreRequest(request.character, old.worn);
     }
     const raw = await rawProfile(session, true);
+    // Armi segnate da scartare: l'elenco lo decide il server, con le protezioni di adesso.
+    if (body.junk === true) ask = { ...request, items: [], bring: junkToBring(store, session, raw) };
     const { steps, problems } = planEquip(store, raw, ask);
     // Quello che si ha addosso adesso: se il piano lo cambia, ci si può tornare.
     const worn = steps.some(x => ['equip', 'plug', 'loadout'].includes(x.type)) ? wornState(store, raw, request.character) : null;
@@ -324,6 +327,20 @@ async function api(req, res, url) {
       try { return send(res, 200, changeBuilds(session, await readJson(req, 300000))); } catch (e) {
         if (!e.status) throw e;
         return send(res, e.status, { error: e.message });
+      }
+    }
+    // Pulizia del deposito: armi da scartare e da tenere sempre.
+    if (parts[1] === 'junk') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per pulire il deposito' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try {
+        const body = req.method === 'POST' ? await readJson(req, 150000) : null, raw = await rawProfile(session);
+        return send(res, 200, body ? changeMarks(store, session, raw, body) : junkState(store, session, raw));
+      } catch (e) {
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }
     if (parts[1] === 'found') {
