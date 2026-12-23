@@ -1,0 +1,140 @@
+/* Dotazioni (#/dotazioni): gli slot del gioco in alto, le dotazioni salvate sul sito sotto, a schede come in DIM. */
+main:has(> .lo) { max-width: none; padding: 0; }
+.lo { --gold: #e8c46a; --gut: clamp(20px, 4.8vw, 72px); --ex: #ceae33; --le: #7b4fa3; --line: #ffffff14; position: relative; isolation: isolate; padding-bottom: 80px; }
+.lo h1, .lo h2, .lo h3 { font-family: Archivo, var(--font); }
+
+/* ---------- testata: il personaggio scelto ---------- */
+.lo-hero { position: relative; overflow: hidden; padding: 34px var(--gut) 30px; border-bottom: 1px solid var(--line); }
+.lo-hero::before { content: ""; position: absolute; inset: -40px; z-index: -2; background: var(--emb) center / cover; filter: blur(28px) saturate(1.2); opacity: .45; transform: scale(1.1); }
+.lo-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #070b12 25%, #070b12b0 60%, #070b1260), linear-gradient(transparent 50%, #070b12); }
+.lo-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; flex-wrap: wrap; }
+.lo-hero small { display: block; color: var(--gold); font-size: 13px; letter-spacing: .2em; text-transform: uppercase; }
+.lo-hero h1 { margin: 4px 0 6px; font-size: clamp(48px, 6vw, 96px); font-weight: 800; font-stretch: 125%; line-height: .92; }
+.lo-hero p { max-width: 560px; margin: 0; color: #b3c0d0; }
+.lo-chars { display: flex; gap: 10px; }
+.lo-char { position: relative; width: 236px; height: 48px; padding: 0 12px 0 56px; border: 1px solid #ffffff22; border-radius: 3px; background: var(--emb) left center / cover #111; color: #fff;
+  display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer; opacity: .55; transition: opacity .2s, border-color .2s, transform .2s; }
+.lo-char:hover { opacity: .85; }
+.lo-char[aria-pressed=true] { opacity: 1; border-color: var(--gold); transform: translateY(-2px); box-shadow: 0 10px 30px #0008; }
+.lo-char b { font: 700 16px Archivo, var(--font); text-shadow: 0 1px 4px #000; }
+.lo-char span { color: var(--gold); font: 700 18px Archivo, var(--font); text-shadow: 0 1px 4px #000; }
+.lo-demo { margin-top: 14px; color: #f3c46a; font-size: 13px; }
+
+/* ---------- gli slot del gioco: la vetrina ---------- */
+.lo-game { padding: 30px var(--gut) 10px; }
+.lo h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 16px; font-size: 26px; font-weight: 800; font-stretch: 112%; }
+.lo h2 small { color: #8d9aab; font: 400 14px var(--font); }
+.lo-slots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 12px; }
+.lo-slot { position: relative; aspect-ratio: 1; padding: 0; border: 1px solid #ffffff1f; border-radius: 4px; overflow: hidden; background: #0d131c; cursor: pointer; transition: transform .2s, border-color .2s, box-shadow .2s; }
+.lo-slot > .lo-col { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lo-slot > .lo-ico { position: absolute; inset: 18%; width: 64%; height: 64%; object-fit: contain; filter: drop-shadow(0 2px 6px #0009); }
+.lo-slot.empty { border-style: dashed; background: repeating-linear-gradient(135deg, #0d131c 0 8px, #0b1018 8px 16px); }
+.lo-slot.empty::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: #ffffff40; font: 300 34px var(--font); }
+.lo-slot:hover { transform: translateY(-3px); border-color: #ffffff55; }
+.lo-slot[aria-pressed=true] { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 14px 30px #000a; transform: translateY(-3px); }
+.lo-slot-n { position: absolute; left: 6px; top: 4px; color: #fff; font: 700 12px Archivo, var(--font); text-shadow: 0 1px 3px #000; }
+.lo-slot-l { display: block; margin-top: 6px; overflow: hidden; color: #c9d3df; font-size: 13px; text-align: center; white-space: nowrap; text-overflow: ellipsis; }
+.lo-slot-l.muted { color: #66717f; }
+
+.lo-detail { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 22px; margin-top: 18px; padding: 18px 20px; border: 1px solid var(--line); border-top: 3px solid var(--gold); background: linear-gradient(90deg, #121a26, #0c121b); }
+.lo-detail-badge { position: relative; width: 84px; height: 84px; border-radius: 4px; overflow: hidden; }
+.lo-detail-badge img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lo-detail-badge img + img { inset: 16%; width: 68%; height: 68%; object-fit: contain; }
+.lo-detail h3 { margin: 0 0 8px; font-size: 22px; }
+.lo-detail .lo-acts { justify-content: flex-end; }
+.lo-pick { grid-column: 1 / -1; display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.lo-pick-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lo-pick-row > b { width: 70px; color: #8d9aab; font-size: 13px; font-weight: 400; }
+.lo-sw { width: 34px; height: 34px; padding: 0; border: 2px solid transparent; border-radius: 3px; overflow: hidden; background: #0d131c; cursor: pointer; }
+.lo-sw img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lo-sw.ic img { object-fit: contain; padding: 3px; }
+.lo-sw[aria-pressed=true] { border-color: var(--gold); }
+
+/* ---------- pezzi ---------- */
+.lo-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.lo-it { position: relative; display: block; width: 50px; height: 50px; border: 2px solid var(--le); border-radius: 2px; background: #000; }
+.lo-it.ex { border-color: var(--ex); }
+.lo-it img { width: 100%; height: 100%; display: block; }
+.lo-it .wm { position: absolute; inset: 0; }
+.lo-it.sm { width: 40px; height: 40px; }
+.lo-it.sub { border-color: transparent; background: none; }
+.lo-it.gone img { opacity: .25; filter: grayscale(1); }
+.lo-it.gone::after { content: "!"; position: absolute; right: -6px; top: -6px; width: 16px; height: 16px; border-radius: 50%; background: #f25f5c; color: #fff; font: 700 11px/16px var(--font); text-align: center; }
+.lo-it.far::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 7px; height: 7px; border-radius: 50%; background: #5ec8f2; box-shadow: 0 0 0 2px #000; }
+.lo-plug { width: 26px; height: 26px; border-radius: 2px; background: #ffffff0d; }
+.lo-plug.round { border-radius: 50%; }
+
+/* ---------- le mie dotazioni ---------- */
+.lo-mine { padding: 34px var(--gut) 0; }
+.lo-bar { position: sticky; top: 58px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 calc(-1 * var(--gut)) 18px; padding: 12px var(--gut); background: #070b12ee; backdrop-filter: blur(10px); border-block: 1px solid var(--line); }
+.lo-bar h2 { margin: 0 12px 0 0; }
+.lo-bar input[type=search] { width: 240px; }
+.lo-bar .sp { flex: 1; }
+.lo-chip { height: 34px; padding: 0 14px; border: 1px solid #ffffff24; border-radius: 99px; background: #121a26; color: #c9d3df; font-size: 14px; cursor: pointer; }
+.lo-chip[aria-pressed=true] { border-color: var(--gold); color: #fff; }
+.lo-btn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border: 1px solid var(--gold); border-radius: 3px; background: var(--gold); color: #12100a; font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none; }
+.lo-btn:hover { filter: brightness(1.08); text-decoration: none; }
+.lo-btn.ghost { background: transparent; color: var(--gold); }
+.lo-btn[disabled] { opacity: .5; cursor: default; }
+.lo-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lo-mini { height: 30px; padding: 0 10px; border: 1px solid #ffffff22; border-radius: 3px; background: #ffffff08; color: #c9d3df; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.lo-mini:hover { border-color: #ffffff55; color: #fff; text-decoration: none; }
+.lo-mini.danger:hover { border-color: #f25f5c; color: #ffb3b1; }
+
+.lo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 16px; }
+.lo-card { --el: #8d9aab; position: relative; display: grid; gap: 14px; padding: 16px 18px 14px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden;
+  background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--el) 16%, transparent), transparent 60%), #0e141d; }
+.lo-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--el); }
+.lo-card[data-el=arco] { --el: #7aecf3; } .lo-card[data-el=solare] { --el: #f0631e; } .lo-card[data-el=vuoto] { --el: #b185df; }
+.lo-card[data-el=stasi] { --el: #4d88ff; } .lo-card[data-el=telaggio] { --el: #35e366; } .lo-card[data-el=prisma] { --el: #ef7fb5; }
+.lo-card[data-el=prisma]::before { background: linear-gradient(#7aecf3, #f0631e, #b185df, #4d88ff, #35e366); }
+.lo-card-h { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: center; }
+.lo-card-h img { width: 54px; height: 54px; }
+.lo-card h3 { margin: 0; overflow: hidden; font-size: 20px; font-weight: 800; white-space: nowrap; text-overflow: ellipsis; }
+.lo-card-h small { color: #8d9aab; font-size: 13px; }
+.lo-gear { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; }
+.lo-gear .lo-row:first-child { padding-right: 14px; border-right: 1px solid var(--line); }
+.lo-plugs { display: flex; flex-wrap: wrap; gap: 4px; }
+.lo-notes { margin: 0; padding: 8px 10px; border-left: 2px solid #ffffff22; color: #b3c0d0; font-size: 14px; white-space: pre-wrap; }
+.lo-card footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.lo-card footer select { height: 30px; }
+.lo-card footer .sp { flex: 1; }
+.lo-out:empty { display: none; }
+.lo-out { padding-top: 6px; }
+.lo-edit { display: grid; gap: 8px; }
+.lo-edit input, .lo-edit textarea { width: 100%; }
+.lo-edit textarea { min-height: 70px; resize: vertical; }
+.lo-warn { color: #f3a86a; font-size: 13px; }
+.lo-empty { padding: 40px; border: 1px dashed #ffffff24; border-radius: 4px; color: #8d9aab; text-align: center; }
+.lo-msg { min-height: 20px; margin: 10px 0 0; color: #b3c0d0; font-size: 14px; }
+.lo-msg.ok { color: #7bd88f; } .lo-msg.no { color: #ff9a97; }
+
+@media (max-width: 1100px) {
+  .lo-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .lo-detail { grid-template-columns: auto 1fr; } .lo-detail .lo-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .lo-chars { flex-wrap: wrap; }
+}
+
+/* ritocchi */
+.lo-slot { display: block; width: 100%; }
+.lo-char span { white-space: nowrap; }
+.lo-gear { grid-template-columns: auto auto; justify-content: start; }
+.lo-gear .lo-row { flex-wrap: nowrap; }
+.lo-detail .lo-msg:empty { display: none; }
+.lo-card footer { flex-wrap: nowrap; gap: 2px; }
+.lo-card footer .lo-btn { margin-right: 8px; }
+.lo-card footer .lo-mini { height: 28px; padding: 0 7px; border-color: transparent; background: none; color: #9fb0c4; white-space: nowrap; }
+.lo-card footer .lo-mini:hover { border-color: transparent; background: #ffffff0d; color: #fff; }
+.lo-card footer .lo-mini.danger:hover { color: #ff9a97; background: #f25f5c1a; }
+
+/* statistiche della dotazione */
+.lo-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto; gap: 8px; align-items: end; padding: 10px 12px; border-radius: 3px; background: #ffffff06; border: 1px solid var(--line); }
+.lo-st { display: grid; grid-template-columns: 18px 1fr; align-items: center; column-gap: 5px; row-gap: 5px; }
+.lo-st img { width: 18px; height: 18px; opacity: .85; }
+.lo-st b { font: 700 16px/1 Archivo, var(--font); font-variant-numeric: tabular-nums; }
+.lo-st i { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--el) var(--p), #ffffff14 var(--p)); }
+.lo-tot { display: grid; justify-items: end; padding-left: 10px; border-left: 1px solid var(--line); }
+.lo-tot b { color: var(--gold); font: 800 20px/1 Archivo, var(--font); }
+.lo-tot small { color: #8d9aab; font-size: 11px; white-space: nowrap; }
+.lo-card { display: flex; flex-direction: column; }
+.lo-card footer { margin-top: auto; }

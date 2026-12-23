@@ -2,6 +2,7 @@ import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
 import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
 import { ownedIn } from './collections-mode.js';
 import { viewMint, viewBoard } from './world-pages.js';
+import { viewLoadouts } from './loadouts.js';
 import { viewList } from './weapons-lists.js';
 import { viewArmorPiece } from './armor-piece.js';
 import { viewWeaponPiece } from './weapon-piece.js';
@@ -1154,7 +1155,8 @@ async function viewBuilder(params) {
     ${profile ? `<section class="panel"><h3>10 · Equipaggia</h3><div id="bEq"></div><div id="bEqOut"></div></section>` : ''}
     <section class="panel"><h3>Salva e condividi</h3>
       <form id="bSave" class="filters"><input name="name" placeholder="Nome della build (es. Cacciatore Vuoto invisibile)" value="${esc(params.get('n') || '')}">
-      <button class="btn">Salva in questo browser</button><button type="button" class="btn" id="bCopy">Copia link</button></form></section>`;
+      <button class="btn">${profile ? 'Salva tra le mie dotazioni' : 'Salva in questo browser'}</button><button type="button" class="btn" id="bCopy">Copia link</button></form>
+      <p class="muted" id="bSaveMsg" aria-live="polite">${profile ? 'Le dotazioni si salvano sul tuo account: le ritrovi in <a href="#/dotazioni">Dotazioni</a>, su ogni dispositivo.' : ''}</p></section>`;
 
   // Stato e indirizzo.
   const state = { c: cls, s: subHash, p: params.get('p') || '', x: x?.id || '', w: w?.id || '', g: '', d: '', r: '', y: [...spirits].join('.'), t: targets.join('.'),
@@ -1553,8 +1555,22 @@ async function viewBuilder(params) {
   document.getElementById('bSave').onsubmit = (e) => {
     e.preventDefault();
     const name = e.target.name.value.trim() || `${BUILD_CLASSES[cls]} · ${sub?.name || 'senza sottoclasse'}`;
+    const info = [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name, ...[...guns.values()].map(g => g.name)].filter(Boolean).join(' · ');
+    // Con l'accesso la build diventa una dotazione dell'account (loadouts.js): pezzi posseduti, sottoclasse, mod e l'indirizzo del builder.
+    if (profile) {
+      const msg = document.getElementById('bSaveMsg');
+      const loadout = { name, classType: cls, q: query(), notes: info, items: chosenPieces().list.map(it => ({ id: it.instanceId, hash: it.hash })),
+        subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null,
+        armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])), mods: state.m ? state.m.split('.').map(Number) : [] };
+      postJson('me/loadouts', { action: 'save', loadout }).then(async r => {
+        const out = await r.json();
+        if (!r.ok) throw new Error(out.error);
+        msg.innerHTML = `Salvata: la trovi in <a href="#/dotazioni">Dotazioni</a>.`;
+      }).catch(err => { msg.textContent = err.message; });
+      return;
+    }
     const list = savedBuilds().filter(b => b.name !== name);
-    list.unshift({ name, q: query(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name, ...[...guns.values()].map(g => g.name)].filter(Boolean).join(' · '), at: Date.now() });
+    list.unshift({ name, q: query(), info, at: Date.now() });
     localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 50)));
     route();
   };
@@ -2050,6 +2066,8 @@ async function dispatch(parts, params) {
   }
   if (p0 === 'k') return p1 ? viewKeyword(p1) : viewKeywords();
   if (p0 === 'b') return viewBuilder(params);
+  // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
+  if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewLoadouts(params, { $app, api, esc, img, postJson, equipFlow, stale: () => seq !== routeSeq }); }
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe-idee') return maps.view(p2, p1);
   if (p0 === 'mappe') return maps.view(p1);

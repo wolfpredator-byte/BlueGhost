@@ -14,6 +14,7 @@ import { cleanSessions, checkStorage } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
+import { loadoutsView, loadoutsAction } from './loadouts.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
@@ -288,6 +289,23 @@ async function api(req, res, url) {
       try { return await equipApi(req, res, session, parts[2]); } catch (e) {
         if (!e.status) throw e;
         return send(res, e.status, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
+    // Dotazioni: GET le elenca (sito e gioco), POST { action, … } le salva, copia, elimina o le usa in gioco.
+    if (parts[1] === 'loadouts') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per vedere e salvare le tue dotazioni' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      try {
+        if (req.method === 'POST') {
+          let origin = '';
+          try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+          if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+          const body = await readJson(req);
+          return send(res, 200, await loadoutsAction(store, await rawProfile(session, /^game-|snapshot|copy-game/.test(body.action)), session, demo, body));
+        }
+        return send(res, 200, loadoutsView(store, await rawProfile(session, q.refresh === '1'), session, demo));
+      } catch (e) {
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }
     if (parts[1] === 'found') {

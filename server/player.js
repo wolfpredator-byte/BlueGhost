@@ -6,8 +6,8 @@ import { bungie } from './auth.js';
 const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
 // 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 310 plug inseribili pezzo per pezzo (per la calibrazione), 900 trionfi.
-// 202 avanzamento settimanale, 204 attività disponibili (per "Cosa faccio oggi").
-const COMPONENTS = '100,102,103,104,200,201,202,204,205,300,301,304,305,310,900';
+// 202 avanzamento settimanale, 204 attività disponibili (per "Cosa faccio oggi"), 206 dotazioni del gioco.
+const COMPONENTS = '100,102,103,104,200,201,202,204,205,206,300,301,304,305,310,900';
 const CACHE_MS = 30e3;
 
 export const BUCKETS = {
