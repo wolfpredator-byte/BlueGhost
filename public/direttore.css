@@ -124,3 +124,8 @@ a.dg-n { cursor: pointer; }
 .ed-head { display: flex; align-items: center; gap: 8px; }
 .ed-head b { flex: 1; }
 .ed-face .mic, .ed-face img { display: block; width: 24px; height: 24px; }
+
+/* Distorsione: simbolo accanto al nome e riga nel riquadro */
+.dg-rift { display: none; position: absolute; right: 100%; top: .5em; width: 1.05em; margin-right: .75em; transform: translateY(-50%); fill: #ff1f55; filter: drop-shadow(0 0 5px rgba(255, 31, 85, .6)); }
+.rift .dg-rift { display: block; }
+.dg-tip .rift { color: #ff6b8c; }

@@ -1,5 +1,6 @@
 // Calcola le posizioni sulle mappe dalle coordinate del gioco e le scrive in content/map-auto.json. Istruzioni nel README.
-// Uso: node scripts/mapdump/posizioni.mjs <tabella dei luoghi, estratta con "mapdump.exe tabella">
+// Uso: node scripts/mapdump/posizioni.mjs <luoghi.bin, da "mapdump.exe tabella"> <collezionabili.txt, da "mapdump.exe raccolta">
+// Con "--hash" al posto dei file stampa gli hash da cercare con "raccolta".
 import fs from 'node:fs';
 import { Store } from '../../server/db.js';
 import { readPointer } from '../../server/manifest.js';
@@ -10,15 +11,23 @@ import { mapItems, mapDest } from '../../server/maps.js';
 const FIT = {
   zme: [0, 1.0845, 1170, 1687], luna: [0, 1.095, 818, 1265], nessus: [0, 1.003, 795, 780], europa: [270, 1.0613, 1351, 1231],
   'citta-sognante': [0, 1.235, 1884, 1162], tronomondo: [270, 1.092, 2175, 1661], neomuna: [0, .995, 1518, 1261],
-  'pallido-cuore': [90, 1.4544, 3750, 2309], kepler: [0, 1.41, 1555, 991], torre: [0, 4.7727, 1505, 1457],
+  'pallido-cuore': [90, 1.4544, 3750, 2309], kepler: [0, 1.41, 1555, 991], torre: [0, 4.7727, 1505, 1457], frontiera: [0, 5.54, 1876, 1036],
 };
 // Solo qui le attività senza coordinate si possono stimare dal Direttore: altrove lo scarto cambia troppo da una all'altra.
 const ESTIMATE = ['luna', 'europa'];
 const DIFFICULTY = /( \(modalità epica\))?(: (Standard|Normale|Leggenda|Avanzata|Adepto|Esperto|Maestro|Gran Maestro|Contesa))?$/;
 const EVENTS = /^(Evento pubblico|Forza d'assalto vex|Attività sospetta delle cerchie|Altari del Tormento|Pellegrinaggio del parassita)/;
 const SECTORS = 3142056444, CHESTS = 1697465175;
+// Liste i cui oggetti nei file stanno tutti insieme: sono gli espositori, non i posti dove si raccolgono.
+const SHOWN_TOGETHER = [3048564473, 3373333905, 1793940260];
+const OTHER_SPACE = 200; // metri sopra o sotto il resto della mappa: è l'interno di un'incursione o di una missione
 
 const store = new Store(readPointer());
+if (process.argv[2] === '--hash') {
+  console.log(store.world.prepare('SELECT json FROM DestinyChecklistDefinition').all().flatMap(r => JSON.parse(r.json).entries || []).filter(e => !e.locationHash).map(e => e.hash >>> 0).join('\n'));
+  process.exit();
+}
+const finds = new Map(fs.readFileSync(process.argv[3], 'utf8').split('\n').filter(Boolean).map(l => l.trim().split(' ')).map(([h, x, y, z]) => [Number(h), [+x, +y, +z]]));
 const b = fs.readFileSync(process.argv[2]);
 const defs = new Map(store.world.prepare('SELECT json FROM DestinyLocationDefinition').all().map(r => JSON.parse(r.json)).map(d => [d.hash >>> 0, d]));
 // Tabella: hash, numero di versioni (+8), puntatore relativo (+16). Ogni versione occupa 64 byte e comincia con x, y, z.
@@ -28,7 +37,7 @@ for (let i = 0; i + 24 <= b.length; i += 8) {
   if (!defs.has(h) || world.has(h)) continue;
   const n = b.readUInt32LE(i + 8), p = i + 32 + b.readUInt32LE(i + 16);
   if (n < 1 || n > 50 || p + n * 64 > b.length) continue;
-  world.set(h, Array.from({ length: n }, (_, k) => [b.readFloatLE(p + k * 64), b.readFloatLE(p + k * 64 + 4)]));
+  world.set(h, Array.from({ length: n }, (_, k) => [b.readFloatLE(p + k * 64), b.readFloatLE(p + k * 64 + 4), b.readFloatLE(p + k * 64 + 8)]));
 }
 if (world.size < defs.size * .9) throw new Error(`Tabella non riconosciuta: ${world.size} luoghi su ${defs.size}`);
 
@@ -38,7 +47,7 @@ for (const m of mapDest()) {
   const place = fit ? (p) => {
     const c = Math.round(Math.cos(fit[0] * Math.PI / 180)), s = Math.round(Math.sin(fit[0] * Math.PI / 180));
     return [Math.round(fit[2] + (p[0] * c - p[1] * s) * fit[1]), Math.round(fit[3] - (p[0] * s + p[1] * c) * fit[1])];
-  } : (p) => p.map(v => Math.round(v * 10) / 10);
+  } : (p) => p.slice(0, 2).map(v => Math.round(v * 10) / 10);
   const inside = (p) => !fit || (p[0] >= 0 && p[1] >= 0 && p[0] <= m.w && p[1] <= m.h);
   const res = { points: {}, guess: {}, names: {}, travel: [], events: [] }, groups = mapItems(store, m.id);
   const keyOf = (group, name) => groups.find(g => g.id === group)?.items.find(i => i.name === name)?.key;
@@ -62,10 +71,18 @@ for (const m of mapDest()) {
     if (!p || !inside(place(p))) continue;
     res.points[`c:${e.hash >>> 0}`] = place(p);
   }
+  // Collezionabili senza luogo nel manifest: la posizione viene dagli oggetti nelle mappe del gioco.
+  const known = [CHESTS, SECTORS].flatMap(l => store.getDef('DestinyChecklistDefinition', l).entries).filter(e => e.destinationHash >>> 0 === m.dest).map(e => world.get(e.locationHash >>> 0)?.[0][2]);
+  const heights = (known.length ? known : here.map(x => x.p[2])).filter(Number.isFinite), low = Math.min(...heights) - OTHER_SPACE, high = Math.max(...heights) + OTHER_SPACE;
+  let away = 0;
+  for (const g of groups) if (!SHOWN_TOGETHER.includes(Number(g.id.slice(1)))) for (const i of g.items) {
+    const p = i.key.startsWith('c:') && !res.points[i.key] && finds.get(Number(i.key.slice(2)));
+    if (p && p[2] > low && p[2] < high && inside(place(p))) res.points[i.key] = place(p); else if (p) away++;
+  }
   // Il nome del settore perduto c'è solo nell'attività a punti: la associo all'ingresso più vicino.
   const entrances = store.getDef('DestinyChecklistDefinition', SECTORS).entries.filter(e => e.destinationHash >>> 0 === m.dest && world.has(e.locationHash >>> 0));
   for (const s of sectors) {
-    const near = entrances.map(e => [e, Math.hypot(...world.get(e.locationHash >>> 0)[0].map((v, i) => v - s.p[i]))]).sort((x, y) => x[1] - y[1])[0];
+    const near = entrances.map(e => [e, Math.hypot(...world.get(e.locationHash >>> 0)[0].slice(0, 2).map((v, i) => v - s.p[i]))]).sort((x, y) => x[1] - y[1])[0];
     if (near && near[1] < 60) res.names[`c:${near[0].hash >>> 0}`] = s.name;
   }
   if (ESTIMATE.includes(m.id)) {
@@ -83,7 +100,7 @@ for (const m of mapDest()) {
   if (!fit) { res.world = true; }
   for (const k of ['guess', 'names', 'travel', 'events']) if (!Object.keys(res[k]).length) delete res[k];
   out[m.id] = res;
-  console.log(m.id.padEnd(16), 'punti', Object.keys(res.points).length, 'stimati', Object.keys(res.guess || {}).length, 'atterraggi', res.travel?.length || 0, 'eventi', res.events?.length || 0, 'nomi', Object.values(res.names || {}).join(', '));
+  console.log(m.id.padEnd(16), 'punti', Object.keys(res.points).length, 'altrove', away, 'stimati', Object.keys(res.guess || {}).length, 'atterraggi', res.travel?.length || 0, 'eventi', res.events?.length || 0, 'nomi', Object.values(res.names || {}).join(', '));
 }
 // Una riga per punto: le differenze tra un aggiornamento e l'altro si leggono bene.
 fs.writeFileSync('content/map-auto.json', JSON.stringify(out, null, 1).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]/g, '[$1, $2]') + '\n');

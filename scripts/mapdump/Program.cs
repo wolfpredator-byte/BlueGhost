@@ -31,6 +31,24 @@ static class Run {
         long n = BitConverter.ToInt64(b, 64), o = 72 + BitConverter.ToInt64(b, 72) + 16; if (n <= 0 || o + n * 64 > b.Length) continue; nf++;
         for (long i = 0; i < n; i++) { int q = (int)(o + i * 64); w.Write(h.Hash32); w.Write(BitConverter.ToSingle(b, q + 16)); w.Write(BitConverter.ToSingle(b, q + 20)); w.Write(BitConverter.ToSingle(b, q + 24)); w.Write(BitConverter.ToSingle(b, q + 28)); ni++; } }
       Console.WriteLine($"STAT {args[1]} file {nf} oggetti {ni}");
+    } else if (args[0] == "raccolta") {
+      // dove stanno i collezionabili: raccolta <pacchetti> <file con un hash per riga> <file>  (righe: hash x y z pacchetto)
+      // Le tabelle degli oggetti di una mappa hanno voci da 0x90 byte: rotazione, posizione (+0x10) e, a +0x78, il puntatore ai dati propri. L'hash è lì dentro.
+      var ids = new HashSet<uint>(File.ReadAllLines(args[2]).Where(x => x.Trim() != "").Select(x => uint.Parse(x.Trim())));
+      var res = new System.Collections.Concurrent.ConcurrentBag<string>();
+      var hs = pr.GetAllHashes(p => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), args[1])).ToArray(); int nt = 0;
+      Parallel.ForEach(hs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, h => { try {
+        if (pr.GetFileMetadata(h).Reference.Hash32 != 0x80809883u) return;
+        var b = pr.GetFileData(h); long n = BitConverter.ToInt64(b, 8); if (n <= 0 || 0x30 + n * 0x90 > b.Length) return;
+        System.Threading.Interlocked.Increment(ref nt);
+        var own = new List<(long p, int o)>();
+        for (int i = 0; i < n; i++) { int o = 0x30 + i * 0x90; long r = BitConverter.ToInt64(b, o + 0x78); if (r > 0) own.Add((o + 0x78 + r, o)); }
+        own.Sort();
+        for (int k = 0; k < own.Count; k++) { long end = k + 1 < own.Count ? own[k + 1].p : b.Length; int o = own[k].o;
+          for (long q = own[k].p; q + 4 <= end; q += 4) { var v = BitConverter.ToUInt32(b, (int)q); if (!ids.Contains(v)) continue;
+            res.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{v} {BitConverter.ToSingle(b, o + 16):0.0} {BitConverter.ToSingle(b, o + 20):0.0} {BitConverter.ToSingle(b, o + 24):0.0} {Path.GetFileName(pr.GetPackage(h.PackageId).PackagePath)}")); } }
+      } catch (Exception e) { Console.WriteLine("ERR " + h + " " + e.Message); } });
+      File.WriteAllLines(args[3], res.Distinct().OrderBy(x => x)); Console.WriteLine($"RACC tabelle {nt}, trovati {res.Select(x => x.Split(' ')[0]).Distinct().Count()} su {ids.Count}");
     } else if (args[0] == "find") {
       // cerca numeri a 32 bit in tutti i file dei pacchetti: find <pacchetti> <file con un numero per riga>
       var set = new HashSet<uint>(File.ReadAllLines(args[2]).Where(x => x.Trim() != "").Select(x => uint.Parse(x.Trim())));

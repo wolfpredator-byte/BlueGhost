@@ -21,6 +21,7 @@ const MAPS = [
   { id: 'pallido-cuore', body: 'Dentro il Viaggiatore', name: 'Pallido Cuore', dest: 3998251206, w: 8700, h: 3088, lists: [2844537300, 3048564473, 3430812784, 626486626] },
   { id: 'kepler', body: 'Margine del sistema', name: 'Kepler', dest: 4076196532, w: 3466, h: 3182, lists: [2526495740, 1062690000] },
   { id: 'torre', body: 'Ultima Città', name: 'La Torre', dest: 1737926756, w: 3500, h: 2333 },
+  { id: 'frontiera', body: 'Marte', name: 'Avamposto di Tharsis', dest: 1328964525, w: 3648, h: 2052 },
 ];
 const SECTORS = 3142056444;
 const LISTS_BY_DEST = [1697465175, SECTORS]; // forzieri della regione e settori perduti: ogni voce dice la sua destinazione

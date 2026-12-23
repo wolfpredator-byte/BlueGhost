@@ -48,11 +48,18 @@ La pagina `#/mappe` è il Direttore, uguale alla schermata Destinazioni del gioc
 (`data/direttore`) nelle posizioni dello screenshot ufficiale a 1920×1080; `public/direttore.js` ha nomi, riquadro e collegamenti. Senza quei pezzi
 (online finché non si pubblicano) o senza WebGL si vede il Direttore disegnato da `public/direttore-disegnato.js`. Per rifare i pezzi:
 `pwsh scripts/mapdump/direttore.ps1 -Exe <mapdump.exe> -Out data/direttore`, dalla stessa cartella e con le stesse condizioni delle mappe (sotto).
+La **distorsione** (linee rosse) cambia destinazione ogni ora. Il gioco non la comunica: ordine e ora di partenza sono in `direttore.js` (`RIFTS`),
+presi dalla community. Se il giro cambia, si corregge lì.
+
 Le icone sono in `public/icone-mappa` (origine e licenza in `LEGGIMI.md`). Le mappe sono quelle del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
 online va deciso come usarle. Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
 
 - **Posizioni del gioco**: `content/map-auto.json` contiene forzieri, settori perduti, atterraggi, venditori ed eventi pubblici, calcolati dalle
-  coordinate nei file del gioco. Si rifà con `mapdump.exe tabella luoghi.bin` e poi `node scripts/mapdump/posizioni.mjs luoghi.bin`.
+  coordinate nei file del gioco. I collezionabili che nel manifest non hanno un luogo si trovano dentro gli oggetti delle mappe. Per rifarlo:
+  `node scripts/mapdump/posizioni.mjs --hash > hash.txt`, `mapdump.exe tabella luoghi.bin`,
+  `mapdump.exe raccolta "w64_(europa|luna|dreaming_city|throneworld|trident|schism|kepler)" hash.txt collezionabili.txt` e infine
+  `node scripts/mapdump/posizioni.mjs luoghi.bin collezionabili.txt`. Restano senza posizione le liste che nei file usano altri numeri
+  (urne di Kepler, uova, pinguini, spettri della Luna, bit, figure geometriche), quelle che mostrano solo l'espositore e ciò che sta in incursioni e missioni.
   La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
 - **Cosmodromo**: la conversione non è sicura, quindi i punti non si vedono. Con l'editor vanno messi due forzieri o settori perduti lontani tra
   loro: gli altri si piazzano da soli (tratteggiati, perché stimati).

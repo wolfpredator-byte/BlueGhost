@@ -26,6 +26,11 @@ const OPS = [
   { x: 1084, c: '#cfd2d6', bg: '18, 20, 28', t: '8133512F', to: 'incursioni', name: 'Leggende', text: 'Contenuti storici tra cui leggende e segrete.' },
   { x: 1209, c: '#27c2b8', bg: '14, 104, 104', t: '8133513F', to: '', diamond: true, name: 'Attività', text: 'Tutte le attività, con quelle in evidenza questa settimana.' },
 ];
+// La distorsione passa a un'altra destinazione ogni ora, sempre in quest'ordine. Il gioco non lo comunica: ordine e ora di partenza
+// vengono dalla community (wewantdestiny3.com e kyberscorner.com, concordi il 23/12/2026). Se il gioco cambia giro, si corregge qui.
+const RIFTS = ['cosmodromo', 'zme', 'citta-sognante', 'tronomondo', 'luna', 'europa', 'nessus'], RIFT_HOUR = Date.UTC(2026, 11, 22, 23) / 36e5;
+export const distorted = (now = Date.now()) => RIFTS[(((Math.floor(now / 36e5) - RIFT_HOUR) % 7) + 7) % 7];
+const RIFT = '<svg class="dg-rift" viewBox="-11 -16 22 32" aria-hidden="true"><path fill-rule="evenodd" d="M0-16Q1-8 5-6 8-3 11 0 8 3 5 6 1 8 0 16-1 8-5 6-8 3-11 0-8-3-5-6-1-8 0-16ZM-1.500-4Q-6-4-6 0T-1.500 4Q-3 0-1.500-4ZM1.500-4Q6-4 6 0T1.500 4Q3 0 1.500-4Z"/></svg>';
 const pc = (v, of) => `${(v / of * 100).toFixed(3)}%`;
 const HEX = 'M0-54 46-27V27L0 54-46 27V-27Z', DIA = 'M0-54 54 0 0 54-54 0Z';
 const GLOBE = '<svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="12"/><path d="M-12 0H12M0-15V15M-10-6H10M-10 6H10"/><ellipse rx="5.500" ry="12"/></svg>';
@@ -40,18 +45,18 @@ export async function director(ctx) {
     const got = done ? m.finds.filter(k => done[k]).length : 0;
     return done && m.finds.length ? `Trovati: ${got} di ${m.finds.length}` : m.placed ? `Punti sulla mappa: ${m.placed}` : 'Punti ancora da mettere sulla mappa.';
   };
-  const label = (n) => { const [x, y, ...rows] = n.l; return `<span class="dg-l${n.right ? ' right' : ''}" style="left:${pc(x, W)};top:${pc(y, H)}" aria-hidden="true">${rows.map(r => `<span>${esc(r)}</span>`).join('')}</span>`; };
+  const label = (n) => { const [x, y, ...rows] = n.l; return `<span class="dg-l${n.right ? ' right' : ''}" style="left:${pc(x, W)};top:${pc(y, H)}" aria-hidden="true">${RIFTS.includes(n.id) ? RIFT : ''}${rows.map(r => `<span>${esc(r)}</span>`).join('')}</span>`; };
   $app.innerHTML = `<div class="dg"><div class="dg-view"><div class="dg-stage"><h1 class="dg-h">Direttore</h1>
     <svg class="dg-frame" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="M30 30H1890V1049H30Z"/><path d="M14 14H1906V1065H14Z" opacity=".5"/>
       <path class="on" d="M648 945H1270"/><path class="dots" d="M1897 172V440M1897 498V745M1897 760V1012"/><path class="side" d="M90 498 129 537 90 576 51 537ZM80 522H100M80 552H100M81 522 99 552M99 522 81 552M66 537H78M102 537H114"/></svg>
-    <ul class="dg-list">${NODES.map((n, i) => { const m = byId[n.id], tag = m ? 'a' : 'span'; return `<li><${tag} class="dg-n" ${m ? `href="#/mappe/${n.id}"` : 'tabindex="0"'} data-i="${i}" aria-label="${esc(`${n.name}. ${info(m)}`)}" style="left:${pc(n.x, W)};top:${pc(n.y, H)};width:${pc(n.r * 2, W)}"></${tag}>${label(n)}</li>`; }).join('')}</ul>
+    <ul class="dg-list">${NODES.map((n, i) => { const m = byId[n.id], tag = m ? 'a' : 'span'; return `<li data-id="${n.id}"><${tag} class="dg-n" ${m ? `href="#/mappe/${n.id}"` : 'tabindex="0"'} data-i="${i}" aria-label="${esc(`${n.name}. ${info(m)}`)}" style="left:${pc(n.x, W)};top:${pc(n.y, H)};width:${pc(n.r * 2, W)}"></${tag}>${label(n)}</li>`; }).join('')}</ul>
     <ul class="dg-ops">${OPS.map((o, i) => `<li><a class="dg-o" data-o="${i}" href="#/s/attivita${o.to ? `?modo=${o.to}` : ''}" aria-label="${esc(o.name)}" style="left:${pc(o.x, W)};--c:${o.c};--bg:${o.bg}"><svg viewBox="-62 -62 124 124" aria-hidden="true"><path class="out" d="${o.diamond ? DIA : HEX}"/><path class="in" d="${o.diamond ? DIA : HEX}" transform="scale(.87)"/><path class="tip" d="M-24-47-17-53M24-47 17-53M-24 47-17 53M24 47 17 53"/><image href="/direttore/${o.t}.png" x="-56" y="-47" width="112" height="94"/></svg></a></li>`).join('')}</ul>
   </div></div><div class="dg-tip" hidden></div></div>`;
   const root = $app.querySelector('.dg'), view = root.querySelector('.dg-view'), stage = root.querySelector('.dg-stage'), tip = root.querySelector('.dg-tip');
   canvas.className = 'dg-sky'; canvas.setAttribute('aria-hidden', 'true'); view.prepend(canvas);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const state = { hot: {}, pan: [0, 0], zoom: null }, aim = [0, 0], start = performance.now();
+  const state = { hot: {}, pan: [0, 0], zoom: null, distort: null }, aim = [0, 0], start = performance.now();
   let over = null, last = start, queued = false;
   const paint = () => scene.draw(still ? 0 : (performance.now() - start) / 1000 + 20, state);
   const fit = () => { if (view.clientWidth && view.clientHeight) { scene.size(view.clientWidth, view.clientHeight, Math.min(devicePixelRatio || 1, 2)); paint(); } };
@@ -59,6 +64,15 @@ export async function director(ctx) {
   ro.observe(view); fit();
   if (root.scrollWidth > root.clientWidth) root.scrollLeft = (root.scrollWidth - root.clientWidth) / 2; // sul telefono si parte dal centro
 
+  const setRift = () => {
+    if (!root.isConnected) return;
+    state.distort = distorted();
+    for (const li of root.querySelectorAll('.dg-list li')) {
+      const el = li.querySelector('.dg-n'), n = NODES[el.dataset.i], on = n.id === state.distort;
+      li.classList.toggle('rift', on); el.setAttribute('aria-label', `${n.name}. ${on ? 'Distorsione in corso. ' : ''}${info(byId[n.id])}`);
+    }
+    ask(); setTimeout(setRift, 36e5 - Date.now() % 36e5 + 500);
+  };
   const frame = (now) => {
     if (!root.isConnected) return scene.free();
     const dt = Math.min(.1, (now - last) / 1000), ease = still ? 1 : 1 - Math.exp(-dt * 9); last = now; queued = false;
@@ -69,7 +83,7 @@ export async function director(ctx) {
     if (!still) requestAnimationFrame(frame);
   };
   const ask = () => { if (still && !queued) { queued = true; requestAnimationFrame(frame); } };
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); setRift();
 
   // Il riquadro del gioco: segue il puntatore, o sta accanto al pianeta quando si usa la tastiera.
   const place = (x, y) => {
@@ -79,7 +93,7 @@ export async function director(ctx) {
   const show = (el, x, y) => {
     const n = NODES[el.dataset.i], o = OPS[el.dataset.o], d = n || o, m = n && byId[n.id];
     over = n?.id || null; ask();
-    tip.innerHTML = `<header>${o ? `<img src="/direttore/${o.t}.png" alt="">` : GLOBE}<div><b>${esc(d.name)}</b><span>${o ? 'Attività' : 'Destinazione'}</span></div></header><p>${esc(d.text)}</p>${n ? `<p class="more">${esc(info(m))}</p>` : ''}${o || m ? '<footer>Seleziona</footer>' : ''}`;
+    tip.innerHTML = `<header>${o ? `<img src="/direttore/${o.t}.png" alt="">` : GLOBE}<div><b>${esc(d.name)}</b><span>${o ? 'Attività' : 'Destinazione'}</span></div></header><p>${esc(d.text)}</p>${n && n.id === state.distort ? `<p class="rift">Distorsione in corso fino alle ${new Date(Math.ceil(Date.now() / 36e5) * 36e5).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</p>` : ''}${n ? `<p class="more">${esc(info(m))}</p>` : ''}${o || m ? '<footer>Seleziona</footer>' : ''}`;
     tip.hidden = false; place(x, y);
   };
   const hide = () => { over = null; tip.hidden = true; ask(); };
