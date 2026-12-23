@@ -85,6 +85,7 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    *Sfide: prima versione* (`public/sfide.js`, `server/challenges.js`): build e attività a caso (anche solo tra la propria roba), "da zero
    a eroe" con controllo dell'equipaggiamento, altri percorsi, sfide proprie. Manca: condividere una sfida con un link.
    *Mappe: prima versione* (`public/mappe.js`, `server/maps.js`): 11 mappe estratte dal gioco, zoom, filtri, ricerca, "già trovato", editor.
-   Manca: mettere i punti; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
+   Poi il Direttore con i pianeti animati (`public/direttore.js`), le icone e le posizioni prese dai file del gioco (`content/map-auto.json`).
+   Manca: agganciare il Cosmodromo; posizioni di collezionabili minori, zone e parte delle attività; Marte e le destinazioni minori; decidere sull'uso delle immagini di Bungie prima di andare online.
    *Server MCP: prima versione* (`server/mcp.js`, `server/mcp-tools.js`, pagina `#/claude`): dieci strumenti di sola lettura, sul
    proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`).

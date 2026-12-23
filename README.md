@@ -44,10 +44,16 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
 
 ## Mappe
 
-La pagina `#/mappe` usa le mappe del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
+La pagina `#/mappe` è il Direttore: i pianeti sono disegnati dal sito (`public/direttore.js`), senza immagini. Ognuno apre la sua mappa.
+Le icone sono in `public/icone-mappa` (origine e licenza in `LEGGIMI.md`). Le mappe sono quelle del gioco. Le immagini stanno in `data/maps` (non nel codice) e sono di Bungie: prima di andare
 online va deciso come usarle. Nomi, venditori, attività e collezionabili vengono dal manifest, che però **non contiene le posizioni**.
 
-- **Posizioni**: dalla pagina di una mappa, aperta sul computer dove gira il sito, "Modifica i punti" permette di metterle con un clic.
+- **Posizioni del gioco**: `content/map-auto.json` contiene forzieri, settori perduti, atterraggi, venditori ed eventi pubblici, calcolati dalle
+  coordinate nei file del gioco. Si rifà con `mapdump.exe tabella luoghi.bin` e poi `node scripts/mapdump/posizioni.mjs luoghi.bin`.
+  La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
+- **Cosmodromo**: la conversione non è sicura, quindi i punti non si vedono. Con l'editor vanno messi due forzieri o settori perduti lontani tra
+  loro: gli altri si piazzano da soli (tratteggiati, perché stimati).
+- **Correzioni a mano**: vincono sulle posizioni del gioco. Dalla pagina di una mappa, aperta sul computer dove gira il sito, "Modifica i punti" permette di metterle con un clic.
   Finiscono in `content/map-points.json`, da conservare: è lavoro fatto a mano.
 - **Attività**: il manifest dà la loro posizione sullo schermo del gioco. Messe a mano due attività lontane tra loro, le altre sono stimate
   (cerchio tratteggiato).

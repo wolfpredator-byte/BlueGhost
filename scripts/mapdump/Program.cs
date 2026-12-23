@@ -1,6 +1,5 @@
-// Legge le immagini delle mappe dai file di Destiny 2 (sola lettura) con le librerie di Charm. Istruzioni nel README.
 using System.IO; using System.Reflection; using Tiger; using Tiger.Schema; using DirectXTexNet;
-var charm = Environment.GetEnvironmentVariable("CHARM") ?? throw new Exception("Manca la variabile CHARM con la cartella di Charm");
+var charm = Environment.GetEnvironmentVariable("CHARM") ?? throw new Exception("Imposta CHARM con la cartella di Charm");
 AppDomain.CurrentDomain.AssemblyResolve += (_, a) => { var p = Path.Combine(charm, new AssemblyName(a.Name).Name + ".dll"); return File.Exists(p) ? Assembly.LoadFrom(p) : null; };
 Run.Go(args);
 static class Run {
@@ -21,6 +20,32 @@ static class Run {
         int w = BitConverter.ToUInt16(b, 0x22), ht = BitConverter.ToUInt16(b, 0x24);
         if (w >= min && ht >= min) Console.WriteLine($"T {h} {w} {ht} {BitConverter.ToUInt32(b, 4)} {Path.GetFileName(pr.GetPackage(h.PackageId).PackagePath)}");
       }
+    } else if (args[0] == "tabella") {
+      // la tabella dei luoghi con le coordinate: tabella <file>
+      foreach (var h in pr.GetAllHashes(p => Path.GetFileName(p).Contains("investment_globals"))) if (pr.GetFileMetadata(h).Reference.Hash32 == 0x8080525Eu) { File.WriteAllBytes(args[1], pr.GetFileData(h)); Console.WriteLine("TAB " + h); }
+    } else if (args[0] == "statics") {
+      // posizioni di tutti gli oggetti fissi delle mappe: statics <pacchetti> <file>  (righe: file x y z scala)
+      var hs = pr.GetAllHashes(p => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), args[1])).ToArray(); int nf = 0, ni = 0;
+      using var w = new BinaryWriter(File.Create(args[2]));
+      foreach (var h in hs) { var m = pr.GetFileMetadata(h); if (m.Reference.Hash32 != 2155910061u) continue; var b = pr.GetFileData(h);
+        long n = BitConverter.ToInt64(b, 64), o = 72 + BitConverter.ToInt64(b, 72) + 16; if (n <= 0 || o + n * 64 > b.Length) continue; nf++;
+        for (long i = 0; i < n; i++) { int q = (int)(o + i * 64); w.Write(h.Hash32); w.Write(BitConverter.ToSingle(b, q + 16)); w.Write(BitConverter.ToSingle(b, q + 20)); w.Write(BitConverter.ToSingle(b, q + 24)); w.Write(BitConverter.ToSingle(b, q + 28)); ni++; } }
+      Console.WriteLine($"STAT {args[1]} file {nf} oggetti {ni}");
+    } else if (args[0] == "find") {
+      // cerca numeri a 32 bit in tutti i file dei pacchetti: find <pacchetti> <file con un numero per riga>
+      var set = new HashSet<uint>(File.ReadAllLines(args[2]).Where(x => x.Trim() != "").Select(x => uint.Parse(x.Trim())));
+      var hs = pr.GetAllHashes(p => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), args[1])).ToArray();
+      var res = new System.Collections.Concurrent.ConcurrentBag<string>();
+      Parallel.ForEach(hs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, h => { try {
+        var m = pr.GetFileMetadata(h); if (m.Type != 8 && m.Type != 16) return;
+        var b = pr.GetFileData(h); int n = 0; var ex = ""; var seen = new HashSet<uint>();
+        for (int i = 0; i + 4 <= b.Length; i += 4) { var v = BitConverter.ToUInt32(b, i); if (set.Contains(v)) { n++; seen.Add(v); if (n <= 4) ex += $" {v}@{i:X}"; } }
+        if (n > 0) res.Add($"F {h} {m.Type} {m.SubType} ref={m.Reference} len={b.Length} n={n} diversi={seen.Count} {Path.GetFileName(pr.GetPackage(h.PackageId).PackagePath)}{ex}");
+      } catch (Exception e) { res.Add("ERR " + h + " " + e.Message); } });
+      Console.WriteLine("file " + hs.Length); foreach (var r in res.OrderBy(x => x)) Console.WriteLine(r);
+    } else if (args[0] == "raw") {
+      Directory.CreateDirectory(args[1]);
+      foreach (var s in args.Skip(2)) { var h = new FileHash(s); File.WriteAllBytes(Path.Combine(args[1], s + ".bin"), pr.GetFileData(h)); Console.WriteLine("RAW " + s + " ref " + pr.GetFileMetadata(h).Reference); }
     } else {
       
       Directory.CreateDirectory(args[1]);

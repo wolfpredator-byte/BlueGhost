@@ -1,12 +1,25 @@
+import { director } from './direttore.js';
+
 // Mappe delle destinazioni: zoom, filtri, ricerca, "già trovato" ed editor dei punti (solo in locale).
 const COLORS = ['#ffd166', '#7bd88f', '#ef7fb5', '#5ec8f2', '#ff9f5a', '#b99aff', '#f25f5c', '#c7f464'];
+const BNET = 'https://www.bungie.net';
+// Icona di ogni gruppo (public/icone-mappa). "bare": senza rombo, come nel gioco.
+const LISTS = [[/^l3142056444$/, 'settore', true], [/^l1697465175$/, 'forziere', true], [/^viaggi$/, 'viaggio', true], [/^(eventi|x-evento)$/, 'evento'], [/^x-viaggio$/, 'viaggio', true], [/^x-/, 'altro']];
+const ACTS = { Assalto: 'assalto', Incursione: 'incursione', Segreta: 'segreta', 'Missione esotica': 'missione' };
+function iconOf(g, i) {
+  if (g.id === 'attivita') return [ACTS[i?.kind] || (i ? 'caccia' : 'assalto')];
+  const known = LISTS.find(([re]) => re.test(g.id));
+  if (known) return [known[1], known[2]];
+  return [/spettr/i.test(g.label) ? 'spettro' : /gatt/i.test(g.label) ? 'gatto' : /ricord|memori/i.test(g.label) ? 'ricordo' : g.id === 'venditori' ? 'altro' : 'collezionabile'];
+}
+const icon = (name) => `<span class="mic" style="--i:url(/icone-mappa/${name}.svg)"></span>`;
 const HIDDEN = 'bg-map-hidden';
 const hiddenGroups = () => { try { return new Set(JSON.parse(localStorage.getItem(HIDDEN)) || []); } catch { return new Set(); } };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Dalle attività messe a mano ricava come passare dalle coordinate di Bungie a quelle dell'immagine (scala e spostamento).
 export function fitActivities(items) {
-  const ref = items.filter(i => i.at && i.g);
+  const ref = items.filter(i => i.mine && i.g); // quelle del gioco hanno scarti diversi: non valgono come riferimento
   if (ref.length < 2) return null;
   const mean = (f) => ref.reduce((a, r) => a + f(r), 0) / ref.length;
   const gx = mean(r => r.g[0]), gy = mean(r => r.g[1]), px = mean(r => r.at[0]), py = mean(r => r.at[1]);
@@ -21,20 +34,12 @@ export function fitActivities(items) {
 }
 
 export function createMaps({ $app, api, esc, loggedIn, found }) {
-  async function viewList() {
-    const maps = await api('maps');
-    $app.innerHTML = `<h1 class="page-title">Mappe</h1>
-      <p class="muted">Le destinazioni di Destiny 2, con zone, venditori, attività e collezionabili.</p>
-      <div class="map-list">${maps.map(m => `<a class="panel map-card" href="#/mappe/${m.id}">${m.image ? `<img src="${m.image}" alt="" loading="lazy">` : '<span class="map-none">Immagine non ancora estratta</span>'}
-        <b>${esc(m.name)}</b><small class="muted">${m.placed ? `${m.placed} ${m.placed === 1 ? 'punto' : 'punti'} sulla mappa` : 'Ancora nessun punto'}</small></a>`).join('')}</div>`;
-  }
-
   async function viewMap(id) {
     const [m, done] = await Promise.all([api(`maps/${id}`), found()]);
-    if (!m.image) { $app.innerHTML = '<p><a href="#/mappe">← Mappe</a></p><div class="empty">Manca l\'immagine di questa mappa: va estratta dal gioco.</div>'; return; }
+    if (!m.image) { $app.innerHTML = '<p><a href="#/mappe">← Direttore</a></p><div class="empty">Manca l\'immagine di questa mappa: va estratta dal gioco.</div>'; return; }
     const hidden = hiddenGroups();
     let edit = false, current = null, onlyMissing = false, busy = false, k = 1, x = 0, y = 0;
-    $app.innerHTML = `<p><a href="#/mappe">← Mappe</a></p><h1 class="page-title">${esc(m.name)}</h1>
+    $app.innerHTML = `<p><a href="#/mappe">← Direttore</a></p><h1 class="page-title">${esc(m.name)}</h1>
       <div class="map-wrap"><div class="map-view" id="mView" tabindex="0" role="region" aria-label="Mappa di ${esc(m.name)}: trascina o usa le frecce per spostarti, rotella o + e − per lo zoom">
           <div class="map-world" id="mWorld" style="width:${m.w}px;height:${m.h}px"><img src="${m.image}" alt="" draggable="false"><div id="mMarks"></div></div>
           <div class="map-zoom"><button type="button" class="btn-sm" data-z="1.4" aria-label="Ingrandisci">+</button><button type="button" class="btn-sm" data-z="0.714" aria-label="Riduci">−</button><button type="button" class="btn-sm" id="mFit">Tutta</button></div>
@@ -69,33 +74,35 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
     const drawMarks = () => {
       const f = guess();
       el('mMarks').innerHTML = items().filter(o => !hidden.has(o.g.id) && !(onlyMissing && done?.[o.i.key])).map(o => {
-        const at = o.i.at || (f && o.i.g && f(o.i.g));
+        const at = o.i.at || (f && o.i.g && f(o.i.g)), guess = !o.i.at || o.i.guess;
         if (!at || at[0] < 0 || at[1] < 0 || at[0] > m.w || at[1] > m.h) return '';
-        const zone = o.g.id === 'zone';
-        return `<button type="button" class="mk ${zone ? 'mk-zone' : ''} ${done?.[o.i.key] ? 'got' : ''} ${o.i.at ? '' : 'guess'} ${current === o.i.key ? 'cur' : ''}" data-k="${esc(o.i.key)}" style="left:${at[0]}px;top:${at[1]}px;--c:${o.color}" title="${esc(o.i.name)}" aria-label="${esc(o.i.name)}">${zone ? esc(o.i.name) : ''}</button>`;
+        const zone = o.g.id === 'zone', [ic, bare] = zone ? [] : iconOf(o.g, o.i);
+        const face = zone ? esc(o.i.name) : o.i.icon ? `<img src="${BNET}${o.i.icon}" alt="" draggable="false">` : icon(ic) + (o.g.id === 'viaggi' ? `<em>${esc(o.i.name)}</em>` : '');
+        return `<button type="button" class="mk ${zone ? 'mk-zone' : 'mk-ic'} ${bare || o.i.icon ? 'bare' : ''} ${o.g.id === 'eventi' ? 'low' : ''} ${done?.[o.i.key] ? 'got' : ''} ${guess ? 'guess' : ''} ${current === o.i.key ? 'cur' : ''}" data-k="${esc(o.i.key)}" style="left:${at[0]}px;top:${at[1]}px;--c:${o.color}" title="${esc(o.i.name)}" aria-label="${esc(o.i.name)}">${face}</button>`;
       }).join('');
     };
     const drawGroups = () => {
       const q = el('mFind').value.trim().toLowerCase();
       const open = new Set([...document.querySelectorAll('#mGroups details[open]')].map(d => d.dataset.g));
-      el('mGroups').innerHTML = m.groups.map((g, n) => {
+      el('mGroups').innerHTML = m.groups.map(g => {
         const list = g.items.filter(i => !q || i.name.toLowerCase().includes(q));
         if (q && !list.length) return '';
         const placed = g.items.filter(i => i.at).length, got = done ? g.items.filter(i => done[i.key]).length : 0;
-        return `<details data-g="${esc(g.id)}" ${q || open.has(g.id) ? 'open' : ''}><summary><input type="checkbox" data-show="${esc(g.id)}" ${hidden.has(g.id) ? '' : 'checked'} aria-label="Mostra ${esc(g.label)}"> <i class="dot" style="--c:${COLORS[n % COLORS.length]}"></i> ${esc(g.label)}
+        return `<details data-g="${esc(g.id)}" ${q || open.has(g.id) ? 'open' : ''}><summary><input type="checkbox" data-show="${esc(g.id)}" ${hidden.has(g.id) ? '' : 'checked'} aria-label="Mostra ${esc(g.label)}"> ${g.id === 'zone' ? '' : g.items[0]?.icon && g.id === 'venditori' ? `<img src="${BNET}${g.items[0].icon}" alt="">` : icon(iconOf(g)[0])} ${esc(g.label)}
           <small class="muted">${placed < g.items.length ? `${placed} di ${g.items.length} sulla mappa` : g.items.length}${got ? ` · trovati ${got}` : ''}</small></summary>
-          <ul>${list.map(i => `<li class="${current === i.key ? 'cur' : ''}"><button type="button" data-item="${esc(i.key)}" ${i.at || edit ? '' : 'disabled'}>${done?.[i.key] ? '✓ ' : ''}${esc(i.name)}</button>${edit && i.at ? ` <button type="button" class="btn-sm" data-del="${esc(i.key)}" aria-label="Togli ${esc(i.name)} dalla mappa">×</button>` : ''}</li>`).join('')}</ul></details>`;
+          <ul>${list.map(i => `<li class="${current === i.key ? 'cur' : ''}"><button type="button" data-item="${esc(i.key)}" ${i.at || edit ? '' : 'disabled'}>${done?.[i.key] ? '✓ ' : ''}${esc(i.name)}</button>${edit && (i.mine || i.key.startsWith('x:')) ? ` <button type="button" class="btn-sm" data-del="${esc(i.key)}" aria-label="Togli ${esc(i.name)} dalla mappa">×</button>` : ''}</li>`).join('')}</ul></details>`;
       }).join('') || '<p class="muted">Nessun punto con questo nome.</p>';
     };
     const showInfo = (key) => {
       const o = key && byKey(key), box = el('mInfo');
       box.hidden = !o;
-      if (o) box.innerHTML = `<b>${esc(o.i.name)}</b> <small class="muted">${esc(o.i.kind || o.g.label)}</small>${done?.[key] ? ' <span class="tag ok">già trovato</span>' : ''}${o.i.at ? '' : '<br><small class="muted">Posizione stimata dai dati di Bungie</small>'}${o.i.link ? `<br><a href="${o.i.link}">Apri la scheda</a>` : ''}`;
+      if (o) box.innerHTML = `<b>${esc(o.i.name)}</b> <small class="muted">${esc(o.i.kind || o.g.label)}</small>${done?.[key] ? ' <span class="tag ok">già trovato</span>' : ''}${o.i.at && !o.i.guess ? '' : '<br><small class="muted">Posizione stimata: può essere spostata di un po\'</small>'}${o.i.link ? `<br><a href="${o.i.link}">Apri la scheda</a>` : ''}`;
     };
     const help = (err = '') => {
       const o = current && byKey(current), kind = el('mNew')?.kind.value; // il tipo scelto resta per il punto dopo
       el('mHelp').innerHTML = !edit ? '' : `${err ? `<div class="error">${esc(err)}</div>` : ''}<p>${o ? `Clicca sulla mappa dove si trova <b>${esc(o.i.name)}</b>. Poi passo alla voce dopo.` : 'Scegli una voce dall\'elenco, poi clicca sulla mappa.'}</p>
         <form id="mNew" class="map-new"><input name="name" maxlength="80" placeholder="Oppure scrivi un punto nuovo" aria-label="Nome del punto nuovo"><select name="kind" aria-label="Tipo">${Object.entries(m.kinds).map(([v, l]) => `<option value="${v}" ${v === kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><small class="muted">Con un nome scritto qui, il clic sulla mappa crea quel punto.</small></form>
+        ${m.needs ? '<p class="muted">Qui il gioco dà solo le distanze tra i punti: metti al posto giusto due forzieri o settori perduti lontani tra loro, e il sito calcola tutti gli altri.</p>' : ''}
         ${m.groups.some(g => g.id === 'attivita' && g.items.length > 2) && !guess() ? '<p class="muted">Se metti a mano due attività lontane tra loro, il sito stima da solo la posizione delle altre.</p>' : ''}`;
       if (edit) el('mNew').onsubmit = (e) => e.preventDefault();
     };
@@ -109,7 +116,7 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
       return out;
     };
     const newName = () => el('mNew')?.name.value.trim();
-    const reload = async () => { m.groups = (await api(`maps/${id}`)).groups; };
+    const reload = async () => { const n = await api(`maps/${id}`); m.groups = n.groups; m.needs = n.needs; };
     // Una modifica alla volta: un secondo clic durante il salvataggio non fa niente.
     const once = async (job) => {
       if (busy) return;
@@ -123,9 +130,11 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
       const name = newName();
       if (name) { await save({ name, kind: el('mNew').elements.kind.value, at }); await reload(); return; }
       const o = byKey(current);
-      o.i.at = (await save({ key: current, at })).at;
+      await save({ key: current, at });
+      o.i.at = at; o.i.guess = false; // vale per scegliere la voce dopo: l'elenco vero arriva con reload
       const rest = o.g.items.slice(o.g.items.indexOf(o.i) + 1);
-      current = (rest.find(i => !i.at) || o.g.items.find(i => !i.at))?.key || null;
+      current = (rest.find(i => !i.at || i.guess) || o.g.items.find(i => !i.at || i.guess))?.key || null;
+      await reload();
     });
 
     // ----- comandi: trascinamento, pizzico, rotella, tastiera -----
@@ -197,5 +206,5 @@ export function createMaps({ $app, api, esc, loggedIn, found }) {
     ro.observe(view);
     fit(); redraw();
   }
-  return { view: (id) => id ? viewMap(id) : viewList() };
+  return { view: (id) => id ? viewMap(id) : director({ $app, api, esc, found }) };
 }
