@@ -22,7 +22,7 @@ import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
 import { viewVaultPage } from './vault.js';
-import { viewLoadouts } from './loadout.js';
+import { viewLoadouts, UNDO } from './loadout.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
 const BNET = 'https://www.bungie.net';
@@ -780,7 +780,7 @@ async function viewVault(params) {
   const seq = routeSeq;
   const p = await loadProfile();
   if (seq !== routeSeq) return;
-  viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh: async () => { await loadProfile(true); route(); } });
+  viewVaultPage(p, params, { $app, esc, img, fmt, defLink, equipFlow, onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
 // ---------- cosa faccio oggi (home) ----------
@@ -871,12 +871,13 @@ function buildPieces(profile, cls, ids, exoticNames, guns = [], prefer = () => 0
 
 // Quanti dei perk scelti ha la tua copia (per nome: la versione migliorata vale come quella base).
 const gunPerks = (g) => g.columns.map(c => c.plugs.find(p => p.hash === g.sel.get(c.i))).filter(Boolean);
-const perkMatch = (g, it) => gunPerks(g).filter(p => it.perks?.some(x => x.name === p.name)).length;
+// Contano anche i perk che la copia ha ma non sono attivi: si attivano equipaggiando la build.
+const perkMatch = (g, it) => gunPerks(g).filter(p => [...(it.perks || []), ...(it.alt || [])].some(x => x.name === p.name)).length;
 
 const postJson = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // Prima il piano, poi la conferma: finché non si preme "Equipaggia adesso" non si sposta niente.
-async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto equipaggiando…', done = 'Build equipaggiata', same = 'Hai già addosso tutta la build: non c\'è niente da cambiare.', note = 'Aspetti, frammenti e mod che sostituisci restano tuoi.' } = {}) {
+async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto equipaggiando…', done = 'Build equipaggiata', same = 'Hai già addosso tutta la build: non c\'è niente da cambiare.', note = 'Aspetti, frammenti e mod che sostituisci restano tuoi.', place = true } = {}) {
   out.innerHTML = '<p class="muted">Controllo dove sono i pezzi…</p>';
   let plan;
   try {
@@ -886,7 +887,7 @@ async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto e
   } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   out.innerHTML = `${plan.problems.length ? `<h4>Non si può fare da qui</h4><ul class="syn">${plan.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
     ${plan.steps.length ? `<h4>Cosa cambia</h4><ol class="equip-steps">${plan.steps.map(s => `<li><span>${esc(s.text)}</span> <small></small></li>`).join('')}</ol>
-      <p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. ${note}</p>
+      ${place ? `<p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. ${note}</p>` : ''}
       <p><button type="button" class="btn" data-run>${go}</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
     : plan.problems.length ? '' : `<p>${same}</p>`}<div data-end aria-live="polite"></div>`;
   const run = out.querySelector('[data-run]'), cancel = out.querySelector('[data-cancel]'), end = out.querySelector('[data-end]');
@@ -923,7 +924,11 @@ async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto e
       end.innerHTML = last.demo ? '<p>Profilo di prova: ho solo simulato i passi, non si è spostato niente.</p>'
         : last.left == null ? '<p>Passi finiti, ma non sono riuscito a rileggere il profilo: controlla in gioco.</p>'
         : last.left.length ? `<p><b>${bad ? 'Non tutto è riuscito.' : 'Bungie risulta ancora indietro su qualche pezzo.'}</b> Manca ancora:</p><ul class="syn">${last.left.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="muted">Se in gioco è già a posto, è solo il profilo di Bungie che si aggiorna in ritardo.</p>`
-        : `<p><b>${done}</b>, controllata sul tuo profilo.</p>`;
+        : `<p><b>${done}</b>: ho controllato sul tuo profilo.</p>`;
+      if (last.undo) {
+        end.insertAdjacentHTML('beforeend', '<p><button type="button" class="btn" data-undo>Torna a com\'era</button></p>');
+        end.querySelector('[data-undo]').onclick = () => equipFlow(out, { character: request.character, undo: true }, UNDO);
+      }
     } catch (e) { end.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
     run.hidden = true;
   };
@@ -1566,6 +1571,7 @@ async function viewBuilder(params) {
       character: document.getElementById('bEqChar')?.value || mine[0].id, items: list.map(it => it.instanceId), mods: statMods,
       armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])),
       tuning: Object.fromEntries(tuned.map(([it, h]) => [it.slot, h])),
+      guns: [...guns.values()].map(g => ({ hash: g.id, perks: [...g.sel.values()] })),
       subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null,
     });
   };

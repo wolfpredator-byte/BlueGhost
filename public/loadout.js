@@ -1,6 +1,7 @@
 // Loadout (#/me/loadout): le dotazioni del gioco e le build salvate sull'account, confrontate con quello che il personaggio ha addosso.
 const SLOTS = [['subclass', 'Sottoclasse'], ['kinetic', 'Cinetica'], ['energy', 'Energia'], ['power', 'Potente'], ['helmet', 'Elmo'], ['arms', 'Braccia'],
   ['chest', 'Torso'], ['legs', 'Gambe'], ['classItem', 'Oggetto di classe']];
+export const UNDO = { go: 'Torna a com\'era', busy: 'Sto rimettendo tutto…', done: 'Equipaggiamento di prima rimesso', same: 'Hai già addosso quello che avevi prima.' };
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 // Build salvata: dal suo indirizzo a pezzi e richiesta per equipaggiarla.
@@ -15,6 +16,7 @@ function fromQuery(b) {
       mods: (q.get('m') || '').split('.').filter(Boolean).map(Number),
       armorMods: Object.fromEntries(Object.entries(perSlot('d', '-')).map(([s, v]) => [s, v.split('.').filter(Boolean)])),
       tuning: Object.fromEntries(Object.entries(perSlot('k', '.')).filter(([, v]) => v && v !== '0')),
+      guns: parts('g').map(([hash, ps]) => ({ hash, perks: (ps || '').split('.').filter(Boolean) })),
       subclass: q.get('s') ? { hash: q.get('s'), plugs } : null,
     },
   };
@@ -88,6 +90,7 @@ export function viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, b
       <div class="vx-headr">${p.demo ? '<p class="vx-sum"><span class="vx-demo">profilo di prova</span></p>' : ''}
         <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/loadout" class="on">Loadout</a><button type="button" class="vx-refresh">Aggiorna</button></nav></div></header>
     <div class="vx-chips">${p.characters.map(x => `<a class="vx-chip${x === c ? ' on' : ''}" href="#/me/loadout?p=${x.id}">${esc(x.className)} <small>◆ ${x.light}</small></a>`).join('')}</div>
+    ${p.undo?.[c.id] ? `<p class="lo-imp"><button type="button" class="vx-chip" data-undo>Torna a com'era</button> <span class="lo-n">L'equipaggiamento di prima del cambio del ${new Date(p.undo[c.id]).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</span></p><div data-undo-out></div>` : ''}
     <h2>Build salvate <small>${here.length}</small></h2>
     ${local.length ? `<p class="lo-imp">${many(local.length, 'build è salvata', 'build sono salvate')} solo in questo browser. <button type="button" class="vx-chip" data-import>${local.length === 1 ? 'Portala' : 'Portale'} sul mio account</button></p>` : ''}
     <div class="lo-msg" aria-live="polite"></div>
@@ -104,6 +107,9 @@ export function viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, b
   };
   const imp = root.querySelector('[data-import]');
   if (imp) imp.onclick = async () => { imp.disabled = true; if (await change({ op: 'import', builds: local })) { clearLocal(); reload(); } else imp.disabled = false; };
+
+  const undo = root.querySelector('[data-undo]');
+  if (undo) undo.onclick = () => equipFlow(root.querySelector('[data-undo-out]'), { character: c.id, undo: true }, UNDO);
 
   // Salvare in uno slot del gioco: prima si scelgono nome, icona e colore, poi si conferma.
   const snapForm = async (g, out) => {

@@ -7,7 +7,7 @@ import { vault, hasSecret, sha256 as idOf } from './vault.js';
 
 const box = vault('sessions.enc', 'sessions-v1', 'Sessioni');
 // La cache del profilo e dei venditori resta in memoria: si riscarica da Bungie.
-const KEEP = ['access', 'accessExp', 'refresh', 'refreshExp', 'user', 'memberships', 'membership', 'until'];
+const KEEP = ['access', 'accessExp', 'refresh', 'refreshExp', 'user', 'memberships', 'membership', 'until', 'undo'];
 
 const expired = (s, now = Date.now()) => now > s.until || (now > s.accessExp && (!s.refresh || now > s.refreshExp));
 
