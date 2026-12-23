@@ -134,6 +134,14 @@ for (const [id, { sockets: list }] of Object.entries(sockets)) {
 const guns = vault.map(it => items.find(d => d.hash >>> 0 === it.itemHash)).filter(d => d.itemType === 3 && d.inventory.tierType === 5);
 for (const d of guns.slice(0, 12)) vault.push(own(d, B.vault, 1960 + rnd(40)));
 vault.filter(it => items.find(d => d.hash >>> 0 === it.itemHash).itemType === 3).forEach((it, i) => { if (i % 4) it.state &= ~1; });
+// E anche venti armature doppie, metà sbloccate, con il livello da 1 a 5 su quelle che appartengono a un set.
+const plates = vault.map(it => items.find(d => d.hash >>> 0 === it.itemHash)).filter(d => d.itemType === 2);
+for (const d of plates.slice(0, 20)) vault.push(own(d, B.vault, 1960 + rnd(40)));
+vault.forEach((it, i) => {
+  const d = items.find(x => x.hash >>> 0 === it.itemHash);
+  if (d.itemType === 2 && i % 2) it.state &= ~1;
+  if (d.equippingBlock?.equipableItemSetHash) instances[it.itemInstanceId].gearTier = 1 + i % 5;
+});
 // Armi con due perk tra cui scegliere in ogni colonna casuale.
 for (const it of [...vault, ...hunter.equipment, ...warlock.equipment]) {
   const d = items.find(x => x.hash >>> 0 === it.itemHash);

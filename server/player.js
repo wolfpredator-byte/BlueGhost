@@ -203,6 +203,7 @@ export function buildPlayer(store, raw) {
       if (inst.primaryStat?.value) out.power = inst.primaryStat.value;
       if (inst.damageTypeHash) { out.element = nameOf('DestinyDamageTypeDefinition', inst.damageTypeHash); out.elementHash = String(inst.damageTypeHash >>> 0); out.elementIcon = def('DestinyDamageTypeDefinition', inst.damageTypeHash)?.displayProperties?.icon || null; }
       if (inst.energy) out.energy = { used: inst.energy.energyUsed, capacity: inst.energy.energyCapacity };
+      if (inst.gearTier) out.gearTier = inst.gearTier; // livello da 1 a 5; le armi e armature vecchie non ce l'hanno
       if (it.state & 4) out.masterwork = true;
       if (it.state & 8) out.crafted = true;
       if (it.state & 1) out.locked = true;
@@ -266,6 +267,8 @@ export function buildPlayer(store, raw) {
         const options = [...new Set([tuned, ...(tunable[it.itemInstanceId] || [])])];
         if (options.some(h => !tuningMods(store)[h].empty)) out.tuning = { now: tuned, plain, options };
       }
+      const model = sk.map(s => s.plugHash && entry(s.plugHash)).find(e => e?.plug_cat === 'armor_archetypes');
+      if (model) out.model = model.name; // archetipo: quali statistiche favorisce
       const setHash = d?.equippingBlock?.equipableItemSetHash;
       if (setHash) out.set = { hash: String(setHash >>> 0), name: nameOf('DestinyEquipableItemSetDefinition', setHash) };
     }

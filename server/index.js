@@ -14,7 +14,7 @@ import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
 import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
 import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
-import { junkState, junkToBring, changeMarks } from './junk.js';
+import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
@@ -222,8 +222,6 @@ async function equipApi(req, res, session, step) {
       ask = restoreRequest(request.character, old.worn);
     }
     const raw = await rawProfile(session, true);
-    // Armi segnate da scartare: l'elenco lo decide il server, con le protezioni di adesso.
-    if (body.junk === true) ask = { ...request, items: [], bring: junkToBring(store, session, raw) };
     const { steps, problems } = planEquip(store, raw, ask);
     // Quello che si ha addosso adesso: se il piano lo cambia, ci si può tornare.
     const worn = steps.some(x => ['equip', 'plug', 'loadout'].includes(x.type)) ? wornState(store, raw, request.character) : null;
@@ -269,6 +267,48 @@ async function equipApi(req, res, session, step) {
   } catch (e) {
     line({ end: true, error: e.message });
   } finally {
+    s.running = false;
+    if (session) session.cache = null;
+    res.end();
+  }
+}
+
+// Lucchetti in gioco: prima il piano, poi l'esecuzione (una riga di avanzamento per volta), che si può fermare.
+async function lockApi(req, res, session, step) {
+  const s = session || demoSession, body = await readJson(req);
+  if (step === 'stop') { s.stopLocks = true; return send(res, 200, { ok: true }); }
+  if (step === 'plan') {
+    const ask = { rest: body.rest === true, undo: body.undo === true ? s.lockUndo || [] : null };
+    const steps = planLocks(store, session, await rawProfile(session, true), ask);
+    s.lockPlan = { id: crypto.randomUUID(), at: Date.now(), ask, steps };
+    return send(res, 200, { id: s.lockPlan.id, steps: steps.map(x => ({ id: x.id, lock: x.lock })) });
+  }
+  if (s.running) return send(res, 409, { error: 'Sto già spostando o bloccando qualcosa: aspetta che finisca.' });
+  const plan = s.lockPlan;
+  if (!plan || plan.id !== body.id || Date.now() - plan.at > 10 * 60e3) return send(res, 409, { error: 'Il piano è scaduto: controlla di nuovo cosa cambia.' });
+  s.lockPlan = null; s.running = true; s.stopLocks = false;
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+  const line = (o) => { if (!res.destroyed) res.write(JSON.stringify(o) + '\n'); };
+  const changed = new Map();
+  const go = (steps, from) => runLocks(session, steps, { stopped: () => s.stopLocks, onDone: (x) => { if (x) changed.set(x.id, { id: x.id, lock: !x.lock }); line({ done: x ? changed.size : from }); } });
+  try {
+    let error = await go(plan.steps), left = null;
+    if (session) {
+      // Bungie ogni tanto ne perde qualcuno: si rilegge il profilo e si riprova una volta. Si contano solo quelli del piano confermato.
+      const mine = new Set(plan.steps.map(x => x.id)), again = async () => {
+        await new Promise(r => setTimeout(r, 2000));
+        return planLocks(store, session, await rawProfile(session, true), plan.ask).filter(x => mine.has(x.id));
+      };
+      try {
+        left = await again();
+        if (left.length && !error && !s.stopLocks) { error = await go(left, changed.size); left = await again(); }
+      } catch { left = null; }
+    }
+    line({ end: true, demo: !session, stopped: !!s.stopLocks, error, left: left && left.map(x => x.id) });
+  } catch (e) {
+    line({ end: true, error: e.message });
+  } finally {
+    if (changed.size) s.lockUndo = [...changed.values()];
     s.running = false;
     if (session) session.cache = null;
     res.end();
@@ -337,9 +377,11 @@ async function api(req, res, url) {
       try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
       if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
       try {
+        if (req.method === 'POST' && ['plan', 'run', 'stop'].includes(parts[2])) return await lockApi(req, res, session, parts[2]);
         const body = req.method === 'POST' ? await readJson(req, 150000) : null, raw = await rawProfile(session);
         return send(res, 200, body ? changeMarks(store, session, raw, body) : junkState(store, session, raw));
       } catch (e) {
+        if (res.headersSent) throw e;
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }

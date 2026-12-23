@@ -162,25 +162,6 @@ export function planEquip(store, raw, request) {
     return null;
   };
 
-  // Armi da smontare: si portano sul personaggio finché c'è posto, senza mandare via niente e senza toccare quelle equipaggiate.
-  if (request.bring) {
-    const full = new Map();
-    for (const id of request.bring) {
-      const l = loc.get(id);
-      if (!l || (l.where === request.character && !l.equipped && !l.post)) continue; // smontata nel frattempo, o già lì
-      if (!WEAPONS.includes(l.bucket) || l.equipped || l.post || l.fixed) { problems.push(`${l.name}: resta dov'è.`); continue; }
-      const here = [...loc.values()].filter(o => o.where === request.character && o.bucket === l.bucket && !o.post).length;
-      if (here >= room(l.bucket)) { full.set(l.bucket, (full.get(l.bucket) || 0) + 1); continue; }
-      if (l.where !== 'vault') {
-        if (vaultCount >= vaultSize) { problems.push(`${l.name}: è su ${className(l.where)} e il deposito è pieno.`); continue; }
-        transfer(l, true);
-      }
-      transfer(l, false);
-    }
-    for (const [b, n] of full) problems.push(`${store.getDef('DestinyInventoryBucketDefinition', b)?.displayProperties?.name || 'Slot'}: ${n === 1 ? 'un\'arma non ci sta' : `${n} armi non ci stanno`}, perché ${className(request.character)} ha lo slot pieno.`);
-    return { steps, problems };
-  }
-
   if (request.pull) {
     for (const it of (raw.characterInventories?.data?.[request.character]?.items || []).filter(i => i.bucketHash === POSTMASTER && request.pull.includes(lostKey(i)))) {
       const l = loc.get(String(it.itemInstanceId)), name = nameOf(it.itemHash);
@@ -381,14 +362,14 @@ const MESSAGES = {
   2105: 'la tua app Bungie non ha il permesso di spostare ed equipaggiare: attivalo e rifai l\'accesso',
   2108: 'la tua app Bungie non ha il permesso di spostare ed equipaggiare: attivalo e rifai l\'accesso',
 };
-const reason = (code, fallback) => MESSAGES[code] || fallback || `errore di Bungie ${code}`;
+export const reason = (code, fallback) => MESSAGES[code] || fallback || `errore di Bungie ${code}`;
 const THROTTLE = new Set([31, 35, 36, 37, 51, 57, 1672]);
-const STOP = new Set([5, 99, 2105, 2108]); // inutile continuare
+export const STOP = new Set([5, 99, 2105, 2108]); // inutile continuare
 const PLACE = new Set([1634, 1671]);       // il personaggio è in attività: equipaggiare e inserire falliranno tutti
 const DONE = new Set([1632, 1679]);        // era già così
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-async function action(session, path, body, pause) {
+export async function action(session, path, body, pause) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await bungie(session, `/Platform/Destiny2/Actions/${path.includes('/') ? path : `Items/${path}`}/`, { ...body, membershipType: session.membership.membershipType });
