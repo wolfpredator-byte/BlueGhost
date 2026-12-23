@@ -48,6 +48,8 @@ La pagina `#/mappe` è il Direttore, uguale alla schermata Destinazioni del gioc
 (`data/direttore`) nelle posizioni dello screenshot ufficiale a 1920×1080; `public/direttore.js` ha nomi, riquadro e collegamenti. Senza quei pezzi
 (online finché non si pubblicano) o senza WebGL si vede il Direttore disegnato da `public/direttore-disegnato.js`. Per rifare i pezzi:
 `pwsh scripts/mapdump/direttore.ps1 -Exe <mapdump.exe> -Out data/direttore`, dalla stessa cartella e con le stesse condizioni delle mappe (sotto).
+Giri dei pianeti e degli anelli, spostamento con il puntatore e riquadro sono misurati su una registrazione del gioco del 23/12/2026:
+i valori stanno in `SCENE` (`rot`, `turn`, `tilt`, `pitch`, `deep`), non cambiarli a occhio.
 La **distorsione** (linee rosse) cambia destinazione ogni ora. Il gioco non la comunica: ordine e ora di partenza sono in `direttore.js` (`RIFTS`),
 presi dalla community. Se il giro cambia, si corregge lì.
 

@@ -10,6 +10,7 @@ main:has(> .dg) { max-width: none; padding: 0; }
 .dg-frame .dots { stroke-width: 6; stroke-dasharray: 1.5 9.5; }
 .dg-frame .on { stroke: rgba(236, 236, 236, .85); stroke-width: 1.500; } .dg-frame .side { stroke: rgba(210, 214, 222, .5); stroke-width: 2; }
 .dg-list, .dg-ops { list-style: none; margin: 0; padding: 0; }
+.dg-list li, .dg-ops { position: absolute; inset: 0; pointer-events: none; will-change: transform; } .dg-n, .dg-o { pointer-events: auto; }
 .dg-n { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; cursor: default; }
 a.dg-n { cursor: pointer; }
 .dg-n:focus-visible, .dg-o:focus-visible { outline: 2px solid #f1e7c8; outline-offset: 3px; }
@@ -31,7 +32,7 @@ a.dg-n { cursor: pointer; }
 .dg-tip footer { padding: 6px 14px; text-align: right; background: #000; color: #e8e8e8; }
 .dg.leaving .dg-stage { opacity: 0; transition: opacity .2s; }
 @media (max-width: 860px) { .dg { overflow-x: auto; } .dg-view { height: min(78vh, 640px); width: max(100%, min(78vh, 640px) * 16 / 9); } .dg-tip { display: none; } }
-@media (prefers-reduced-motion: reduce) { .dg * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .dg * { transition: none !important; animation: none !important; } }
 
 /* Direttore (#/mappe) e icone delle mappe. */
 .dir { position: relative; aspect-ratio: 16 / 10; max-width: calc((100vh - 110px) * 1.6); min-width: min(100%, 860px); margin: 0 auto; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; container-type: inline-size;
@@ -128,4 +129,7 @@ a.dg-n { cursor: pointer; }
 /* Distorsione: simbolo accanto al nome e riga nel riquadro */
 .dg-rift { display: none; position: absolute; right: 100%; top: .5em; width: 1.05em; margin-right: .75em; transform: translateY(-50%); fill: #ff1f55; filter: drop-shadow(0 0 5px rgba(255, 31, 85, .6)); }
 .rift .dg-rift { display: block; }
-.dg-tip .rift { color: #ff6b8c; }
+.dg-rift { overflow: visible; } .dg-rift .wave { fill: none; stroke: #ff1f55; stroke-width: 1.500; vector-effect: non-scaling-stroke; opacity: 0; animation: dg-wave 1.5s linear infinite; }
+@keyframes dg-wave { 0%, 30% { transform: none; opacity: 0; } 36% { opacity: .8; } 84% { transform: scale(2.1); opacity: 1; } 90% { transform: scale(2.2); opacity: .25; } 97%, 100% { transform: scale(2.250); opacity: 0; } }
+.dg-tip .rift { padding: 12px 16px; border-top: 1px solid rgba(255, 31, 85, .45); } .dg-tip .rift p { display: flex; align-items: center; gap: 14px; padding: 5px 0; color: #ff3d6e; } .dg-tip .rift p + p { color: #e08a4e; } .dg-tip .rift b { color: #f2f2f2; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dg-tip .rift svg { position: static; flex: none; width: 18px; height: 24px; margin: 0; transform: none; } .dg-tip .rift p + p svg { height: 18px; fill: none; stroke: currentColor; stroke-width: 1.800; } .dg-tip .wave { display: none; }
