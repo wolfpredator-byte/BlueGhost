@@ -1,5 +1,5 @@
 // Calcola le posizioni sulle mappe dalle coordinate del gioco e le scrive in content/map-auto.json. Istruzioni nel README.
-// Uso: node scripts/mapdump/posizioni.mjs <luoghi.bin, da "mapdump.exe tabella"> <collezionabili.txt, da "mapdump.exe raccolta">
+// Uso: node scripts/mapdump/posizioni.mjs <luoghi.bin, da "mapdump.exe tabella"> <collezionabili.txt, da "mapdump.exe raccolta" e serie.mjs>
 // Con "--hash" al posto dei file stampa gli hash da cercare con "raccolta".
 import fs from 'node:fs';
 import { Store } from '../../server/db.js';
@@ -19,7 +19,7 @@ const DIFFICULTY = /( \(modalità epica\))?(: (Standard|Normale|Leggenda|Avanzat
 const EVENTS = /^(Evento pubblico|Forza d'assalto vex|Attività sospetta delle cerchie|Altari del Tormento|Pellegrinaggio del parassita)/;
 const SECTORS = 3142056444, CHESTS = 1697465175;
 // Liste i cui oggetti nei file stanno tutti insieme: sono gli espositori, non i posti dove si raccolgono.
-const SHOWN_TOGETHER = [3048564473, 3373333905, 1793940260];
+const SHOWN_TOGETHER = [3048564473, 3373333905];
 const OTHER_SPACE = 200; // metri sopra o sotto il resto della mappa: è l'interno di un'incursione o di una missione
 
 const store = new Store(readPointer());

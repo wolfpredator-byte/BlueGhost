@@ -57,9 +57,11 @@ online va deciso come usarle. Nomi, venditori, attività e collezionabili vengon
 - **Posizioni del gioco**: `content/map-auto.json` contiene forzieri, settori perduti, atterraggi, venditori ed eventi pubblici, calcolati dalle
   coordinate nei file del gioco. I collezionabili che nel manifest non hanno un luogo si trovano dentro gli oggetti delle mappe. Per rifarlo:
   `node scripts/mapdump/posizioni.mjs --hash > hash.txt`, `mapdump.exe tabella luoghi.bin`,
-  `mapdump.exe raccolta "w64_(europa|luna|dreaming_city|throneworld|trident|schism|kepler)" hash.txt collezionabili.txt` e infine
-  `node scripts/mapdump/posizioni.mjs luoghi.bin collezionabili.txt`. Restano senza posizione le liste che nei file usano altri numeri
-  (urne di Kepler, uova, pinguini, spettri della Luna, bit, figure geometriche), quelle che mostrano solo l'espositore e ciò che sta in incursioni e missioni.
+  `mapdump.exe raccolta "w64_(europa|luna|dreaming_city|throneworld|trident|schism|kepler)" hash.txt collezionabili.txt`,
+  `mapdump.exe oggetti "w64_(europa_0|luna_|dreaming_city|trident_0|kepler)" <tipi> oggetti.txt` (i tipi li stampa `node scripts/mapdump/serie.mjs --tipi`),
+  `node scripts/mapdump/serie.mjs luoghi.bin oggetti.txt collezionabili.txt` (si ferma se i numeri non combaciano) e infine
+  `node scripts/mapdump/posizioni.mjs luoghi.bin collezionabili.txt`. Restano senza posizione i bit 10–15, le figure
+  geometriche, le visioni e le falene (nei file si riconosce solo l'espositore) e ciò che sta in incursioni e missioni.
   La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
 - **Cosmodromo**: la conversione non è sicura, quindi i punti non si vedono. Con l'editor vanno messi due forzieri o settori perduti lontani tra
   loro: gli altri si piazzano da soli (tratteggiati, perché stimati).
