@@ -111,5 +111,9 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
      Idee: un ornamento scelto dalla persona per riconoscere in gioco le armature da scartare, come fa Destiny Recipes.
    - **Builder, da D2 Armor Picker** (licenza AGPL: solo le idee, non il codice): non sprecare punti statistica, limite al numero di mod usate,
      usare solo pezzi al capolavoro, escludere le armature vecchie, tutti i set possibili in una tabella ordinabile.
-   - **Companion.** Loadout pronti da equipaggiare e, rileggendo il profilo a intervalli, avviso sonoro con il grado di ogni arma nuova.
+   - **Companion** (`#/me/companion`, `server/live.js`, `public/companion.js`, verdetti in `public/cleanup-rules.js`). *Fatto*: loadout a sinistra;
+     a destra gli ultimi pezzi ottenuti con voto, confronto con quelli che si hanno, "Tieni" (lucchetto) e "Scarta" (Pulizia), suono e voce.
+     Mancano: misurare in gioco il ritardo di Bungie; loadout "in attesa" da applicare appena si torna in orbita; "Ti conviene", cioè le attività
+     con un'arma da S o A che non si ha (i premi arrivano già da `today.js`) e i venditori (l'elenco completo arriva senza perk: provare a
+     chiederli uno alla volta).
      Che si stia giocando si può sapere: il profilo di Bungie dice l'attività in corso. Le novità arrivano con un po' di ritardo (da misurare).
