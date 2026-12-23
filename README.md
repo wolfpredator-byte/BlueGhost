@@ -37,6 +37,10 @@ Poi apri http://localhost:3000. Al primo avvio il server scarica il manifest (ci
   `data/clarity.json` e le aggiorna quando cambia la loro versione. Vanno mostrate senza modifiche e con la fonte visibile;
   oltre 150 utenti serve una partnership (gratuita per hobbisti), da chiedere sul loro Discord.
 
+- **Roll consigliati** (https://github.com/48klocs/dim-wish-list-sources, licenza MIT, testo in `NOTICE.md`): la raccolta che DIM usa di serie.
+  `server/rolls.js` la scarica (30 MB, letti a pezzi), ne tiene un riassunto in `data/rolls.json` e la ricontrolla insieme al manifest.
+  `public/roll-grade.js` calcola da lì il voto da S a F: la scala è spiegata in cima al file.
+
 - **Destiny Data Compendium** (foglio Google della community, in inglese): numeri di perk, esotiche, mod, bonus dei set,
   artefatto e abilità di classe. **Non ha una licenza**: si attiva solo con `COMPENDIUM=1` nel `.env`, in locale, finché
   l'autore (Discord: `destinydatacompendium`) non dà il permesso. Il server legge i fogli, collega i nomi inglesi agli oggetti

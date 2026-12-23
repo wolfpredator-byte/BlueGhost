@@ -102,8 +102,9 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`).
 
 7. Dopo il builder (idee dell'autore, 23 dicembre 2026), in quest'ordine perché ognuna usa la precedente:
-   - **Voto dei roll.** Grado da S a F per ogni arma posseduta, con il perché ("ha i due perk consigliati"). light.gg non mette a disposizione
-     i suoi voti: serve una fonte nostra, cioè liste di roll della community (da verificarne la licenza) più le correzioni dell'autore.
+   - **Voto dei roll.** *Fatto* (`server/rolls.js`, `public/roll-grade.js`): grado da S a F per ogni arma posseduta, con il perché, più i roll
+     consigliati nella pagina di ogni arma. Fonte: la raccolta usata da DIM (licenza MIT). Le armi appena uscite possono non avere ancora consigli.
+     Manca: le correzioni dell'autore.
    - **Pulizia del deposito.** Filtri (grado minimo, doppioni, tipo, elemento) e lista "da scartare" salvata sul sito, con le armi bloccate
      o usate in una build sempre escluse. L'API di Bungie non permette di smontare: il sito segna e porta le armi sul personaggio, si smontano in gioco.
    - **Companion.** Loadout pronti da equipaggiare e, rileggendo il profilo a intervalli, avviso sonoro con il grado di ogni arma nuova.

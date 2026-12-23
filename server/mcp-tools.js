@@ -1,5 +1,6 @@
 // Strumenti per Claude (server MCP): definizioni ed esecuzione. Tutti di sola lettura.
 // Li usa server/mcp.js (l'elenco) e il sito (l'esecuzione, /api/mcp/call), dove stanno manifest e sessione Bungie.
+import { gradeWhy } from '../public/roll-grade.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -91,6 +92,7 @@ function characterOf(p, classe) {
   return c;
 }
 const owned = (it) => compact({
+  voto_roll: it.grade && { voto: it.grade.g, perche: gradeWhy(it.grade) },
   nome: it.name, tipo: it.type, rarita: it.tier, slot: SLOT_NAMES[it.slot], elemento: it.element, potere: it.power,
   perk: it.perks?.map(x => x.name), capolavoro: it.masterwork, creata: it.crafted, set: it.set?.name,
   statistiche_base: it.base ? Object.fromEntries(STAT_NAMES.map((n, i) => [n, it.base[i]]).filter(([, v]) => v)) : null,

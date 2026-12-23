@@ -21,6 +21,7 @@ import { createLibrary } from './lore.js';
 import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
+import { gradeBadge } from './roll-grade.js';
 import { viewVaultPage } from './vault.js';
 import { viewLoadouts, UNDO } from './loadout.js';
 import { viewCollectionIdea } from './collections-ideas.js';
@@ -645,13 +646,13 @@ const ago = (iso) => {
   return m < 60 ? `${m} min fa` : m < 1440 ? (h === 1 ? "un'ora fa" : `${h} ore fa`) : d === 1 ? 'ieri' : `${d} giorni fa`;
 };
 // Link alla pagina dell'oggetto con i plug che hai davvero: il calcolatore li mostra come combinazione scelta.
-const rollLink = (it) => defLink(ITEM_TBL, it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(p => `${p.i}:${p.hash}`).join(',')}` : '');
+const rollLink = (it) => defLink(ITEM_TBL, it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(p => `${p.i}:${p.hash}`).join(',')}${it.alt?.length ? `&v=${it.alt.map(x => x.hash).join('.')}` : ''}` : '');
 const ownedTitle = (it) => [it.name, it.type, it.power ? `Potere ${it.power}` : '', it.element, it.masterwork ? 'Capolavoro' : '', it.crafted ? 'Forgiata' : ''].filter(Boolean).join(' · ');
 
 function ownedCard(it, opt = {}) {
   const tierColor = it.tierType != null ? TIER_COLORS[it.tierType] : null;
   return `<a class="card owned" href="${rollLink(it)}" title="${esc(ownedTitle(it))}" ${tierColor ? `style="--tier:${tierColor}"` : ''}>
-    ${icon(it)}<span class="card-t"><b>${esc(it.name)}</b>
+    ${icon(it)}<span class="card-t"><b>${esc(it.name)}${gradeBadge(it.grade, esc)}</b>
     <small>${esc([it.type, it.power ? `◆ ${it.power}` : '', it.element, it.masterwork ? 'Capolavoro' : '', opt.where].filter(Boolean).join(' · '))}</small>
     ${it.perks?.length ? `<span class="perk-icons">${it.perks.slice(0, opt.perks || 8).map(p => `<img class="ic xs" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy">`).join('')}</span>` : ''}</span></a>`;
 }
@@ -1684,9 +1685,11 @@ function wireCalc(item, base, params, onPick) {
   const fromUrl = params.get('r');
   // Un indice che fa parte di un gruppo di socket uguali (es. frammenti) conta per il gruppo: così funzionano anche i link dal profilo.
   const groupOf = new Map(sockets.flatMap(s => (s.indexes || [s.index]).map(i => [String(i), sockKey(s)])));
+  // Un perk migliorato (dal profilo) vale come quello normale.
+  const baseOf = new Map(sockets.flatMap(s => s.plugs.filter(p => p.enhanced?.hash).map(p => [`${sockKey(s)}:${p.enhanced.hash}`, p.hash])));
   if (fromUrl) for (const part of fromUrl.split(',')) {
     const [i, hs] = part.split(':'), k = groupOf.get(i);
-    if (k) sel.set(k, [...(sel.get(k) || []), ...(hs || '').split('.').filter(h => plugOf.has(`${k}:${h}`))].slice(0, byKey.get(k).count || 1));
+    if (k) sel.set(k, [...(sel.get(k) || []), ...(hs || '').split('.').map(h => baseOf.get(`${k}:${h}`) || h).filter(h => plugOf.has(`${k}:${h}`))].slice(0, byKey.get(k).count || 1));
   } else for (const s of sockets) if (s.initial) sel.set(sockKey(s), [s.initial]);
   enhBox.checked = params.get('e') === '1';
 

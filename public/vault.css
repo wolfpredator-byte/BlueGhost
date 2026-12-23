@@ -114,3 +114,4 @@ main:has(> .vx) { max-width: none; padding: 0; }
 .va-lost-l button:disabled { cursor: default; }
 .va-lost-l img { flex: none; width: 34px; height: 34px; border-radius: 5px; }
 .va-lost-l small { display: block; color: var(--soft); }
+.va-card > .rg { position: absolute; top: 10px; right: 10px; min-width: 30px; height: 28px; margin: 0; font-size: 18px; box-shadow: 0 2px 10px #000a; }

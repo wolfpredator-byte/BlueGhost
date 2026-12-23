@@ -2,6 +2,7 @@
 // Art panels per element (weapons) or class (armor) on top, a sticky filter bar, then art cards grouped by slot.
 // The filters live in the address (tipo, el, classe, rarita, dove, q) so a filtered view can be shared or reloaded.
 import { drawLost } from './lost.js';
+import { GRADES, GRADE_LABEL, gradeBadge } from './roll-grade.js';
 const KINETIC = '#dfe8f3';
 const ELEMENTS = { '3373582085': ['Cinetico', KINETIC], '2303181850': ['Arco', '#7aecf3'], '1847026933': ['Solare', '#f0631e'],
   '3454344768': ['Vuoto', '#b185df'], '151347233': ['Stasi', '#4d88ff'], '3949783978': ['Telascura', '#35e366'] };
@@ -15,9 +16,9 @@ const TIERS = [['6', 'Esotiche'], ['5', 'Leggendarie']];
 
 export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh, equipFlow }) {
   const items = gather(p);
-  const link = (it) => defLink('DestinyInventoryItemDefinition', it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(x => `${x.i}:${x.hash}`).join(',')}` : '');
+  const link = (it) => defLink('DestinyInventoryItemDefinition', it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(x => `${x.i}:${x.hash}`).join(',')}${it.alt?.length ? `&v=${it.alt.map(x => x.hash).join('.')}` : ''}` : ''); // v: i perk che la copia ha ma non sono attivi
   const st = { kind: params.get('tipo') === 'armature' ? 'armature' : 'armi', el: params.get('el') || '', cls: params.get('classe') || '',
-    tier: params.get('rarita') || '', where: params.get('dove') === 'eq' ? 'eq' : '', q: params.get('q') || '' };
+    tier: params.get('rarita') || '', grade: params.get('voto') || '', where: params.get('dove') === 'eq' ? 'eq' : '', q: params.get('q') || '' };
   const n = (kind) => items.filter(it => it.kind === kind).length;
   $app.innerHTML = `<div class="vx va">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo arsenale')}</p><h1>Deposito</h1></div>
@@ -58,6 +59,8 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
         `<button type="button" role="tab" aria-selected="${st.kind === k}" data-kind="${k}" class="${st.kind === k ? 'on' : ''}">${l}<small>${n(k)}</small></button>`).join('')}</div>
       <div class="vx-chips">${groupChips}</div>
       <div class="vx-chips">${TIERS.map(([t, l]) => chip(st.tier === t, `data-set="tier:${t}"`, l)).join('')}${chip(st.where === 'eq', 'data-set="where:eq"', 'Equipaggiati')}</div>
+      ${weapons ? `<div class="vx-chips" role="group" aria-label="Voto del roll">${[...GRADES, '-'].map(g => { const k = items.filter(it => it.kind === 'armi' && (it.grade?.g || '-') === g).length;
+        return k ? `<button type="button" class="vx-chip${st.grade === g ? ' on' : ''}" aria-pressed="${st.grade === g}" data-set="grade:${g}" title="${g === '-' ? 'Esotiche, armi a tiro fisso o senza consigli' : GRADE_LABEL[g]}">${g === '-' ? 'Senza voto' : g} <small>${k}</small></button>` : ''; }).join('')}</div>` : ''}
       <label class="vx-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         <input type="search" value="${esc(st.q)}" placeholder="Nome, tipo o perk (es. Adagio)" aria-label="Cerca nel deposito"></label>`;
   };
@@ -71,7 +74,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
       if (!row.length) return '';
       return `<section class="va-sec"><h2>${label}<small>${row.length}</small></h2><div class="va-grid">${row.map(it => `<a class="va-card${it.tierType === 6 ? ' exo' : ''}" href="${link(it)}" style="--el:${it.color}">
         <span class="shot">${it.screenshot ? `<img src="${img(it.screenshot)}" alt="" loading="lazy">` : ''}</span>
-        <span class="row">${iconHtml(it, img)}<span class="t"><b>${esc(it.name)}</b><small>${it.elementIcon ? `<img class="vx-el" src="${img(it.elementIcon)}" alt="" width="14" height="14">` : ''}${esc(it.type || '')}${!weapons ? ` · ${esc(it.clsName)}` : ''}</small></span><span class="pw">${it.power || ''}</span></span>
+        <span class="row">${iconHtml(it, img)}<span class="t"><b>${esc(it.name)}</b><small>${it.elementIcon ? `<img class="vx-el" src="${img(it.elementIcon)}" alt="" width="14" height="14">` : ''}${esc(it.type || '')}${!weapons ? ` · ${esc(it.clsName)}` : ''}</small></span><span class="pw">${it.power || ''}</span></span>${gradeBadge(it.grade, esc)}
         ${weapons ? `<span class="traits">${it.traits.map(x => `<span title="${esc(x.name)}"><img src="${img(x.icon)}" alt="" loading="lazy">${esc(x.name)}</span>`).join('')}</span>`
           : `<span class="arm">${it.archetype && it.tierType === 6 ? `<em>${esc(it.archetype.name)}</em>` : '<span></span>'}<span class="tot"><b>${it.total}</b> statistiche</span></span>`}
         <span class="vx-where${it.equipped ? ' eq' : ''}">${it.equipped ? `Equipaggiato · ${esc(it.where)}` : esc(it.where)}</span></a>`).join('')}</div></section>`;
@@ -82,7 +85,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
   const remember = () => {
     const q = new URLSearchParams();
     if (st.kind === 'armature') q.set('tipo', 'armature');
-    for (const [k, v] of [['el', st.el], ['classe', st.cls], ['rarita', st.tier], ['dove', st.where], ['q', st.q.trim()]]) if (v) q.set(k, v);
+    for (const [k, v] of [['el', st.el], ['classe', st.cls], ['rarita', st.tier], ['voto', st.kind === 'armi' && st.grade], ['dove', st.where], ['q', st.q.trim()]]) if (v) q.set(k, v);
     history.replaceState(null, '', `#/me/deposito${q.size ? '?' + q : ''}`);
   };
   const update = (all) => {
@@ -94,7 +97,7 @@ export function viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefre
 
   root.addEventListener('click', (e) => {
     const k = e.target.closest('[data-kind]');
-    if (k) { if (st.kind !== k.dataset.kind) { Object.assign(st, { kind: k.dataset.kind, el: '', cls: '' }); update(true); } return; }
+    if (k) { if (st.kind !== k.dataset.kind) { Object.assign(st, { kind: k.dataset.kind, el: '', cls: '', grade: '' }); update(true); } return; }
     const b = e.target.closest('[data-set]');
     if (!b) return;
     const [key, val] = b.dataset.set.split(':');
@@ -131,6 +134,7 @@ function filtered(items, st) {
   const q = st.q.trim().toLowerCase();
   return items.filter(it => it.kind === st.kind && (!st.el || it.elementHash === st.el) && (!st.cls || String(it.classType) === st.cls)
       && (!st.tier || String(it.tierType) === st.tier) && (!st.where || it.equipped)
+      && (!st.grade || (it.grade?.g || '-') === st.grade)
       && (!q || [it.name, it.type, it.elName, it.clsName, ...(it.perks || []).map(x => x.name)].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (b.power || 0) - (a.power || 0) || b.tierType - a.tierType);
 }
