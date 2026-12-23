@@ -65,8 +65,7 @@ online va deciso come usarle. Nomi, venditori, attività e collezionabili vengon
   `node scripts/mapdump/posizioni.mjs luoghi.bin collezionabili.txt`. Restano senza posizione i bit 10–15, le figure
   geometriche, le visioni e le falene (nei file si riconosce solo l'espositore) e ciò che sta in incursioni e missioni.
   La conversione da mondo a immagine di ogni mappa è in `posizioni.mjs` e vale finché non cambia l'immagine.
-- **Cosmodromo**: la conversione non è sicura, quindi i punti non si vedono. Con l'editor vanno messi due forzieri o settori perduti lontani tra
-  loro: gli altri si piazzano da soli (tratteggiati, perché stimati).
+- **Cosmodromo**: la conversione viene da una registrazione del gioco: 16 icone su 16 cadono entro 3 pixel dai nostri punti.
 - **Editor** (`public/mappe-editor.js`): dalla pagina di una mappa, sul computer dove gira il sito, "Modifica i punti". Si prende un'icona dalla
   tavolozza e si mette sulla mappa, poi si scrivono nome e nota. I punti si trascinano, si rinominano, cambiano icona e si tolgono; "Annulla"
   torna indietro. Tutto finisce subito in `content/map-points.json`, che vince sulle posizioni del gioco: è lavoro fatto a mano, va conservato.

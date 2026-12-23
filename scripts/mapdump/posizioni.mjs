@@ -7,11 +7,11 @@ import { readPointer } from '../../server/manifest.js';
 import { mapItems, mapDest } from '../../server/maps.js';
 
 // Come passare dal mondo (metri) all'immagine: rotazione, pixel per metro, origine. Ricavati sovrapponendo alla mappa
-// la geometria del gioco vista dall'alto. Il Cosmodromo manca: non si è agganciato in modo sicuro.
+// la geometria del gioco vista dall'alto. Il Cosmodromo è agganciato alle icone di una registrazione del gioco (16 su 16 entro 3 pixel).
 const FIT = {
   zme: [0, 1.0845, 1170, 1687], luna: [0, 1.095, 818, 1265], nessus: [0, 1.003, 795, 780], europa: [270, 1.0613, 1351, 1231],
   'citta-sognante': [0, 1.235, 1884, 1162], tronomondo: [270, 1.092, 2175, 1661], neomuna: [0, .995, 1518, 1261],
-  'pallido-cuore': [90, 1.4544, 3750, 2309], kepler: [0, 1.41, 1555, 991], torre: [0, 4.7727, 1505, 1457], frontiera: [0, 5.54, 1876, 1036],
+  'pallido-cuore': [90, 1.4544, 3750, 2309], kepler: [0, 1.41, 1555, 991], torre: [0, 4.7727, 1505, 1457], frontiera: [0, 5.54, 1876, 1036], cosmodromo: [270, 2.1429, 2361, 2113],
 };
 // Solo qui le attività senza coordinate si possono stimare dal Direttore: altrove lo scarto cambia troppo da una all'altra.
 const ESTIMATE = ['luna', 'europa'];
