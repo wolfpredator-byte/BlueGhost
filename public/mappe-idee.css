@@ -1,0 +1,107 @@
+/* Tre proposte per la pagina di una destinazione (#/mappe-idee/<olo|atlante|direttore>/<mappa>).
+   La mappa, i punti e l'editor sono quelli di mappe.js; cambia solo quello che ci sta intorno. */
+main:has(> .mx) { max-width: none; padding: 0; }
+.mx { --gold: #e8c46a; --cream: #efe6c4; --gut: clamp(20px, 4.8vw, 72px); --ease: cubic-bezier(.2, .8, .2, 1); position: relative; isolation: isolate; }
+.mx .map-view { border: 0; border-radius: 0; background: #05080d; }
+.mx .map-side { max-height: none; }
+.mx h1 { font-family: Archivo, var(--font); font-weight: 800; font-stretch: 125%; }
+.mx-back { display: inline-flex; align-items: center; gap: 8px; color: #c8d4e2; font-size: 14px; }
+.mx-back svg { width: 16px; rotate: 180deg; } .mx-back:hover { color: #fff; text-decoration: none; }
+.mx .mk-ic { transition: scale .2s; } .mx .mk-ic:hover { scale: 1.25; z-index: 2; }
+
+/* ---------- 1. Ologramma: tutto schermo, titolo sopra la mappa, filtri in vetro ---------- */
+.mx-olo { height: calc(100svh - 58px); min-height: 640px; overflow: hidden; }
+.mx-olo .map-wrap { display: block; height: 100%; }
+.mx-olo .map-view { position: absolute; inset: 0; height: auto; min-height: 0; }
+.mx-olo .map-view::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 50%, transparent 55%, #05080dcc), repeating-linear-gradient(transparent 0 3px, #5ec8f208 3px 4px); }
+.mx-olo .mx-head { position: absolute; z-index: 3; left: 0; top: 0; right: 380px; padding: 26px var(--gut) 60px; pointer-events: none; background: linear-gradient(#05080de6, transparent); }
+.mx-olo .mx-head > * { pointer-events: auto; }
+.mx-olo .mx-head small { display: block; margin-top: 18px; color: #5ec8f2; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; }
+.mx-olo .mx-head h1 { margin: 4px 0 0; font-size: clamp(44px, 5vw, 84px); line-height: .95; text-shadow: 0 4px 30px #000; }
+.mx-olo .mx-stats { display: flex; gap: 22px; margin: 14px 0 0; color: #b4c2d4; font-size: 14px; }
+.mx-olo .mx-stats b { color: #fff; font: 700 20px Archivo, var(--font); margin-right: 4px; }
+.mx-olo .map-side { position: absolute; z-index: 4; top: 18px; right: 18px; bottom: 18px; width: 340px; padding: 16px; overflow: auto; border: 1px solid #5ec8f233; border-radius: 10px;
+  background: #0a121ccc; backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 20px 60px #0009; }
+.mx-olo .map-side input[type=search] { background: #05080d99; }
+.mx-olo .map-side details { border-top: 1px solid #ffffff12; padding: 4px 0; }
+.mx-olo .map-side summary { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.mx-olo .map-side summary small { margin-left: auto; }
+.mx-olo .map-zoom { top: auto; right: 378px; bottom: 22px; flex-direction: column; }
+.mx-olo .map-zoom .btn-sm { width: 40px; height: 40px; border-radius: 50%; background: #0a121ccc; border-color: #5ec8f244; backdrop-filter: blur(8px); }
+.mx-olo .map-zoom #mFit { width: 40px; font-size: 10px; }
+.mx-olo .map-info { left: var(--gut); bottom: 24px; max-width: 360px; padding: 14px 16px; border: 1px solid #5ec8f244; border-left: 3px solid #5ec8f2; border-radius: 4px; background: #0a121ce6; backdrop-filter: blur(10px); }
+
+/* ---------- 2. Atlante: fascia con nome e numeri, filtri come chip, mappa larga ---------- */
+.mx-atl .mx-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 30px; padding: 26px var(--gut) 24px;
+  background: radial-gradient(60% 140% at 85% 0%, #e8c46a1f, transparent 70%), linear-gradient(#0e1520, #0a0f17); border-bottom: 1px solid #ffffff14; }
+.mx-atl .mx-head small { display: block; margin-top: 14px; color: var(--gold); font-size: 13px; letter-spacing: .2em; text-transform: uppercase; }
+.mx-atl .mx-head h1 { margin: 2px 0 0; font-size: clamp(54px, 7vw, 120px); line-height: .9; }
+.mx-atl .mx-head h1.long { font-size: clamp(44px, 4.6vw, 80px); }
+.mx-atl .mx-stats { display: flex; gap: 0; margin: 0; }
+.mx-atl .mx-stats span { display: grid; padding: 0 22px; border-left: 1px solid #ffffff1f; color: #9fb0c4; font-size: 13px; }
+.mx-atl .mx-stats b { color: #fff; font: 800 34px/1.05 Archivo, var(--font); font-stretch: 125%; }
+.mx-atl .map-wrap { display: flex; flex-direction: column; }
+.mx-atl .map-wrap > .map-side { order: -1; }
+.mx-atl .mx-head > :not(.mx-stats) { grid-column: 1; }
+.mx-atl .mx-head > .mx-stats { grid-column: 2; grid-row: 1 / span 3; align-self: end; padding-bottom: 10px; }
+.mx-atl .map-side { position: sticky; top: 58px; z-index: 5; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px var(--gut); background: #0a0f17f2; backdrop-filter: blur(10px); border-bottom: 1px solid #ffffff14; }
+.mx-atl .map-side > input[type=search] { width: 220px; }
+.mx-atl .map-side .check { order: 3; margin-left: auto; }
+.mx-atl #mGroups { display: contents; }
+.mx-atl #mGroups details { position: relative; }
+.mx-atl #mGroups summary { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px 0 8px; border: 1px solid #ffffff24; border-radius: 99px; background: #121a26; font-size: 14px; list-style: none; white-space: nowrap; }
+.mx-atl #mGroups summary::-webkit-details-marker { display: none; }
+.mx-atl #mGroups summary:hover, .mx-atl #mGroups details[open] summary { border-color: var(--gold); }
+.mx-atl #mGroups summary small { display: none; }
+.mx-atl .map-side { overflow: visible; }
+.mx-atl .mx-head small { margin-top: 18px; }
+.mx-atl #mGroups summary small:not(:empty)::before { content: ""; }
+.mx-atl #mGroups ul { position: absolute; z-index: 6; top: 42px; left: 0; width: 280px; max-height: 360px; overflow: auto; margin: 0; padding: 8px; background: #0e1520; border: 1px solid #ffffff24; border-radius: 8px; box-shadow: 0 18px 40px #000a; }
+.mx-atl .map-view { height: calc(100svh - 58px - 62px); min-height: 560px; }
+.mx-atl .map-info { left: var(--gut); bottom: 22px; max-width: 380px; padding: 14px 16px; border: 0; border-top: 3px solid var(--gold); border-radius: 0; background: #0a0f17f0; }
+.mx-atl .map-zoom { right: var(--gut); top: 16px; }
+
+/* ---------- 3. Direttore: il linguaggio della pagina con i pianeti ---------- */
+.mx-dir { height: calc(100svh - 58px); min-height: 640px; overflow: hidden; background: #05070b; }
+.mx-dir .map-wrap { display: block; height: 100%; }
+.mx-dir .map-view { position: absolute; inset: 0 0 0 76px; height: auto; min-height: 0; }
+.mx-dir .map-view::before { content: ""; position: absolute; inset: 22px; z-index: 1; pointer-events: none; border: 1px solid #efe6c41f; }
+.mx-dir .map-world > img { filter: sepia(.25) saturate(.8) brightness(.95); }
+.mx-dir .mx-head { position: absolute; z-index: 3; left: 110px; bottom: 34px; pointer-events: none; }
+.mx-dir .mx-head > * { pointer-events: auto; }
+.mx-dir .mx-head h1 { margin: 0; font: 400 clamp(30px, 3.2vw, 52px)/1 'Sorts Mill Goudy', Georgia, serif; letter-spacing: .45em; text-transform: uppercase; color: #efe9dc; text-shadow: 0 0 .4em #000, 0 2px 6px #000; }
+.mx-dir .mx-head h1.long { letter-spacing: .3em; font-size: clamp(26px, 2.7vw, 44px); }
+.mx-dir .mx-head small { display: block; margin-bottom: 10px; color: #b7c4d8; font-size: 12px; letter-spacing: .4em; text-transform: uppercase; }
+.mx-dir .mx-stats { display: flex; gap: 18px; margin: 12px 0 0; color: #a9adb3; font-size: 13px; letter-spacing: .08em; }
+.mx-dir .mx-stats b { color: var(--cream); }
+.mx-dir .mx-back { position: absolute; z-index: 4; left: 110px; top: 40px; letter-spacing: .3em; text-transform: uppercase; font-size: 12px; color: var(--cream); }
+/* Il binario a sinistra: un'icona per gruppo, il nome al passaggio, l'elenco che si apre di lato. */
+.mx-dir .map-side { position: absolute; z-index: 5; left: 0; top: 0; bottom: 0; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0; overflow: visible; background: linear-gradient(90deg, #020305, #05070bcc); border-right: 1px solid #efe6c41f; }
+.mx-dir .map-side > input[type=search], .mx-dir .map-side .check, .mx-dir .map-side > .muted, .mx-dir #mEdit { display: none; }
+.mx-dir #mGroups { display: grid; gap: 6px; }
+.mx-dir #mGroups details { position: relative; }
+.mx-dir #mGroups summary { position: relative; display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border: 1px solid #efe6c426; rotate: 45deg; scale: .78; background: #0b0e14; list-style: none; font-size: 0; cursor: pointer; transition: border-color .2s, background .2s; }
+.mx-dir #mGroups summary::-webkit-details-marker { display: none; }
+.mx-dir #mGroups summary > * { rotate: -45deg; }
+.mx-dir #mGroups summary input { position: absolute; opacity: 0; pointer-events: none; }
+.mx-dir #mGroups summary .mic, .mx-dir #mGroups summary img { width: 28px; height: 28px; }
+.mx-dir #mGroups summary small { display: none; }
+.mx-dir #mGroups details[data-g=zone] summary::after { content: "Z"; rotate: -45deg; color: var(--cream); font: 400 22px/1 "Sorts Mill Goudy", Georgia, serif; }
+.mx-dir #mGroups summary:hover, .mx-dir #mGroups details[open] summary { border-color: var(--cream); background: #1a1d22; }
+.mx-dir #mGroups details:has(input:not(:checked)) summary { opacity: .35; }
+.mx-dir #mGroups ul { position: absolute; z-index: 6; left: 66px; top: -6px; width: 300px; max-height: 60vh; overflow: auto; margin: 0; padding: 0 0 8px; background: #06070aed; border-top: 3px solid var(--cream); color: #a9adb3; box-shadow: 0 18px 40px #000c; }
+.mx-dir #mGroups ul::before { content: attr(data-label); display: block; padding: 12px 14px 8px; color: #fff; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
+.mx-dir #mGroups li > button:first-child { padding: 6px 14px; color: #c4c6c9; }
+.mx-dir #mGroups li > button:first-child:hover { color: #fff; background: #ffffff0a; }
+.mx-dir .map-side .mx-tip { position: absolute; left: 70px; padding: 6px 10px; background: #06070aed; border-left: 2px solid var(--cream); color: #fff; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+.mx-dir .map-zoom { top: 40px; right: 40px; }
+.mx-dir .map-zoom .btn-sm { border-radius: 0; background: #06070acc; border-color: #efe6c440; color: var(--cream); }
+.mx-dir .map-info { left: auto; right: 40px; bottom: 40px; width: 400px; max-width: none; padding: 0 0 14px; border: 0; border-top: 3px solid var(--cream); border-radius: 0; background: #06070aed; color: #a9adb3; }
+.mx-dir .map-info > b { display: block; padding: 12px 14px 0; color: #fff; font-size: 22px; line-height: 1.1; text-transform: uppercase; }
+.mx-dir .map-info > small, .mx-dir .map-info > p, .mx-dir .map-info > a, .mx-dir .map-info > .tag { margin-left: 14px; }
+
+@media (max-width: 900px) {
+  .mx-olo .map-side { top: auto; left: 12px; right: 12px; width: auto; height: 40%; }
+  .mx-olo .mx-head { right: 0; } .mx-olo .map-zoom { right: 18px; bottom: calc(40% + 30px); }
+  .mx-atl .mx-head { grid-template-columns: 1fr; }
+}

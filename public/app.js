@@ -2093,6 +2093,7 @@ async function dispatch(parts, params) {
   if (p0 === 'k') return p1 ? viewKeyword(p1) : viewKeywords();
   if (p0 === 'b') return viewBuilder(params);
   if (p0 === 'sfide') return challenges.view(p1);
+  if (p0 === 'mappe-idee') return maps.view(p2, p1);
   if (p0 === 'mappe') return maps.view(p1);
   // Claude come Spettro: the living Ghost page. The old setup page stays at #/claude/classica.
   if (p0 === 'claude' && p1 === 'classica') return claude.view();
