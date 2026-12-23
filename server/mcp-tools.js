@@ -12,6 +12,7 @@ import { attachCompendium } from './compendium.js';
 import { englishItems, englishName } from './english.js';
 import { mapList, mapData, foundOf } from './maps.js';
 import { SECTIONS } from './sections.js';
+import { armorMods, artifact, builderWeapon } from './builder.js';
 
 const ITEM = 'DestinyInventoryItemDefinition', ACTIVITY = 'DestinyActivityDefinition';
 const RECORD = 'DestinyRecordDefinition', NODE = 'DestinyPresentationNodeDefinition';
@@ -209,6 +210,46 @@ function buildLink(store, a) {
   const w = a.arma_esotica && byName(exotics('armi'), a.arma_esotica, 'arma esotica');
   if (x) { q.set('x', x.id); chosen.armatura_esotica = x.name; }
   if (w) { q.set('w', w.id); chosen.arma_esotica = w.name; }
+  // Altre armi: una per slot, con i perk cercati nelle sue colonne.
+  const taken = new Set(w ? [builderWeapon(store, w.id)?.slot] : []), guns = [];
+  for (const { nome, perk = [] } of a.armi || []) {
+    const hit = byName(store.search({ sec: 'armi', q: nome, dedupe: 1, limit: 50 }).rows, nome, 'arma'), g = hit && builderWeapon(store, hit.id);
+    if (!g) continue;
+    if (g.tier_type === 6) { notes.push(`${g.name} è esotica: usa "arma_esotica".`); continue; }
+    if (taken.has(g.slot)) { notes.push(`${g.name}: lo slot è già occupato da un'altra arma della build.`); continue; }
+    taken.add(g.slot);
+    const sel = new Map();
+    for (const n of perk) {
+      const p = byName(g.columns.flatMap(c => c.plugs.map(x => ({ ...x, i: c.i }))).filter(x => !sel.has(x.i)), n, `perk di ${g.name}`);
+      if (p) sel.set(p.i, p);
+    }
+    guns.push({ id: g.id, nome: g.name, perk: [...sel.values()] });
+  }
+  if (guns.length) {
+    q.set('g', guns.map(g => [g.id, g.perk.map(p => p.hash).join('.')].filter(Boolean).join(':')).join(','));
+    chosen.armi = guns.map(g => compact({ nome: g.nome, perk: g.perk.map(p => p.name) }));
+  }
+  // Mod da combattimento: il nome dice già su che pezzo vanno. Al massimo tre e 10 punti di energia per pezzo.
+  if (a.mod?.length) {
+    const cat = armorMods(store), all = Object.entries(cat).flatMap(([slot, l]) => l.map(m => ({ ...m, slot })));
+    const sel = Object.fromEntries(Object.keys(cat).map(s => [s, []]));
+    for (const n of a.mod) {
+      const m = byName(all, n, 'mod');
+      if (!m) continue;
+      const list = sel[m.slot], used = list.reduce((t, x) => t + x.cost, 0);
+      if (list.length >= 3 || used + m.cost > 10) notes.push(`${m.name}: non ci sta (${list.length} mod e ${used} punti di energia già usati su quel pezzo, massimo 3 mod e 10 punti).`);
+      else list.push(m);
+    }
+    if (Object.values(sel).some(l => l.length)) {
+      q.set('d', Object.values(sel).map(l => l.map(m => m.hash).join('.')).join('-'));
+      chosen.mod = Object.values(sel).flat().map(m => `${m.name} (${m.cost} energia)`);
+    }
+  }
+  if (a.manufatto?.length) {
+    const all = (artifact(store)?.tiers || []).flatMap(t => t.perks), sel = new Map();
+    for (const n of a.manufatto) { const p = byName(all, n, 'caratteristica del manufatto'); if (p) sel.set(p.hash, p.name); }
+    if (sel.size) { q.set('r', [...sel.keys()].join('.')); chosen.manufatto = [...sel.values()]; }
+  }
   if (a.statistiche) {
     const t = STAT_NAMES.map(n => Math.max(0, Math.min(200, Math.round(Number(a.statistiche[n]) || 0))));
     if (t.some(Boolean)) { q.set('t', t.join('.')); chosen.statistiche = Object.fromEntries(STAT_NAMES.map((n, i) => [n, t[i]]).filter(([, v]) => v)); }
@@ -360,6 +401,10 @@ export const TOOLS = [
     sottoclasse: text('Elemento (arco, solare, vuoto, stasi, telascura, prismatico) o nome della sottoclasse'),
     scelte: { type: 'array', items: { type: 'string' }, maxItems: 14, description: 'Nomi di super, granata, corpo a corpo, abilità di classe, movimento, aspetti e frammenti. Indicali sempre: senza, aspetti e frammenti restano vuoti. "scheda" della sottoclasse elenca quelli disponibili e gli slot' },
     armatura_esotica: text('Nome dell\'armatura esotica'), arma_esotica: text('Nome dell\'arma esotica'),
+    armi: { type: 'array', maxItems: 3, description: 'Armi non esotiche, una per slot (con un\'esotica al massimo due)', items: { type: 'object', additionalProperties: false, required: ['nome'],
+      properties: { nome: text('Nome dell\'arma'), perk: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'Perk da cercare sull\'arma, uno per colonna' } } } },
+    mod: { type: 'array', items: { type: 'string' }, maxItems: 15, description: 'Mod da combattimento delle armature, ripetute se servono più copie: al massimo 3 e 10 punti di energia per pezzo. Quelle da +10 alle statistiche le sceglie il builder' },
+    manufatto: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Caratteristiche del manufatto stagionale. Si attivano solo in gioco' },
     statistiche: { type: 'object', additionalProperties: false, description: 'Obiettivi da 0 a 200',
       properties: Object.fromEntries(STAT_NAMES.map(n => [n, { type: 'integer', minimum: 0, maximum: 200 }])) },
     nome: text('Nome della build'),

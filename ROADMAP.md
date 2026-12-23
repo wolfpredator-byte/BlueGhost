@@ -77,8 +77,9 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    sfruttate"), obiettivi per le sei statistiche e ottimizzatore sulle armature possedute (statistiche di base + frammenti +
    fino a 5 mod da +10, con i bonus dei set). Build nell'indirizzo, salvabili nel browser; dal profilo "Apri questa build nel
    builder". Dal 23/12/2026 anche le altre armi con i perk scelti e le proprie copie a confronto, e le mod da combattimento con il
-   costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Manca: mod di
-   calibrazione delle armature di livello 5, manufatto stagionale, armi e mod in "crea_build" del server MCP.
+   costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Anche la
+   calibrazione delle armature di livello 5 (la sceglie l'ottimizzatore), il manufatto stagionale (si pianifica: le API non permettono
+   di attivarlo) e "crea_build" del server MCP con armi, mod e manufatto. Da provare con un account vero: mod e calibrazione.
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da

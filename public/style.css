@@ -689,3 +689,4 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .bmod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px; max-height: 380px; overflow: auto; margin-top: 8px; }
 .bmod-list .plug { align-items: flex-start; }
 .bmod-list .plug:disabled { opacity: .45; cursor: not-allowed; }
+.bmod-list.bart { max-height: none; margin: 0 0 8px; }

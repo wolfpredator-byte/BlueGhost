@@ -14,7 +14,7 @@ import { cleanSessions, checkStorage } from './sessions.js';
 import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan } from './equip.js';
-import { armorMods, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
+import { armorMods, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
@@ -204,6 +204,7 @@ async function equipApi(req, res, session, step) {
       } : null,
       mods: (Array.isArray(body.mods) ? body.mods : []).map(Number).filter(m => Number.isInteger(m) && m >= 0 && m < 6).slice(0, 5),
       armorMods: Object.fromEntries(Object.keys(MOD_CATEGORY).map(k => [k, (Array.isArray(body.armorMods?.[k]) ? body.armorMods[k] : []).map(String).filter(id).slice(0, 3)])),
+      tuning: Object.fromEntries(Object.keys(MOD_CATEGORY).filter(k => id(body.tuning?.[k])).map(k => [k, String(body.tuning[k])])),
     };
     const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
     s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
@@ -342,7 +343,7 @@ async function api(req, res, url) {
         subclasses: list({ sec: 'sottoclassi', secTab: 'sottoclassi', cls }),
         exoticArmor: list({ sec: 'armature', tier: 6, cls }),
         exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id) })),
-        mods: armorMods(store),
+        mods: armorMods(store), tuning: tuning(store), artifact: artifact(store),
       });
     }
     case 'builder-weapon': {

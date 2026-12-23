@@ -5,9 +5,9 @@ import { bungie } from './auth.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
-// 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 900 trionfi.
+// 300 istanze, 301 obiettivi, 304 statistiche, 305 socket, 310 plug inseribili pezzo per pezzo (per la calibrazione), 900 trionfi.
 // 202 avanzamento settimanale, 204 attività disponibili (per "Cosa faccio oggi").
-const COMPONENTS = '100,102,103,104,200,201,202,204,205,300,301,304,305,900';
+const COMPONENTS = '100,102,103,104,200,201,202,204,205,300,301,304,305,310,900';
 const CACHE_MS = 30e3;
 
 export const BUCKETS = {
@@ -75,7 +75,40 @@ export function buildOwned(store, raw, secId) {
   return { owned, unknown };
 }
 
+// Mod di calibrazione delle armature di livello 5: { hash: { name, d: [sei statistiche] } }. Una statistica sale di 5 e un'altra
+// scende di 5; quella bilanciata (low) dà +1 alle tre statistiche più basse del pezzo. "empty" è l'alloggiamento vuoto.
+export const TUNING = 'core.gear_systems.armor_tiering.plugs.tuning.mods';
+export function tuningMods(store) {
+  if (store._tuning) return store._tuning;
+  const out = {};
+  for (const { id } of store.cat.prepare('SELECT id FROM catalog WHERE tbl = ? AND plug_cat = ?').all(ITEM, TUNING)) {
+    const d = store.getDef(ITEM, id), d6 = ARMOR_STATS.map(() => 0);
+    const stats = d.investmentStats || [];
+    for (const s of stats) { const i = ARMOR_STATS.indexOf(s.statTypeHash >>> 0); if (i >= 0 && !s.isConditionallyActive) d6[i] += s.value; }
+    out[id] = { name: d.displayProperties.name, d: d6, ...(stats.length && stats.every(s => s.isConditionallyActive) ? { low: true } : {}), ...(stats.length ? {} : { empty: true }) };
+  }
+  return (store._tuning = out);
+}
+export const tuningDelta = (mod, plain) => {
+  if (!mod?.low) return mod?.d || ARMOR_STATS.map(() => 0);
+  const lowest = new Set(plain.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 3).map(x => x[1]));
+  return plain.map((_, i) => lowest.has(i) ? 1 : 0);
+};
+// Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione, il resto pesa e non serve.
+export function tuningPlugs(store, raw) {
+  const part = raw.itemComponents?.reusablePlugs;
+  if (part && !part.trimmed) {
+    const mods = tuningMods(store), data = {};
+    for (const [id, { plugs }] of Object.entries(part.data || {})) for (const list of Object.values(plugs || {})) {
+      if (list.some(p => mods[p.plugItemHash >>> 0])) data[id] = list.filter(p => p.canInsert && p.enabled).map(p => String(p.plugItemHash >>> 0)).filter(h => mods[h]);
+    }
+    raw.itemComponents.reusablePlugs = { trimmed: true, data };
+  }
+  return raw.itemComponents?.reusablePlugs?.data || {};
+}
+
 export function buildPlayer(store, raw) {
+  const tunable = tuningPlugs(store, raw);
   const entry = (h) => store.entry(ITEM, h >>> 0);
   const def = (tbl, h) => store.getDef(tbl, h >>> 0);
   const nameOf = (tbl, h) => def(tbl, h)?.displayProperties?.name || '';
@@ -132,8 +165,10 @@ export function buildPlayer(store, raw) {
     if (out.itemType === 2 && ARMOR_SLOTS.includes(out.slot) && sk) {
       const base = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
       const modStats = Object.fromEntries(ARMOR_STATS.map(h => [h, 0]));
+      let tuned = null;
       for (const s of sk) {
         if (!s.plugHash || s.isEnabled === false) continue;
+        if (tuningMods(store)[s.plugHash >>> 0]) { tuned = String(s.plugHash >>> 0); continue; } // dopo, sul resto
         const pd = def(ITEM, s.plugHash), cat = pd?.plug?.plugCategoryIdentifier || '';
         for (const inv of pd?.investmentStats || []) {
           const h = inv.statTypeHash >>> 0;
@@ -145,7 +180,13 @@ export function buildPlayer(store, raw) {
         const total = it.itemInstanceId && stats[it.itemInstanceId]?.stats;
         for (const h of ARMOR_STATS) base[h] = Math.max(0, (total?.[h]?.value || 0) - modStats[h]);
       }
-      out.base = ARMOR_STATS.map(h => base[h]);
+      const plain = ARMOR_STATS.map(h => base[h]);
+      const delta = tuningDelta(tuningMods(store)[tuned], plain);
+      out.base = plain.map((v, i) => v + delta[i]);
+      if (tuned) {
+        const options = [...new Set([tuned, ...(tunable[it.itemInstanceId] || [])])];
+        if (options.some(h => !tuningMods(store)[h].empty)) out.tuning = { now: tuned, plain, options };
+      }
       const setHash = d?.equippingBlock?.equipableItemSetHash;
       if (setHash) out.set = { hash: String(setHash >>> 0), name: nameOf('DestinyEquipableItemSetDefinition', setHash) };
     }
@@ -180,6 +221,8 @@ export function buildPlayer(store, raw) {
         stats: Object.entries(c.stats || {}).map(([h, v]) => ({ hash: h, name: statLabel(Number(h)), value: v }))
           .filter(s => s.name && !/potere|power|luce/i.test(s.name)),
         subclass: bySlot.subclass || null,
+        // Caratteristiche attive del manufatto stagionale.
+        artifact: (raw.characterProgressions?.data?.[id]?.seasonalArtifact?.tiers || []).flatMap(t => t.items || []).filter(i => i.isActive).map(i => String(i.itemHash >>> 0)),
         weapons: WEAPON_SLOTS.map(s => bySlot[s]).filter(Boolean),
         armor: ARMOR_SLOTS.map(s => bySlot[s]).filter(Boolean),
         extras: equipped.filter(e => !['subclass', ...WEAPON_SLOTS, ...ARMOR_SLOTS].includes(e.slot)),
