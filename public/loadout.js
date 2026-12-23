@@ -1,4 +1,6 @@
 // Loadout (#/me/loadout): le dotazioni del gioco e le build salvate sull'account, confrontate con quello che il personaggio ha addosso.
+import { gradeBadge } from './roll-grade.js';
+
 const SLOTS = [['subclass', 'Sottoclasse'], ['kinetic', 'Cinetica'], ['energy', 'Energia'], ['power', 'Potente'], ['helmet', 'Elmo'], ['arms', 'Braccia'],
   ['chest', 'Torso'], ['legs', 'Gambe'], ['classItem', 'Oggetto di classe']];
 export const UNDO = { go: 'Torna a com\'era', busy: 'Sto rimettendo tutto…', done: 'Equipaggiamento di prima rimesso', same: 'Hai già addosso quello che avevi prima.' };
@@ -48,8 +50,8 @@ export function viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, b
     const on = r.rows.filter(x => x.on).length, notes = r.rows.filter(x => x.note).length;
     return `<span class="lo-st">${[`${on} su ${r.rows.length + r.lost} addosso`, notes && `${many(notes, 'pezzo', 'pezzi')} con scelte diverse`, r.lost && many(r.lost, 'pezzo mancante', 'pezzi mancanti')].filter(Boolean).join(' · ')}</span>`;
   };
-  const strip = (r) => `<div class="lo-strip">${r.rows.map(x => `<span class="lo-i${x.on ? ' on' : ''}${x.it.tierType === 6 ? ' exo' : ''}" title="${esc(`${x.label}: ${x.it.name}${x.on ? ' (addosso)' : ''}`)}"><img src="${img(x.it.icon)}" alt="" loading="lazy"></span>`).join('')}</div>`;
-  const cell = (it) => it ? `<span class="lo-c"><img src="${img(it.icon)}" alt="" loading="lazy">${esc(it.name)}${it.power && it.itemType !== 16 ? ` <small>◆ ${it.power}</small>` : ''}</span>` : '<span class="lo-c">—</span>';
+  const strip = (r) => `<div class="lo-strip">${r.rows.map(x => `<span class="lo-i${x.on ? ' on' : ''}${x.it.tierType === 6 ? ' exo' : ''}" title="${esc(`${x.label}: ${x.it.name}${x.on ? ' (addosso)' : ''}`)}"><img src="${img(x.it.icon)}" alt="" loading="lazy">${gradeBadge(x.it.grade, esc)}</span>`).join('')}</div>`;
+  const cell = (it) => it ? `<span class="lo-c"><img src="${img(it.icon)}" alt="" loading="lazy">${esc(it.name)}${gradeBadge(it.grade, esc)}${it.power && it.itemType !== 16 ? ` <small>◆ ${it.power}</small>` : ''}</span>` : '<span class="lo-c">—</span>';
   const table = (r) => `<div class="lo-tw"><table class="lo-t"><thead><tr><th>Slot</th><th>Nel loadout</th><th>Addosso</th></tr></thead><tbody>${r.rows.map(x =>
     `<tr class="${x.on && !x.note ? 'on' : ''}"><th>${x.label}</th><td>${cell(x.it)}${x.note ? `<small class="lo-n">${esc(x.note)}</small>` : ''}</td><td>${x.on ? 'Lo stesso' : cell(x.now)}</td></tr>`).join('')}</tbody></table></div>
     ${r.lost ? `<p class="lo-n">${many(r.lost, 'pezzo non è', 'pezzi non sono')} più tra i tuoi oggetti.</p>` : ''}`;

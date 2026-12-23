@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { config } from './config.js';
 import { bungie } from './auth.js';
+import { gradeOf } from './rolls.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
@@ -214,6 +215,13 @@ export function buildPlayer(store, raw) {
         const pe = entry(p.hash);
         return isPerkPlug(pe) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
       }).filter(Boolean);
+    }
+    // Voto del roll: per ogni colonna il perk attivo e gli altri che la copia può attivare.
+    if (out.itemType === 3 && sk && !as) {
+      const cols = sk.map((s, i) => s.plugHash && s.isEnabled !== false && isPerkPlug(entry(s.plugHash))
+        ? [s.plugHash >>> 0, ...(choices[it.itemInstanceId]?.[i] || []).filter(h => h !== String(s.plugHash >>> 0))] : null).filter(Boolean);
+      const g = gradeOf(store, it.itemHash, cols);
+      if (g) out.grade = g;
     }
     // Perk che la copia ha ma non sono quelli attivi.
     if (!as && choices[it.itemInstanceId]) {

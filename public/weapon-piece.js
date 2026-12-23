@@ -2,11 +2,13 @@
 import { SEZIONI } from './weapons-ideas.js';
 import { heroHtml, rowsHtml, loreHtml, whereHtml, wirePiece, loadLinked } from './armor-piece.js';
 
+import { gradeRoll, gradeWhy, gradeBadge, MODES } from './roll-grade.js';
+
 const PERKS = '4241085061', INTRINSIC = '3956125808', COSMETIC = '2048875504';
 const LOOK_TYPE = /^Decoro/;
 
 export function viewWeaponPiece(id, { def, refs, item }, params, ctx) {
-  const { $app, esc, img, fmt, signed, defLink, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV } = ctx;
+  const { $app, api, esc, img, fmt, signed, defLink, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV } = ctx;
   const name = def.displayProperties?.name || `#${id}`, type = def.itemTypeDisplayName || 'Arma', tier = def.inventory || {};
   const dmg = item.damageType, group = SEZIONI.armi.groups.find(g => g.id === String(dmg?.id));
   const ammo = AMMO[def.equippingBlock?.ammoType];
@@ -67,6 +69,7 @@ export function viewWeaponPiece(id, { def, refs, item }, params, ctx) {
       perk: frame ? `<div class="wv-perk ap-perk" id="wqFrame">${perkBody(frame)}</div>` : '' })}
     <section class="ap-row"><div class="ap-say"><div class="wq-stick"><h2>${cols.length ? 'Perk' : 'Statistiche'}</h2>${cols.length ? `<p>${cols.some(s => s.plugs.length > 1) ? 'Scegli i perk: i numeri cambiano qui sotto.' : 'Su quest’arma sono sempre questi.'}</p>` : ''}${stats}</div></div><div class="ap-body">${perks}${mods}</div></section>
     ${rowsHtml([
+      cols.length && { title: 'Roll consigliati', say: 'Quali perk cercare, secondo la community.', body: '<div id="wqRolls"></div>' },
       how && { title: 'Come funziona', say: 'Con cosa si combina, e i numeri precisi.', body: how },
       item.lore && { title: 'La storia', say: item.lore.subtitle ? esc(item.lore.subtitle) : 'Dal libro di quest’arma.', body: loreHtml(ctx, item) },
       { title: 'Dove si trova', say: 'Come ottenerla.', body: whereHtml(ctx, item) },
@@ -88,9 +91,37 @@ export function viewWeaponPiece(id, { def, refs, item }, params, ctx) {
     im.onload = () => { if (wanted === src) { root.querySelector('.ap-art').replaceWith(im); artNow = src; } };
     im.onerror = () => { if (wanted === src) wanted = artNow; };
   };
+  // Roll consigliati: arrivano dopo la pagina. Il voto segue i perk scelti qui sopra.
+  const rollsBox = root.querySelector('#wqRolls');
+  // Dal profilo (?v=) arrivano anche i perk che la copia può attivare: il suo voto conta pure quelli.
+  const spare = (params.get('v') || '').split('.').filter(Boolean);
+  let combos = null, lastPicked = [], mine = null;
+  const drawGrade = () => {
+    const el = root.querySelector('#wqGrade');
+    if (!el) return;
+    const names = new Set(cols.flatMap(s => s.plugs.map(p => p.hash))), g = gradeRoll(combos, lastPicked.filter(p => names.has(p.hash)).map(p => [p.name]));
+    const own = mine && gradeRoll(combos, mine);
+    el.innerHTML = (own ? `<span class="wq-g">${gradeBadge(own, esc)}<span><b>La tua copia</b> ${esc(gradeWhy(own))}</span></span>` : '') + (g ? `<span class="wq-g">${gradeBadge(g, esc)}<span><b>I perk scelti qui sopra</b> ${esc(gradeWhy(g))}</span></span>` : '');
+  };
+  if (rollsBox) api(`rolls/${id}`).catch(() => ({ combos: [] })).then(r => {
+    if (!root.isConnected) return;
+    if (!r.combos.length) { rollsBox.closest('section')?.remove(); return; }
+    combos = r.combos;
+    const row = (c, m) => `<li><span class="wq-rt">${c.t.map((n, i) => `<span>${c.icons[i] ? `<img src="${img(c.icons[i])}" alt="" loading="lazy">` : ''}${esc(n)}</span>`).join('<i>+</i>')}${c[m] === 2 ? '<em>tra i migliori</em>' : ''}</span>
+      ${c.x.length ? `<small>con ${c.x.map(l => esc(l.slice(0, 4).join(', '))).join(' · ')}</small>` : ''}</li>`;
+    rollsBox.innerHTML = `<p id="wqGrade" class="wq-grade" aria-live="polite"></p><div class="wq-rolls">${MODES.map(([m, l]) => {
+      const list = combos.filter(c => c[m]).sort((a, b) => b[m] - a[m] || b.n - a.n);
+      return list.length ? `<div><h4>${l}</h4><ul>${list.slice(0, 5).map(c => row(c, m)).join('')}</ul>${list.length > 5 ? `<details><summary>${list.length === 6 ? 'Un altro consiglio' : `Altri ${list.length - 5} consigli`}</summary><ul>${list.slice(5).map(c => row(c, m)).join('')}</ul></details>` : ''}</div>` : '';
+    }).join('')}</div><small class="wq-src">Consigli della community raccolti da <a href="https://github.com/48klocs/dim-wish-list-sources" target="_blank" rel="noopener">48klocs</a> (licenza MIT), aggiornati al ${new Date(r.fetchedAt).toLocaleDateString('it-IT')}. Il voto da S a F lo calcola BlueGhost.</small>`;
+    drawGrade();
+  });
+
   // A ogni scelta: aspetto nella testata, telaio scelto, testo dei perk (anche migliorati) e numeri della community.
   const onPick = (picked, enhanced) => {
     const of = (p) => (enhanced && p.enhanced) || p;
+    lastPicked = picked;
+    if (spare.length) mine ??= cols.map(s => s.plugs.filter(p => picked.includes(p)).concat(s.plugs.filter(p => !picked.includes(p) && (spare.includes(p.hash) || spare.includes(p.enhanced?.hash)))).map(p => p.name)).filter(c => c.length);
+    drawGrade();
     const look = looks.find(p => picked.includes(p));
     setArt(look ? lookImg(look) : def.screenshot && img(def.screenshot));
     original?.setAttribute('aria-pressed', !look);

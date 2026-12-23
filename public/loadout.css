@@ -15,8 +15,9 @@
 .lo-st { max-width: 46%; color: var(--soft); font: 700 12px/1.35 Archivo, var(--font); text-align: right; }
 .lo-st.on { padding: 4px 10px; border-radius: 999px; background: #7fd6a222; color: #7fd6a2; }
 .lo-strip { display: flex; flex-wrap: wrap; gap: 5px; margin: 14px 0; }
-.lo-i { width: 38px; height: 38px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #ffffff26; opacity: .5; }
+.lo-i { position: relative; width: 38px; height: 38px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #ffffff26; opacity: .5; }
 .lo-i.on { opacity: 1; box-shadow: 0 0 0 2px #7fd6a2; }
+.lo-i .rg { position: absolute; right: 1px; bottom: 1px; min-width: 15px; height: 14px; margin: 0; padding: 0 3px; border-radius: 3px; font-size: 10px; }
 .lo-i img { display: block; width: 100%; height: 100%; }
 .lo-a { display: flex; flex-wrap: wrap; gap: 6px; }
 .lo-card.none .lo-a { margin-top: 12px; }

@@ -12,6 +12,7 @@ import { updateCompendium, attachCompendium, compendiumInfo } from './compendium
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
 import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
 import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
+import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
@@ -281,7 +282,7 @@ async function api(req, res, url) {
     return send(res, 200, await update(q.force === '1'));
   }
   if (parts[0] === 'status') {
-    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
+    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), rolls: rollsDate(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
   if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
@@ -386,6 +387,7 @@ async function api(req, res, url) {
         mods: armorMods(store), tuning: tuning(store), artifact: artifact(store),
       });
     }
+    case 'rolls': return send(res, 200, rollsFor(store, Number(parts[1]) || 0) || { combos: [] });
     case 'builder-weapon': {
       const data = builderWeapon(store, parts[1]);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Arma non trovata' });
@@ -552,4 +554,12 @@ if (existing && fs.existsSync(existing.world) && fs.existsSync(existing.catalog)
   console.log(`Manifest locale: ${existing.version}`);
 }
 update().catch(() => {});
+// Roll consigliati: servono i nomi dei perk, quindi dopo il manifest.
+const refreshRolls = async () => {
+  if (!store) return setTimeout(refreshRolls, 20e3).unref();
+  const s = store;
+  try { await updateRolls(s, s.meta().version); await warmRolls(s); } catch (e) { console.log(`Roll consigliati: ${e.message}`); } // manifest cambiato nel frattempo: al prossimo giro
+};
+refreshRolls();
+setInterval(refreshRolls, config.checkIntervalHours * 3600e3).unref();
 setInterval(() => update().catch(() => {}), config.checkIntervalHours * 3600e3);
