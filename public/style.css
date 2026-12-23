@@ -689,3 +689,16 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .bmod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px; max-height: 380px; overflow: auto; margin-top: 8px; }
 .bmod-list .plug { align-items: flex-start; }
 .bmod-list .plug:disabled { opacity: .45; cursor: not-allowed; }
+.bmod-list.bart { max-height: none; margin: 0 0 8px; }
+.bopt { margin: 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.bopt select { max-width: min(420px, 100%); }
+.bopt-line { flex-basis: 100%; }
+.bopt-order { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.bopt .btn-sm:disabled, .bopt-order .btn-sm:disabled { opacity: .5; cursor: default; }
+.opt-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.opt-pieces > div { display: flex; flex-direction: column; gap: 6px; }
+.targets, .opt-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.targets label { display: flex; flex-direction: column; gap: 4px; }
+.targets input { width: 96px; }
+.opt-stats { margin: 10px 0; }
+.opt-stats span { display: flex; flex-direction: column; }

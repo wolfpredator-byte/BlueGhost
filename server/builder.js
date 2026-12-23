@@ -1,10 +1,11 @@
 // Dati per il builder: mod da combattimento per ogni pezzo di armatura, con il costo in energia, e colonne di perk di un'arma.
-import { SLOT_OF } from './player.js';
+import { SLOT_OF, tuningMods } from './player.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 const WEAPON_PERKS = 4241085061; // categoria di socket "Caratteristiche arma"
 export const MOD_CATEGORY = { helmet: 'enhancements.v2_head', arms: 'enhancements.v2_arms', chest: 'enhancements.v2_chest', legs: 'enhancements.v2_legs', classItem: 'enhancements.v2_class_item' };
 
+export const tuning = (store) => tuningMods(store);
 export const slotOf = (store, hash) => SLOT_OF[store.getDef(ITEM, hash >>> 0)?.inventory?.bucketTypeHash] || null;
 
 /**
@@ -43,6 +44,38 @@ export function armorMods(store) {
     }).sort((a, b) => a.name.localeCompare(b.name, 'it'));
   }
   return (store._armorMods = out);
+}
+
+// Il manufatto della stagione: gradi, scelte che servono per aprirli e caratteristiche. Il gioco non permette di attivarle da fuori.
+export function artifact(store) {
+  if (store._artifact !== undefined) return store._artifact;
+  const all = store.hasTable('DestinyArtifactDefinition') ? store.world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(r => JSON.parse(r.json)) : [];
+  const a = all.filter(x => !x.redacted && x.tiers?.length).sort((x, y) => y.index - x.index)[0];
+  return (store._artifact = a ? {
+    name: a.displayProperties.name, icon: a.displayProperties.icon,
+    tiers: a.tiers.map(t => ({ name: t.displayTitle, min: t.minimumUnlockPointsUsedRequirement || 0, perks: t.items.map(i => {
+      const e = store.entry(ITEM, i.itemHash >>> 0);
+      const texts = (store.getDef(ITEM, i.itemHash)?.perks || []).map(p => store.getDef('DestinySandboxPerkDefinition', p.perkHash)?.displayProperties?.description?.trim()).filter(Boolean);
+      return e?.name ? { hash: e.id, name: e.name, icon: e.icon, description: [...new Set(texts)].join('\n') || e.description } : null;
+    }).filter(Boolean) })),
+  } : null);
+}
+
+// Bonus dei set di armature: { hash: { name, perks: [{ n, name, description }] } }.
+export function armorSets(store) {
+  return (store._armorSets ??= Object.fromEntries(store.world.prepare('SELECT json FROM DestinyEquipableItemSetDefinition').all().map(r => JSON.parse(r.json))
+    .filter(s => s.setPerks?.length && s.displayProperties?.name).map(s => [String(s.hash >>> 0), { name: s.displayProperties.name, perks: s.setPerks.map(p => {
+      const d = store.getDef('DestinySandboxPerkDefinition', p.sandboxPerkHash)?.displayProperties;
+      return { n: p.requiredSetCount, name: d?.name || '', description: d?.description || '' };
+    }) }])));
+}
+
+// Gli "Spiriti" degli oggetti di classe esotici: ogni copia ne ha due. Il manifest non li elenca, ma hanno tutti la stessa prima parola.
+export function spirits(store, exoticArmor) {
+  const item = exoticArmor.find(e => slotOf(store, e.id) === 'classItem'), entries = store.getDef(ITEM, item?.id)?.sockets?.socketEntries || [];
+  const word = entries.map(e => store.entry(ITEM, e.singleInitialItemHash >>> 0)).find(e => e?.plug_cat === 'intrinsics')?.name.split(' ')[0];
+  if (!word) return [];
+  return store.cat.prepare("SELECT id AS hash, name, icon FROM catalog WHERE tbl = ? AND plug_cat = 'intrinsics' AND name LIKE ? ORDER BY name").all(ITEM, `${word} %`);
 }
 
 // Un'arma per il builder: slot e colonne di perk (canna, caricatore, peculiarità…), senza mod e cosmetici.

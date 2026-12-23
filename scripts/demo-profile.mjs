@@ -27,7 +27,8 @@ let seed = 7;
 const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
 const pick = (list) => list[rnd(list.length)];
 let nextId = 6917529000000000000n;
-const instances = {}, sockets = {}, stats = {}, objectives = {};
+const instances = {}, sockets = {}, stats = {}, objectives = {}, reusable = {};
+const TUNING = 'core.gear_systems.armor_tiering.plugs.tuning.mods';
 
 const B = { kinetic: 1498876634, energy: 2465295065, power: 953998645, helmet: 3448274439, arms: 3551918588, chest: 14239492,
   legs: 20886954, classItem: 1585787867, subclass: 3284755031, ghost: 4023194814, pursuits: 1345459588, vault: 138197802 };
@@ -111,9 +112,31 @@ for (const c of [hunter, warlock]) {
   c.pursuits[0].expirationDate = new Date(Date.now() + 5 * 3600e3).toISOString();
   for (const o of objectives[c.pursuits[1].itemInstanceId].objectives) { o.progress = o.completionValue; o.complete = true; }
 }
+// Un set completo da Cacciatore, per provare i bonus dei set.
+const ofSet = (d) => d.equippingBlock?.equipableItemSetHash;
+const setHash = ofSet(items.find(d => d.classType === 1 && ofSet(d) && items.filter(o => o.classType === 1 && ofSet(o) === ofSet(d)).length >= 5));
+for (const slot of ['helmet', 'arms', 'chest', 'legs', 'classItem']) {
+  const d = items.find(o => o.classType === 1 && ofSet(o) === setHash && o.inventory.bucketTypeHash === B[slot]);
+  if (d) vault.push(own(d, B.vault, 2000));
+}
+// Calibrazione: metà delle armature che la prevedono, ognuna con una sola statistica da alzare. Le altre l'hanno bloccata.
+for (const [id, { sockets: list }] of Object.entries(sockets)) {
+  const defOf = (h) => items.find(d => d.hash >>> 0 === h);
+  const i = list.findIndex(s => s.plugHash && defOf(s.plugHash)?.plug?.plugCategoryIdentifier === TUNING);
+  if (i < 0) continue;
+  if (Number(BigInt(id) % 2n)) { list[i].isEnabled = false; continue; }
+  const mods = items.filter(d => d.plug?.plugCategoryIdentifier === TUNING);
+  const plus = (d) => d.investmentStats?.find(s => s.value === 5)?.statTypeHash;
+  const stat = pick(mods.map(plus).filter(Boolean));
+  reusable[id] = { plugs: { [i]: mods.filter(d => !plus(d) || plus(d) === stat).map(d => ({ plugItemHash: d.hash >>> 0, canInsert: true, enabled: true })) } };
+}
+function demoArtifact() {
+  const a = world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(parse)[0];
+  return a && { artifactHash: a.hash >>> 0, pointsUsed: 5, tiers: a.tiers.map((t, n) => ({ tierHash: t.tierHash, isUnlocked: n < 3, items: t.items.map((x, k) => ({ itemHash: x.itemHash >>> 0, isActive: k < [3, 2][n] })) })) };
+}
 const profile = {
   characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
-  characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones() }])) },
+  characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones(), seasonalArtifact: demoArtifact() }])) },
   profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },
     dateLastPlayed: new Date().toISOString(), characterIds: [hunter.character.characterId, warlock.character.characterId] } },
   characters: { data: { [hunter.character.characterId]: hunter.character, [warlock.character.characterId]: warlock.character } },
@@ -123,7 +146,7 @@ const profile = {
   profileCurrencies: { data: { items: currencies } },
   profileRecords: { data: { activeScore: 41230, legacyScore: 98110, lifetimeScore: 139340, trackedRecordHash: triumph?.hash >>> 0,
     records: triumph ? { [triumph.hash >>> 0]: { objectives: triumph.objectiveHashes.map(h => ({ objectiveHash: h, progress: 3, completionValue: 10, complete: false })) } } : {} } },
-  itemComponents: { instances: { data: instances }, sockets: { data: sockets }, stats: { data: stats }, objectives: { data: objectives } },
+  itemComponents: { instances: { data: instances }, sockets: { data: sockets }, stats: { data: stats }, objectives: { data: objectives }, reusablePlugs: { data: reusable } },
 };
 // Collezione: circa quattro oggetti su dieci sbloccati, sempre gli stessi. state 1 = non ancora ottenuto.
 const lucky = (h) => Math.imul((h ^ (h >>> 15)) >>> 0, 2654435761) >>> 0 < 0.42 * 2 ** 32;
