@@ -73,6 +73,27 @@ function totals(store, l, base) {
   return { values: t, armor: armorOnly, pieces: armor.length };
 }
 
+// Problemi di una dotazione, come l'analisi di DIM: pezzi che non hai più, mod che il gioco non accetta più in quello slot,
+// armature con meno energia di quella che chiedono le mod.
+function issuesOf(store, raw, l, items) {
+  const inst = raw.itemComponents?.instances?.data || {};
+  const missing = items.filter(i => i.missing).length;
+  let obsolete = 0;
+  const upgrade = [];
+  for (const [slot, hashes] of Object.entries(l.armorMods || {})) {
+    let cost = 0;
+    for (const h of hashes) {
+      const d = store.getDef(ITEM, Number(h) >>> 0);
+      if (!d?.displayProperties?.name || d.plug?.plugCategoryIdentifier !== MOD_CATEGORY[slot]) obsolete++;
+      cost += d?.plug?.energyCost?.energyCost || 0;
+    }
+    const piece = items.find(i => i.slot === slot && !i.missing);
+    const cap = piece && inst[piece.id]?.energy?.energyCapacity;
+    if (piece && cap != null && cap < cost) upgrade.push(piece.name);
+  }
+  return { missing, obsolete, upgrade };
+}
+
 // Una dotazione pronta per la pagina: ogni pezzo con nome, icona e dove si trova adesso.
 function resolve(store, raw, l, base = armorBase(store, raw)) {
   const loc = where(raw);
@@ -85,7 +106,7 @@ function resolve(store, raw, l, base = armorBase(store, raw)) {
   }) : null;
   const mods = Object.values(l.armorMods || {}).flat().map(h => plugView(store, h)).filter(Boolean);
   const stats = (l.mods || []).map(i => plugView(store, STAT_MODS[i])).filter(Boolean);
-  return { ...l, items, subclass, subclassRaw: l.subclass, modList: [...stats, ...mods], totals: totals(store, l, base) };
+  return { ...l, items, subclass, subclassRaw: l.subclass, modList: [...stats, ...mods], totals: totals(store, l, base), issues: issuesOf(store, raw, l, items) };
 }
 
 // Quello che un personaggio ha addosso adesso, nella forma di una dotazione.
@@ -260,6 +281,7 @@ export async function loadoutsAction(store, raw, session, demo, body) {
       return { saved: add({ ...clean(l), name: `${l.name} (copia)`.slice(0, 60) }) };
     }
     case 'delete': keep(list.filter(x => x.id !== body.id)); return { ok: true };
+    case 'peek': return { equipped: snapshot(store, raw, String(body.character)) }; // solo lettura, per il builder
     case 'snapshot': return { saved: add({ ...clean({ name: body.name }), ...snapshot(store, raw, String(body.character)) }) };
     case 'copy-game': return { saved: add({ ...clean({}), ...fromGame(store, raw, String(body.character), Number(body.index), demo), notes: '' }) };
     case 'game-equip': case 'game-save': {

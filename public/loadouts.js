@@ -18,7 +18,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
   }
   if (stale()) return;
   let char = data.characters.find(c => c.id === params.get('c')) || data.characters[0];
-  let slot = 0, q = '', cls = 'mine', picking = false;
+  let slot = 0, q = '', cls = 'mine', picking = false, issue = '', sort = 'updated';
   const name = (c) => CLASSES[c.classType] || c.className;
 
   // ---------- pezzi ----------
@@ -72,6 +72,11 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     const hay = [l.name, l.notes, l.subclass?.name, ...l.items.map(i => i.name), ...l.modList.map(m => m.name)].join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   };
+  // Analisi come in DIM: ogni problema è un filtro, con quante dotazioni lo hanno.
+  const ISSUES = [['missing', 'Oggetti mancanti', l => l.issues?.missing], ['obsolete', 'Mod obsolete', l => l.issues?.obsolete], ['upgrade', 'Armatura da potenziare', l => l.issues?.upgrade?.length]];
+  const SORTS = { updated: ['Ultima modifica', (a, b) => b.updated - a.updated], name: ['Nome', (a, b) => a.name.localeCompare(b.name)], cls: ['Classe', (a, b) => a.classType - b.classType || a.name.localeCompare(b.name)] };
+  const tagOf = (l) => (`${l.name} ${l.notes || ''}`.match(/#([\p{L}\d_-]+)/u) || [])[1] || '';
+  const builderLink = (l, extra = '') => `#/b?${l.q}&l=${l.id}&n=${encodeURIComponent(l.name)}${extra}`;
   const card = (l) => {
     const items = sorted(l.items), guns = items.filter(i => WEAPONS.has(i.slot)), armor = items.filter(i => !WEAPONS.has(i.slot));
     const gone = items.filter(i => i.missing).length;
@@ -85,10 +90,12 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
       ${plugs.length || l.modList.length ? `<div class="lo-plugs">${plugs.map(p => `<img class="lo-plug round" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}">`).join('')}${l.modList.map(m => `<img class="lo-plug" src="${img(m.icon)}" alt="${esc(m.name)}" title="${esc(m.name)}">`).join('')}</div>` : ''}
       ${l.notes ? `<p class="lo-notes">${esc(l.notes)}</p>` : ''}
       ${gone ? `<p class="lo-warn" style="margin:0">${gone === 1 ? 'Un pezzo non è' : `${gone} pezzi non sono`} più tra i tuoi oggetti.</p>` : ''}
+      ${l.issues?.obsolete ? `<p class="lo-warn" style="margin:0">${l.issues.obsolete === 1 ? 'Una mod non si può' : `${l.issues.obsolete} mod non si possono`} più inserire in quello slot.</p>` : ''}
+      ${l.issues?.upgrade?.length ? `<p class="lo-warn" style="margin:0">Da potenziare per avere energia a sufficienza: ${l.issues.upgrade.map(esc).join(', ')}.</p>` : ''}
       <footer>${mine.length ? `${mine.length > 1 ? `<select data-who aria-label="Personaggio">${mine.map(c => `<option value="${c.id}" ${c.id === char.id ? 'selected' : ''}>${esc(name(c))} ◆ ${c.light}</option>`).join('')}</select>` : ''}
         <button type="button" class="lo-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}
-        <span class="sp"></span>${l.q ? `<a class="lo-mini" href="#/b?${esc(l.q)}">Apri nel Builder</a>` : ''}
-        <button type="button" class="lo-mini" data-a="edit">Modifica</button><button type="button" class="lo-mini" data-a="dup">Duplica</button>
+        <span class="sp"></span>${l.q ? `<a class="lo-mini" href="${esc(builderLink(l, '&v=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="lo-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
+        <button type="button" class="lo-mini" data-a="edit">Modifica</button><button type="button" class="lo-mini" data-a="dup">Duplica</button>${l.q ? '<button type="button" class="lo-mini" data-a="copyedit">Copia e modifica</button>' : ''}
         <button type="button" class="lo-mini danger" data-a="del">Elimina</button></footer>
       <div class="lo-out"></div></article>`;
   };
@@ -104,7 +111,14 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     }).join('')}<span class="lo-tot"><b>${sum}</b><small>totale${t.pieces < 5 ? ` · ${t.pieces} di 5 pezzi` : ''}</small></span></div>`;
   };
   const mineList = () => {
-    const list = data.saved.filter(matches);
+    const base = data.saved.filter(matches), list = base.filter(l => !issue || ISSUES.find(x => x[0] === issue)[2](l)).sort(SORTS[sort][1]);
+    // Gruppi per #hashtag nel nome o nelle note, come DIM; le altre in fondo.
+    const groups = new Map();
+    for (const l of list) { const t = tagOf(l); groups.set(t, [...(groups.get(t) || []), l]); }
+    const ordered = [...groups].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0]));
+    const analysis = `<div class="lo-issues">${ISSUES.map(([k, label, f]) => { const n = base.filter(l => f(l)).length; return n || issue === k ? `<button type="button" class="lo-issue" data-issue="${k}" aria-pressed="${issue === k}">⚠ ${label} (${n})</button>` : ''; }).join('')}
+      <small class="muted">${base.length === 1 ? 'Analizzata 1 dotazione' : `Analizzate ${base.length} dotazioni`}. Usa un #hashtag nel nome o nelle note per raggrupparle.</small>
+      <span class="sp"></span><label class="lo-sort">Ordina per <select id="loSort">${Object.entries(SORTS).map(([k, [l]]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
     const chips = [['mine', esc(name(char))], ['all', 'Tutte'], ...[0, 1, 2].filter(c => c !== char.classType).map(c => [String(c), CLASSES[c]])];
     return `<section class="lo-mine" aria-labelledby="loMineT">
       <div class="lo-bar"><h2 id="loMineT">Le mie dotazioni <small>${data.saved.length}</small></h2>
@@ -112,7 +126,8 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
         ${chips.map(([k, l]) => `<button type="button" class="lo-chip" data-cls="${k}" aria-pressed="${cls === k}">${l}</button>`).join('')}
         <span class="sp"></span><a class="lo-btn ghost" href="#/b?c=${char.classType}">Crea nel Builder</a><button type="button" class="lo-btn" id="loSnap">Salva quello che indosso</button></div>
       <p class="lo-msg" id="loMsg" aria-live="polite"></p>
-      ${list.length ? `<div class="lo-grid">${list.map(card).join('')}</div>` : `<div class="lo-empty">${data.saved.length ? 'Nessuna dotazione corrisponde.' : `Non hai ancora dotazioni salvate. Premi <b>Salva quello che indosso</b>, copia uno slot del gioco o salvane una dal Builder.`}</div>`}</section>`;
+      ${analysis}
+      ${list.length ? ordered.map(([t, ls]) => `${t || ordered.length > 1 ? `<h3 class="lo-tag">${t ? `#${esc(t)}` : 'Senza hashtag'} <small>${ls.length}</small></h3>` : ''}<div class="lo-grid">${ls.map(card).join('')}</div>`).join('') : `<div class="lo-empty">${data.saved.length ? 'Nessuna dotazione corrisponde.' : `Non hai ancora dotazioni salvate. Premi <b>Salva quello che indosso</b>, copia uno slot del gioco o salvane una dal Builder.`}</div>`}</section>`;
   };
 
   // ---------- disegno e comandi ----------
@@ -141,6 +156,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     if (t.dataset.char) { char = data.characters.find(c => c.id === t.dataset.char); slot = 0; picking = false; pick = {}; history.replaceState(null, '', `#/dotazioni?c=${char.id}`); return draw(); }
     if (t.dataset.slot) { slot = Number(t.dataset.slot); picking = false; pick = {}; return draw(); }
     if (t.dataset.cls) { cls = t.dataset.cls; return draw(); }
+    if (t.dataset.issue) { issue = issue === t.dataset.issue ? '' : t.dataset.issue; return draw(); }
     if (t.dataset.pk) { pick[t.dataset.pk] = t.dataset.h; t.parentElement.querySelectorAll('.lo-sw').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
     if (t.dataset.g) {
       const g = t.dataset.g;
@@ -188,6 +204,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
           return;
         case 'close': out.innerHTML = ''; return;
         case 'dup': await act({ action: 'duplicate', id: l.id }); return reload('Copia creata.');
+        case 'copyedit': { const { saved } = await act({ action: 'duplicate', id: l.id }); location.hash = builderLink({ ...saved, q: l.q }); return; }
         case 'del':
           if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sicuro? Elimina'; return; }
           await act({ action: 'delete', id: l.id }); return reload('Dotazione eliminata.');
@@ -195,6 +212,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     } catch (err) { out.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   }
   function onInput(e) {
+    if (e.target.id === 'loSort') { sort = e.target.value; return draw(); }
     if (e.target.id !== 'loFind') return;
     q = e.target.value.trim().toLowerCase();
     const grid = $app.querySelector('.lo-mine');

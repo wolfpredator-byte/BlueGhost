@@ -138,3 +138,13 @@ main:has(> .lo) { max-width: none; padding: 0; }
 .lo-tot small { color: #8d9aab; font-size: 11px; white-space: nowrap; }
 .lo-card { display: flex; flex-direction: column; }
 .lo-card footer { margin-top: auto; }
+
+/* ---------- analisi, gruppi per #hashtag e ordine (come DIM) ---------- */
+.lo-issues { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px; }
+.lo-issue { height: 30px; padding: 0 12px; border: 1px solid #f3c46a40; border-radius: 3px; background: #f3c46a12; color: #f3d899; font-size: 13px; cursor: pointer; }
+.lo-issue[aria-pressed=true] { border-color: var(--gold); background: #e8c46a33; color: #fff; }
+.lo-issues .sp { flex: 1; }
+.lo-sort { display: flex; align-items: center; gap: 8px; color: #8d9aab; font-size: 13px; }
+.lo-sort select { height: 30px; border: 1px solid #ffffff24; border-radius: 3px; background: #121a26; color: #dfe8f3; }
+.lo-tag { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--gold); font-size: 18px; }
+.lo-tag small { color: #8d9aab; font: 400 13px var(--font); }
