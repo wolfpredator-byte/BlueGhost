@@ -159,10 +159,21 @@ for (const slot of ['kinetic', 'helmet']) hunter.pursuits.push({ ...own(ofBucket
 hunter.pursuits.push({ itemHash: 3467984096, quantity: 3, bucketHash: LOST, state: 0 });
 const stuck = items.find(d => d.doesPostmasterPullHaveSideEffects && d.displayProperties?.name);
 if (stuck) hunter.pursuits.push({ itemHash: stuck.hash >>> 0, quantity: 1, bucketHash: LOST, state: 0 });
-function demoArtifact() {
-  const a = world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(parse)[0];
-  return a && { artifactHash: a.hash >>> 0, pointsUsed: 5, tiers: a.tiers.map((t, n) => ({ tierHash: t.tierHash, isUnlocked: n < 3, items: t.items.map((x, k) => ({ itemHash: x.itemHash >>> 0, isActive: k < [3, 2][n] })) })) };
+// Il manufatto addosso, con una caratteristica diversa in ogni alloggiamento.
+const EMPTY_ART = 1235188590;
+function equipArtifact(c, name) {
+  const d = items.find(d => d.inventory?.bucketTypeHash === 1506418338 && d.sockets?.socketEntries?.length > 6 && d.displayProperties.name === name);
+  if (!d) return;
+  const id = String(6917529300000000000n + BigInt(c.character.classType)), used = new Set([EMPTY_ART]);
+  sockets[id] = { sockets: d.sockets.socketEntries.map((e, i) => {
+    const hash = i < 7 ? plugSet(e.reusablePlugSetHash).map(p => p.plugItemHash).find(h => !used.has(h)) : EMPTY_ART;
+    used.add(hash);
+    return { plugHash: hash, isEnabled: true };
+  }) };
+  c.equipment.push({ itemHash: d.hash >>> 0, itemInstanceId: id, quantity: 1, bucketHash: 1506418338, state: 0 });
 }
+equipArtifact(hunter, 'Regolatore di Repulsione ANP');
+equipArtifact(warlock, 'Diario del Cacciatore');
 // Dotazioni del gioco: quella che si ha addosso, una con pezzi del deposito e un perk diverso, una con un pezzo perso, il resto vuoto.
 function demoLoadouts(c) {
   const UNSET = 2166136261, looks = ['Name', 'Icon', 'Color'].map(k => world.prepare(`SELECT json FROM DestinyLoadout${k}Definition`).all().map(parse).sort((a, b) => a.index - b.index));
@@ -200,7 +211,7 @@ const profile = {
   demoVendors,
   characterLoadouts: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, demoLoadouts(c)])) },
   characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
-  characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones(), seasonalArtifact: demoArtifact() }])) },
+  characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones() }])) },
   profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },
     dateLastPlayed: new Date().toISOString(), characterIds: [hunter.character.characterId, warlock.character.characterId] } },
   characters: { data: { [hunter.character.characterId]: hunter.character, [warlock.character.characterId]: warlock.character } },

@@ -1,5 +1,5 @@
 // Dati per il builder: mod da combattimento per ogni pezzo di armatura, con il costo in energia, e colonne di perk di un'arma.
-import { SLOT_OF, tuningMods } from './player.js';
+import { SLOT_OF, ARTIFACT_BUCKET, tuningMods } from './player.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 const WEAPON_PERKS = 4241085061; // categoria di socket "Caratteristiche arma"
@@ -46,19 +46,33 @@ export function armorMods(store) {
   return (store._armorMods = out);
 }
 
-// Il manufatto della stagione: gradi, scelte che servono per aprirli e caratteristiche. Il gioco non permette di attivarle da fuori.
-export function artifact(store) {
-  if (store._artifact !== undefined) return store._artifact;
-  const all = store.hasTable('DestinyArtifactDefinition') ? store.world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(r => JSON.parse(r.json)) : [];
-  const a = all.filter(x => !x.redacted && x.tiers?.length).sort((x, y) => y.index - x.index)[0];
-  return (store._artifact = a ? {
-    name: a.displayProperties.name, icon: a.displayProperties.icon,
-    tiers: a.tiers.map(t => ({ name: t.displayTitle, min: t.minimumUnlockPointsUsedRequirement || 0, perks: t.items.map(i => {
-      const e = store.entry(ITEM, i.itemHash >>> 0);
-      const texts = (store.getDef(ITEM, i.itemHash)?.perks || []).map(p => store.getDef('DestinySandboxPerkDefinition', p.perkHash)?.displayProperties?.description?.trim()).filter(Boolean);
-      return e?.name ? { hash: e.id, name: e.name, icon: e.icon, description: [...new Set(texts)].join('\n') || e.description } : null;
-    }).filter(Boolean) })),
-  } : null);
+// I manufatti tra cui si sceglie: ognuno ha sette alloggiamenti e tre gradi di caratteristiche. Nel manifest sono oggetti con i socket
+// (DestinyArtifactDefinition descrive ancora il vecchio manufatto unico). Il grado viene dagli elenchi: quello di un grado contiene anche i precedenti.
+export function artifacts(store) {
+  if (store._artifacts) return store._artifacts;
+  const out = [];
+  for (const { id } of store.cat.prepare("SELECT id FROM catalog WHERE tbl = ? AND type_name = 'Manufatto'").all(ITEM)) {
+    const d = store.getDef(ITEM, id), entries = d?.sockets?.socketEntries || [];
+    if (d?.redacted || d?.inventory?.bucketTypeHash !== ARTIFACT_BUCKET || entries.length < 7) continue;
+    const lists = [...new Set(entries.slice(0, 7).map(e => e.reusablePlugSetHash).filter(Boolean))]
+      .map(h => (store.getDef('DestinyPlugSetDefinition', h)?.reusablePlugItems || []).map(p => p.plugItemHash)).sort((x, y) => x.length - y.length);
+    const seen = new Set(entries.map(e => e.singleInitialItemHash)); // l'alloggiamento vuoto
+    out.push({ id: String(id >>> 0), name: d.displayProperties.name, icon: d.displayProperties.icon,
+      tiers: lists.map((l, n) => ({ grade: n + 1, perks: l.filter(h => !seen.has(h) && seen.add(h)).map(h => {
+        const e = store.entry(ITEM, h >>> 0);
+        const texts = (store.getDef(ITEM, h)?.perks || []).map(p => store.getDef('DestinySandboxPerkDefinition', p.perkHash)?.displayProperties?.description?.trim()).filter(Boolean);
+        return e?.name ? { hash: e.id, name: e.name, icon: e.icon, description: [...new Set(texts)].join('\n') || e.description } : null;
+      }).filter(Boolean) })) });
+  }
+  return (store._artifacts = out.sort((x, y) => x.name.localeCompare(y.name, 'it')));
+}
+
+// Quello che serve per capire il ruolo di un'arma (public/build-rules.js): sottotipo, munizioni, elemento, telaio.
+const DAMAGE = { 1: 'cinetica', 2: 'arco', 3: 'solare', 4: 'vuoto', 6: 'stasi', 7: 'telascura' };
+export function weaponInfo(store, id) {
+  const d = store.getDef(ITEM, Number(id) >>> 0);
+  const frame = (d?.sockets?.socketEntries || []).map(e => e.singleInitialItemHash && store.entry(ITEM, e.singleInitialItemHash >>> 0)).find(e => e?.plug_cat === 'intrinsics');
+  return { sub: d?.itemSubType, ammo: d?.equippingBlock?.ammoType, element: DAMAGE[d?.defaultDamageType] || '', frame: frame?.name || '', exotic: d?.inventory?.tierType === 6 };
 }
 
 // Bonus dei set di armature: { hash: { name, perks: [{ n, name, description }] } }.
@@ -84,5 +98,5 @@ export function builderWeapon(store, id) {
   if (e?.item_type !== 3) return null;
   const columns = (store.item(id)?.sockets || []).filter(c => Number(c.categoryHash) === WEAPON_PERKS).flatMap(c => c.sockets)
     .map(s => ({ i: s.index, plugs: s.plugs.map(({ hash, name, icon, description, type, canRoll, enhanced }) => ({ hash, name, icon, description, type, canRoll, enhanced: enhanced?.hash })) }));
-  return { id: e.id, name: e.name, icon: e.icon, type_name: e.type_name, tier_type: e.tier_type, slot: slotOf(store, e.id), columns };
+  return { id: e.id, name: e.name, icon: e.icon, type_name: e.type_name, tier_type: e.tier_type, slot: slotOf(store, e.id), ...weaponInfo(store, e.id), columns };
 }

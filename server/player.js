@@ -162,6 +162,13 @@ export function loadoutLooks(store) {
   return { names: list('DestinyLoadoutNameDefinition', 'name'), icons: list('DestinyLoadoutIconDefinition', 'iconImagePath'), colors: list('DestinyLoadoutColorDefinition', 'colorImagePath') };
 }
 
+// Il manufatto addosso è un oggetto con le caratteristiche nei primi sette alloggiamenti.
+export const ARTIFACT_BUCKET = 1506418338;
+function artifactOf(equipped) {
+  const a = equipped.find(e => e.bucket === ARTIFACT_BUCKET && e.plugs?.length);
+  return { artifactId: a?.hash || null, artifact: (a?.plugs || []).filter(p => p.i < 7).map(p => p.hash) };
+}
+
 export function buildPlayer(store, raw) {
   const tunable = tuningPlugs(store, raw), choices = perkPlugs(store, raw);
   const entry = (h) => store.entry(ITEM, h >>> 0);
@@ -287,7 +294,7 @@ export function buildPlayer(store, raw) {
     .map(c => {
       const id = c.characterId;
       const uninst = raw.characterUninstancedItemComponents?.[id]?.objectives?.data;
-      const equipped = (raw.characterEquipment?.data?.[id]?.items || []).map(it => item(it, uninst)).filter(Boolean);
+      const equipped = (raw.characterEquipment?.data?.[id]?.items || []).map(it => { const o = item(it, uninst); return o && it.bucketHash === ARTIFACT_BUCKET ? { ...o, bucket: ARTIFACT_BUCKET } : o; }).filter(Boolean);
       const inv = (raw.characterInventories?.data?.[id]?.items || []).map(it => ({ it, bucket: it.bucketHash }));
       const pursuits = inv.filter(x => x.bucket === BUCKETS.pursuits).map(x => item(x.it, uninst)).filter(Boolean);
       const carried = inv.filter(x => x.bucket !== BUCKETS.pursuits && x.bucket !== BUCKETS.consumables && x.bucket !== BUCKETS.mods)
@@ -309,8 +316,7 @@ export function buildPlayer(store, raw) {
         stats: Object.entries(c.stats || {}).map(([h, v]) => ({ hash: h, name: statLabel(Number(h)), value: v }))
           .filter(s => s.name && !/potere|power|luce/i.test(s.name)),
         subclass: bySlot.subclass || null,
-        // Caratteristiche attive del manufatto stagionale.
-        artifact: (raw.characterProgressions?.data?.[id]?.seasonalArtifact?.tiers || []).flatMap(t => t.items || []).filter(i => i.isActive).map(i => String(i.itemHash >>> 0)),
+        ...artifactOf(equipped),
         weapons: WEAPON_SLOTS.map(s => bySlot[s]).filter(Boolean),
         armor: ARMOR_SLOTS.map(s => bySlot[s]).filter(Boolean),
         extras: equipped.filter(e => !['subclass', ...WEAPON_SLOTS, ...ARMOR_SLOTS].includes(e.slot)),

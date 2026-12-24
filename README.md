@@ -96,6 +96,7 @@ Chi usa Claude può collegarlo a BlueGhost: la pagina `#/claude` mostra i passag
 
 - `server/mcp.js` è il programma che Claude avvia (protocollo MCP su stdin/stdout). Passa le richieste al sito, con la chiave di `data/mcp.json`.
 - `server/mcp-tools.js` contiene gli strumenti: `cerca`, `scheda`, `sinergie`, `oggi`, `personaggi`, `inventario`, `imprese`, `titoli`, `mappe`, `crea_build`.
+- `crea_build` accetta momento, esigenze e minacce, e risponde con lo stesso controllo della pagina (regole comuni in `public/build-rules.js`).
 - **Sola lettura**: per equipaggiare, `crea_build` dà un link al builder e la conferma resta alla persona.
 - I dati personali si leggono solo per l'account collegato e solo finché la sua sessione è aperta (30 giorni; online si allunga finché Claude la usa). I token di Bungie non escono dal sito.
 
