@@ -702,3 +702,8 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .targets input { width: 96px; }
 .opt-stats { margin: 10px 0; }
 .opt-stats span { display: flex; flex-direction: column; }
+
+/* voto di un roll (roll-grade.js) */
+.rg { display: inline-grid; place-items: center; flex: none; min-width: 22px; height: 20px; margin-left: 7px; padding: 0 5px; border-radius: 5px; background: var(--rg); color: #0a0f17;
+  font: 800 13px/1 Archivo, var(--font); vertical-align: 1px; }
+.rg-S { --rg: #ffd35c; } .rg-A { --rg: #7fd6a2; } .rg-B { --rg: #74c0f5; } .rg-C { --rg: #b9c4d3; } .rg-D { --rg: #d9a66b; } .rg-E { --rg: #e08a6d; } .rg-F { --rg: #e56b6b; }

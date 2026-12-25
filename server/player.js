@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { config } from './config.js';
 import { bungie } from './auth.js';
+import { gradeOf } from './rolls.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 // 100 profilo, 102 deposito, 103 valute, 200 personaggi, 201 inventari, 205 equipaggiamento,
@@ -24,7 +25,7 @@ export const SLOT_OF = Object.fromEntries(Object.entries(BUCKETS).map(([k, v]) =
 export const ARMOR_STATS = [2996146975, 392767087, 1943323491, 1735777505, 144602215, 4244567218];
 
 // Plug da mostrare come perk (voce del catalogo): niente mod, cosmetici e alloggiamenti vuoti.
-const PERK_CAT = /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/;
+export const PERK_CAT = /^(frames|intrinsics|barrels|magazines|scopes|stocks|grips|guards|blades|arrows|bowstrings|tubes|batteries|origins|v400\.weapon\.mod_|(?:\w+\.)+(?:supers|aspects|fragments|grenades|prism_grenade|melee|class_abilities|movement|totems|trinkets|transcendence)$)/;
 export const isPerkPlug = (e) => !!e?.name && PERK_CAT.test(e.plug_cat || '') && !/vuot|empty/i.test(e.name);
 
 // Profilo grezzo: da Bungie (con la sessione) o, in sviluppo, dal file di prova DEMO_PROFILE.
@@ -98,21 +99,71 @@ const onLowest = (plain, n) => {
 };
 export const tuningDelta = (mod, plain) => mod?.low ? onLowest(plain, 1) : mod?.d || ARMOR_STATS.map(() => 0);
 const MASTERWORK = 'v460.plugs.armor.masterworks', MASTERWORK_MAX = 5;
-// Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione, il resto pesa e non serve.
-export function tuningPlugs(store, raw) {
+// Bungie elenca i plug inseribili di tutti gli oggetti: si tengono solo quelli di calibrazione e i perk delle armi con più
+// di una scelta ({ id: { socket: [hash] } }), il resto pesa e non serve.
+function trimPlugs(store, raw) {
   const part = raw.itemComponents?.reusablePlugs;
   if (part && !part.trimmed) {
-    const mods = tuningMods(store), data = {};
+    const mods = tuningMods(store), data = {}, perks = {}, kinds = new Map();
+    const isPerk = (h) => {
+      if (!kinds.has(h)) kinds.set(h, isPerkPlug(store.entry(ITEM, h)));
+      return kinds.get(h);
+    };
+    const weapons = new Set([...itemsById(raw)].filter(([, it]) => store.getDef(ITEM, it.itemHash >>> 0)?.itemType === 3).map(([id]) => id));
+    for (const id of weapons) for (const [i, list] of Object.entries(part.data?.[id]?.plugs || {})) {
+      const ok = list.filter(p => p.canInsert && p.enabled && isPerk(p.plugItemHash >>> 0)).map(p => String(p.plugItemHash >>> 0));
+      if (ok.length > 1) (perks[id] ??= {})[i] = ok;
+    }
     for (const [id, { plugs }] of Object.entries(part.data || {})) for (const list of Object.values(plugs || {})) {
       if (list.some(p => mods[p.plugItemHash >>> 0])) data[id] = list.filter(p => p.canInsert && p.enabled).map(p => String(p.plugItemHash >>> 0)).filter(h => mods[h]);
     }
-    raw.itemComponents.reusablePlugs = { trimmed: true, data };
+    raw.itemComponents.reusablePlugs = { trimmed: true, data, perks };
   }
-  return raw.itemComponents?.reusablePlugs?.data || {};
+  return raw.itemComponents?.reusablePlugs || {};
+}
+export const tuningPlugs = (store, raw) => trimPlugs(store, raw).data || {};
+export const perkPlugs = (store, raw) => trimPlugs(store, raw).perks || {};
+
+export const POSTMASTER = 215593132;
+// Gli oggetti a pila (materiali) non hanno un'istanza: si riconoscono dal tipo.
+export const lostKey = (it) => it.itemInstanceId && String(it.itemInstanceId) !== '0' ? String(it.itemInstanceId) : `h${it.itemHash >>> 0}`;
+export function itemsById(raw) {
+  const lists = [raw.profileInventory?.data?.items, ...[raw.characterInventories, raw.characterEquipment].flatMap(p => Object.values(p?.data || {}).map(c => c.items))];
+  return new Map(lists.flatMap(l => l || []).filter(i => i.itemInstanceId).map(i => [String(i.itemInstanceId), i]));
+}
+
+// Dotazioni salvate nel gioco. Ogni oggetto porta i plug che avrebbe (sockets) e quelli diversi da adesso (diff).
+// plugItemHashes segue gli indici dei socket; UNSET vuol dire "non cambiare".
+const UNSET = 2166136261;
+export function gameLoadouts(store, raw, charId) {
+  const nameOf = (h) => store.getDef(ITEM, h >>> 0)?.displayProperties?.name || '';
+  return (raw.characterLoadouts?.data?.[charId]?.loadouts || []).map((l, index) => {
+    const items = (l.items || []).filter(i => i.itemInstanceId && String(i.itemInstanceId) !== '0').map(i => {
+      const now = raw.itemComponents?.sockets?.data?.[i.itemInstanceId]?.sockets || [], diff = [];
+      const sockets = now.map((s, n) => {
+        const h = (i.plugItemHashes?.[n] ?? UNSET) >>> 0;
+        if (!h || h === UNSET || h === (s.plugHash || 0) >>> 0) return s;
+        const name = nameOf(h);
+        if (name) diff.push({ i: n, hash: h, name, now: s.plugHash ? nameOf(s.plugHash) : '' });
+        return { ...s, plugHash: h };
+      });
+      return { id: String(i.itemInstanceId), sockets, diff };
+    });
+    const look = (tbl, h) => store.getDef(tbl, h >>> 0);
+    return { index, items, name: items.length ? look('DestinyLoadoutNameDefinition', l.nameHash)?.name || `Dotazione ${index + 1}` : '',
+      icon: look('DestinyLoadoutIconDefinition', l.iconHash)?.iconImagePath || '', color: look('DestinyLoadoutColorDefinition', l.colorHash)?.colorImagePath || '',
+      hashes: [l.nameHash, l.iconHash, l.colorHash].map(h => String((h || 0) >>> 0)) };
+  });
+}
+// Nomi, icone e colori tra cui scegliere, nell'ordine del gioco.
+export function loadoutLooks(store) {
+  const list = (tbl, key) => store.world.prepare(`SELECT json FROM ${tbl}`).all().map(r => JSON.parse(r.json)).filter(d => d[key] && !d.redacted)
+    .sort((a, b) => a.index - b.index).map(d => ({ hash: String(d.hash >>> 0), v: d[key] }));
+  return { names: list('DestinyLoadoutNameDefinition', 'name'), icons: list('DestinyLoadoutIconDefinition', 'iconImagePath'), colors: list('DestinyLoadoutColorDefinition', 'colorImagePath') };
 }
 
 export function buildPlayer(store, raw) {
-  const tunable = tuningPlugs(store, raw);
+  const tunable = tuningPlugs(store, raw), choices = perkPlugs(store, raw);
   const entry = (h) => store.entry(ITEM, h >>> 0);
   const def = (tbl, h) => store.getDef(tbl, h >>> 0);
   const nameOf = (tbl, h) => def(tbl, h)?.displayProperties?.name || '';
@@ -132,8 +183,9 @@ export function buildPlayer(store, raw) {
     };
   }).filter(o => o.label || o.total > 1);
 
+  // "as": gli stessi socket ma con altri plug (per le dotazioni del gioco).
   // Un oggetto posseduto: definizione + istanza (potere, elemento, perk scelti, statistiche).
-  const item = (it, charObjectives) => {
+  const item = (it, charObjectives, as) => {
     const e = entry(it.itemHash);
     if (!e?.name) return null;
     const d = def(ITEM, it.itemHash);
@@ -151,11 +203,12 @@ export function buildPlayer(store, raw) {
       if (inst.primaryStat?.value) out.power = inst.primaryStat.value;
       if (inst.damageTypeHash) { out.element = nameOf('DestinyDamageTypeDefinition', inst.damageTypeHash); out.elementHash = String(inst.damageTypeHash >>> 0); out.elementIcon = def('DestinyDamageTypeDefinition', inst.damageTypeHash)?.displayProperties?.icon || null; }
       if (inst.energy) out.energy = { used: inst.energy.energyUsed, capacity: inst.energy.energyCapacity };
+      if (inst.gearTier) out.gearTier = inst.gearTier; // livello da 1 a 5; le armi e armature vecchie non ce l'hanno
       if (it.state & 4) out.masterwork = true;
       if (it.state & 8) out.crafted = true;
       if (it.state & 1) out.locked = true;
     }
-    const sk = it.itemInstanceId && sockets[it.itemInstanceId]?.sockets;
+    const sk = as || (it.itemInstanceId && sockets[it.itemInstanceId]?.sockets);
     if (sk) {
       // Plug scelti, per indice di socket: la pagina dell'oggetto li usa per mostrare il "tuo" roll nel calcolatore.
       out.plugs = sk.map((s, i) => s.plugHash && s.isEnabled !== false ? { i, hash: String(s.plugHash >>> 0) } : null).filter(Boolean);
@@ -163,6 +216,18 @@ export function buildPlayer(store, raw) {
         const pe = entry(p.hash);
         return isPerkPlug(pe) ? { hash: pe.id, name: pe.name, icon: pe.icon, cat: pe.plug_cat } : null;
       }).filter(Boolean);
+    }
+    // Voto del roll: per ogni colonna il perk attivo e gli altri che la copia può attivare.
+    if (out.itemType === 3 && sk && !as) {
+      const cols = sk.map((s, i) => s.plugHash && s.isEnabled !== false && isPerkPlug(entry(s.plugHash))
+        ? [s.plugHash >>> 0, ...(choices[it.itemInstanceId]?.[i] || []).filter(h => h !== String(s.plugHash >>> 0))] : null).filter(Boolean);
+      const g = gradeOf(store, it.itemHash, cols);
+      if (g) out.grade = g;
+    }
+    // Perk che la copia ha ma non sono quelli attivi.
+    if (!as && choices[it.itemInstanceId]) {
+      const on = new Set(out.plugs?.map(x => x.hash));
+      out.alt = Object.values(choices[it.itemInstanceId]).flat().filter(h => !on.has(h)).map(h => ({ hash: h, name: entry(h).name }));
     }
     // Mod da combattimento montate (il builder le riprende da qui).
     if (out.itemType === 2 && sk) out.mods = sk.filter(s => s.plugHash && /^enhancements\.v2_(?!general)/.test(def(ITEM, s.plugHash)?.plug?.plugCategoryIdentifier || '')
@@ -202,6 +267,8 @@ export function buildPlayer(store, raw) {
         const options = [...new Set([tuned, ...(tunable[it.itemInstanceId] || [])])];
         if (options.some(h => !tuningMods(store)[h].empty)) out.tuning = { now: tuned, plain, options };
       }
+      const model = sk.map(s => s.plugHash && entry(s.plugHash)).find(e => e?.plug_cat === 'armor_archetypes');
+      if (model) out.model = model.name; // archetipo: quali statistiche favorisce
       const setHash = d?.equippingBlock?.equipableItemSetHash;
       if (setHash) out.set = { hash: String(setHash >>> 0), name: nameOf('DestinyEquipableItemSetDefinition', setHash) };
     }
@@ -213,6 +280,7 @@ export function buildPlayer(store, raw) {
     return out;
   };
 
+  const byId = itemsById(raw);
   const profile = raw.profile?.data || {};
   const characters = Object.values(raw.characters?.data || {})
     .sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -223,7 +291,12 @@ export function buildPlayer(store, raw) {
       const inv = (raw.characterInventories?.data?.[id]?.items || []).map(it => ({ it, bucket: it.bucketHash }));
       const pursuits = inv.filter(x => x.bucket === BUCKETS.pursuits).map(x => item(x.it, uninst)).filter(Boolean);
       const carried = inv.filter(x => x.bucket !== BUCKETS.pursuits && x.bucket !== BUCKETS.consumables && x.bucket !== BUCKETS.mods)
-        .map(x => item(x.it, uninst)).filter(Boolean);
+        .map(x => { const o = item(x.it, uninst); return o && x.bucket === POSTMASTER ? { ...o, post: true } : o; }).filter(Boolean);
+      const lost = inv.filter(x => x.bucket === POSTMASTER).map(x => {
+        const e = entry(x.it.itemHash);
+        return e?.name && { key: lostKey(x.it), name: e.name, icon: e.icon, quantity: x.it.quantity, power: instances[x.it.itemInstanceId]?.primaryStat?.value,
+          stuck: !!def(ITEM, x.it.itemHash)?.doesPostmasterPullHaveSideEffects };
+      }).filter(Boolean);
       const titleDef = c.titleRecordHash ? def('DestinyRecordDefinition', c.titleRecordHash) : null;
       const bySlot = Object.fromEntries(equipped.map(e => [e.slot, e]));
       return {
@@ -245,6 +318,13 @@ export function buildPlayer(store, raw) {
         bounties: pursuits.filter(p => p.itemType === 26),
         quests: pursuits.filter(p => p.itemType !== 26),
         carried,
+        lost: { items: lost, size: def('DestinyInventoryBucketDefinition', POSTMASTER)?.itemCount || 21 },
+        loadouts: gameLoadouts(store, raw, id).map(l => ({ ...l, items: l.items.map(x => {
+          const it = byId.get(x.id);
+          if (!it || !x.diff.length) return { id: x.id };
+          const o = item(it, null, x.sockets);
+          return { id: x.id, diff: x.diff.map(d => ({ name: d.name, now: d.now })), plugs: o?.plugs, perks: o?.perks, mods: o?.mods };
+        }) })),
       };
     });
 

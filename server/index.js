@@ -10,10 +10,15 @@ import { updateClarity, attachClarity, clarityVersion } from './clarity.js';
 import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
-import { cleanSessions, checkStorage } from './sessions.js';
-import { rawProfile, buildPlayer, buildOwned, rawCollection } from './player.js';
+import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
+import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
+import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
+import { listBuilds, changeBuilds } from './builds.js';
+import { liveState, decide } from './live.js';
+import { advice } from './advice.js';
+import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
-import { planEquip, runPlan } from './equip.js';
+import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { loadoutsView, loadoutsAction } from './loadouts.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
@@ -208,8 +213,22 @@ async function equipApi(req, res, session, step) {
       armorMods: Object.fromEntries(Object.keys(MOD_CATEGORY).map(k => [k, (Array.isArray(body.armorMods?.[k]) ? body.armorMods[k] : []).map(String).filter(id).slice(0, 3)])),
       tuning: Object.fromEntries(Object.keys(MOD_CATEGORY).filter(k => id(body.tuning?.[k])).map(k => [k, String(body.tuning[k])])),
     };
-    const { steps, problems } = planEquip(store, await rawProfile(session, true), request);
-    s.plan = { id: crypto.randomUUID(), at: Date.now(), request, steps };
+    const slot = (n) => Number.isInteger(n) && n >= 0 && n < 30;
+    if (slot(body.loadout)) request.loadout = body.loadout;
+    else if (slot(body.snapshot?.index)) request.snapshot = { index: body.snapshot.index, hashes: (Array.isArray(body.snapshot.hashes) ? body.snapshot.hashes : []).map(String).filter(id).slice(0, 3) };
+    request.guns = (Array.isArray(body.guns) ? body.guns : []).slice(0, 3).filter(g => id(g?.hash)).map(g => ({ hash: String(g.hash), perks: (Array.isArray(g.perks) ? g.perks : []).map(String).filter(id).slice(0, 10) }));
+    if (Array.isArray(body.pull)) request.pull = body.pull.map(String).filter(k => /^h?\d{1,20}$/.test(k)).slice(0, 30);
+    let ask = request;
+    if (body.undo) {
+      const old = s.undo?.[request.character];
+      if (!old) return send(res, 409, { error: 'Non c\'è un equipaggiamento di prima a cui tornare.' });
+      ask = restoreRequest(request.character, old.worn);
+    }
+    const raw = await rawProfile(session, true);
+    const { steps, problems } = planEquip(store, raw, ask);
+    // Quello che si ha addosso adesso: se il piano lo cambia, ci si può tornare.
+    const worn = steps.some(x => ['equip', 'plug', 'loadout'].includes(x.type)) ? wornState(store, raw, request.character) : null;
+    s.plan = { id: crypto.randomUUID(), at: Date.now(), request: ask, steps, worn };
     return send(res, 200, { id: s.plan.id, demo: !session, steps: steps.map(x => ({ type: x.type, text: x.text })), problems });
   }
   if (s.running) return send(res, 409, { error: 'Sto già equipaggiando una build: aspetta che finisca.' });
@@ -225,7 +244,15 @@ async function equipApi(req, res, session, step) {
       for (const [n] of plan.steps.entries()) { await new Promise(r => setTimeout(r, 150)); line({ step: n, ok: true }); }
       line({ end: true, demo: true });
     } else {
-      const { blocked } = await runPlan(session, plan.steps, (n, r) => line({ step: n, ...r }));
+      let changed = false;
+      const { blocked } = await runPlan(session, plan.steps, (n, r) => {
+        if (r.ok && plan.worn && !changed && ['equip', 'plug', 'loadout'].includes(plan.steps[n].type)) {
+          changed = true;
+          s.undo = { ...s.undo, [plan.request.character]: { at: Date.now(), worn: plan.worn } };
+          saveSessions();
+        }
+        line({ step: n, ...r });
+      });
       // Controllo finale sul profilo vero. Cambiando gli aspetti il gioco può svuotare dei frammenti: si rimettono una volta sola.
       let left = null;
       try {
@@ -238,11 +265,53 @@ async function equipApi(req, res, session, step) {
           left = planEquip(store, await rawProfile(session, true), plan.request).steps;
         }
       } catch { left = null; }
-      line({ end: true, left: left && left.map(x => x.text) });
+      line({ end: true, left: left && left.map(x => x.text), undo: changed });
     }
   } catch (e) {
     line({ end: true, error: e.message });
   } finally {
+    s.running = false;
+    if (session) session.cache = null;
+    res.end();
+  }
+}
+
+// Lucchetti in gioco: prima il piano, poi l'esecuzione (una riga di avanzamento per volta), che si può fermare.
+async function lockApi(req, res, session, step) {
+  const s = session || demoSession, body = await readJson(req);
+  if (step === 'stop') { s.stopLocks = true; return send(res, 200, { ok: true }); }
+  if (step === 'plan') {
+    const ask = { rest: body.rest === true, undo: body.undo === true ? s.lockUndo || [] : null };
+    const steps = planLocks(store, session, await rawProfile(session, true), ask);
+    s.lockPlan = { id: crypto.randomUUID(), at: Date.now(), ask, steps };
+    return send(res, 200, { id: s.lockPlan.id, steps: steps.map(x => ({ id: x.id, lock: x.lock })) });
+  }
+  if (s.running) return send(res, 409, { error: 'Sto già spostando o bloccando qualcosa: aspetta che finisca.' });
+  const plan = s.lockPlan;
+  if (!plan || plan.id !== body.id || Date.now() - plan.at > 10 * 60e3) return send(res, 409, { error: 'Il piano è scaduto: controlla di nuovo cosa cambia.' });
+  s.lockPlan = null; s.running = true; s.stopLocks = false;
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+  const line = (o) => { if (!res.destroyed) res.write(JSON.stringify(o) + '\n'); };
+  const changed = new Map();
+  const go = (steps, from) => runLocks(session, steps, { stopped: () => s.stopLocks, onDone: (x) => { if (x) changed.set(x.id, { id: x.id, lock: !x.lock }); line({ done: x ? changed.size : from }); } });
+  try {
+    let error = await go(plan.steps), left = null;
+    if (session) {
+      // Bungie ogni tanto ne perde qualcuno: si rilegge il profilo e si riprova una volta. Si contano solo quelli del piano confermato.
+      const mine = new Set(plan.steps.map(x => x.id)), again = async () => {
+        await new Promise(r => setTimeout(r, 2000));
+        return planLocks(store, session, await rawProfile(session, true), plan.ask).filter(x => mine.has(x.id));
+      };
+      try {
+        left = await again();
+        if (left.length && !error && !s.stopLocks) { error = await go(left, changed.size); left = await again(); }
+      } catch { left = null; }
+    }
+    line({ end: true, demo: !session, stopped: !!s.stopLocks, error, left: left && left.map(x => x.id) });
+  } catch (e) {
+    line({ end: true, error: e.message });
+  } finally {
+    if (changed.size) s.lockUndo = [...changed.values()];
     s.running = false;
     if (session) session.cache = null;
     res.end();
@@ -259,7 +328,7 @@ async function api(req, res, url) {
     return send(res, 200, await update(q.force === '1'));
   }
   if (parts[0] === 'status') {
-    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
+    return send(res, 200, { ready: !!store, updating: !!updating, phase, error: lastError, sessions: sessionStorage, english: englishCount(), clarity: clarityVersion(), rolls: rollsDate(), compendium: compendiumInfo(), ...(store ? store.meta() : {}) });
   }
   if (parts[0] === 'mcp') return mcpApi(req, res, parts[1]);
   // Giocatore: sessione Bungie oppure, solo in locale, il profilo di prova (DEMO_PROFILE).
@@ -308,6 +377,51 @@ async function api(req, res, url) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
     }
+    // Build salvate sull'account.
+    if (parts[1] === 'builds') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per salvare le build sul tuo account' });
+      if (req.method !== 'POST') return send(res, 200, { builds: listBuilds(session) });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try { return send(res, 200, changeBuilds(session, await readJson(req, 300000))); } catch (e) {
+        if (!e.status) throw e;
+        return send(res, e.status, { error: e.message });
+      }
+    }
+    // Pulizia del deposito: armi da scartare e da tenere sempre.
+    if (parts[1] === 'junk') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per pulire il deposito' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try {
+        if (req.method === 'POST' && ['plan', 'run', 'stop'].includes(parts[2])) return await lockApi(req, res, session, parts[2]);
+        const body = req.method === 'POST' ? await readJson(req, 150000) : null, raw = await rawProfile(session);
+        return send(res, 200, body ? changeMarks(store, session, raw, body) : junkState(store, session, raw));
+      } catch (e) {
+        if (res.headersSent) throw e;
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
+    // Companion: ultimi oggetti ottenuti, e la decisione su uno di loro.
+    if (parts[1] === 'live') {
+      if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per usare il companion' });
+      if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
+      let origin = '';
+      try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+      if (req.method === 'POST' && origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
+      try {
+        if (req.method !== 'POST' && parts[2] === 'advice') return send(res, 200, { demo, ...(await advice(store, session, q.c)) });
+        if (req.method !== 'POST') return send(res, 200, { demo, ...(await liveState(store, session, q.v)) });
+        const s = session || demoSession;
+        if (s.running) return send(res, 409, { error: 'Sto già spostando o bloccando qualcosa: aspetta che finisca.' });
+        return send(res, 200, await decide(store, session, await readJson(req)));
+      } catch (e) {
+        return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
+      }
+    }
     if (parts[1] === 'found') {
       if (!session && !demo) return send(res, 401, { error: 'Accesso necessario' });
       return send(res, 200, foundOf(await rawProfile(session)));
@@ -318,7 +432,7 @@ async function api(req, res, url) {
       try {
         const raw = await rawProfile(session, q.refresh === '1');
         if (parts[1] === 'today') return send(res, 200, { demo, ...(await personalToday(store, session, raw, q.c)) });
-        return send(res, 200, { demo, ...buildPlayer(store, raw) });
+        return send(res, 200, { demo, ...buildPlayer(store, raw), undo: Object.fromEntries(Object.entries((session || demoSession).undo || {}).map(([c, u]) => [c, u.at])) });
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }
@@ -355,6 +469,7 @@ async function api(req, res, url) {
     case 'challenges': return send(res, 200, challengePool(store));
     case 'keywords': return send(res, 200, store.keywords());
     // Builder: sottoclassi ed esotiche di una classe (0 Titano, 1 Cacciatore, 2 Stregone).
+    case 'loadout-looks': return send(res, 200, loadoutLooks(store));
     case 'builder': {
       const cls = Number(q.cls);
       if (![0, 1, 2].includes(cls)) return send(res, 400, { error: 'Classe non valida' });
@@ -368,6 +483,7 @@ async function api(req, res, url) {
         mods: armorMods(store), tuning: tuning(store), artifact: artifact(store),
       });
     }
+    case 'rolls': return send(res, 200, rollsFor(store, Number(parts[1]) || 0) || { combos: [] });
     case 'builder-weapon': {
       const data = builderWeapon(store, parts[1]);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Arma non trovata' });
@@ -534,4 +650,12 @@ if (existing && fs.existsSync(existing.world) && fs.existsSync(existing.catalog)
   console.log(`Manifest locale: ${existing.version}`);
 }
 update().catch(() => {});
+// Roll consigliati: servono i nomi dei perk, quindi dopo il manifest.
+const refreshRolls = async () => {
+  if (!store) return setTimeout(refreshRolls, 20e3).unref();
+  const s = store;
+  try { await updateRolls(s, s.meta().version); await warmRolls(s); } catch (e) { console.log(`Roll consigliati: ${e.message}`); } // manifest cambiato nel frattempo: al prossimo giro
+};
+refreshRolls();
+setInterval(refreshRolls, config.checkIntervalHours * 3600e3).unref();
 setInterval(() => update().catch(() => {}), config.checkIntervalHours * 3600e3);

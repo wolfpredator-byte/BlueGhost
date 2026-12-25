@@ -1,5 +1,7 @@
 // Il mio Guardiano: tre proposte (schermo, cambio classe, costellazione) e la loro fusione, 'me-unito'.
 // Stessa scena a tutto schermo (l'arte della sottoclasse) e stesso flusso sotto; cambia solo il pezzo interattivo.
+import { gradeBadge, gradeWhy } from './roll-grade.js';
+
 const VIEWS = { 'me-schermo': screen, 'me-classi': classes, 'me-stelle': stars, 'me-unito': one };
 export const isGuardianIdea = (v) => v in VIEWS;
 
@@ -115,6 +117,7 @@ function flow(k, c) {
     <section class="gd-cta">
       <a class="gd-btn is-main" href="${builderLinkFor(c)}">Apri questa build nel builder →</a>
       <a class="gd-btn" href="#/me/deposito">Tutti gli oggetti</a>
+      <a class="gd-btn" href="#/me/loadout?p=${c.id}">Loadout</a>
       ${p.demo ? '<span class="gd-demo">Profilo di prova: dati finti generati dal manifest.</span>' : ''}
     </section>
   </div>`;
@@ -125,7 +128,7 @@ function screen(k) {
   const { $app, esc, img, fmt, chars, looks, at, TIER_COLORS } = k;
   const c = chars[at], look = looks[at];
   const slot = (it) => `<a class="gd-slot" href="${k.rollLink(it)}" data-id="${it.instanceId}" ${it.tierType != null ? `style="--tier:${TIER_COLORS[it.tierType]}"` : ''}>
-    <img src="${img(it.icon)}" alt="" loading="lazy"><span><b>${esc(it.name)}</b><small>${esc([it.type, it.element].filter(Boolean).join(' · '))}</small></span></a>`;
+    <img src="${img(it.icon)}" alt="" loading="lazy"><span><b>${esc(it.name)}${gradeBadge(it.grade, esc)}</b><small>${esc([it.type, it.element].filter(Boolean).join(' · '))}</small></span></a>`;
   const all = [...c.weapons, ...c.armor, ...c.extras];
   const sub = c.subclass;
   const intro = `<p class="gd-eyebrow">Sottoclasse</p><h4>${esc(sub?.name || c.className)}</h4>
@@ -155,7 +158,7 @@ function screen(k) {
     const stats = (it.stats || []).filter(s => s.value > 0).slice(0, 6);
     sheet.removeAttribute('data-empty');
     sheet.innerHTML = `<p class="gd-eyebrow">${esc([it.type, it.power ? `◆ ${it.power}` : '', it.masterwork ? 'Capolavoro' : ''].filter(Boolean).join(' · '))}</p>
-      <h4>${esc(it.name)}</h4>
+      <h4>${esc(it.name)}${gradeBadge(it.grade, esc)}</h4>${it.grade ? `<p>${esc(gradeWhy(it.grade))}</p>` : ''}
       <div class="gd-perks">${(it.perks || []).slice(0, 6).map(x => `<span class="gd-perk"><img src="${img(x.icon)}" alt="">${esc(x.name)}</span>`).join('') || (it.set ? `<span class="gd-perk">Set · ${esc(it.set.name)}</span>` : '')}</div>
       ${stats.length ? `<div class="gd-bars">${stats.map(s => `<span>${esc(s.name)}</span><i style="--p:${Math.min(100, s.value)}%"></i><b>${s.value}</b>`).join('')}</div>` : ''}`;
     const my = ++token;
@@ -327,7 +330,7 @@ function one(k) {
   let mode = k.params.get('vista') === 'sottoclasse' ? 'kit' : 'gear';
   const address = () => history.replaceState(history.state, '', `${k.home}?c=${chars[at].id}${mode === 'kit' ? '&vista=sottoclasse' : ''}`);
   const slot = (it, cls = '') => `<a class="gd-slot gd-glass ${cls}" href="${k.rollLink(it)}" data-id="${it.instanceId}" ${it.tierType != null ? `style="--tier:${TIER_COLORS[it.tierType]}"` : ''}>
-    <img src="${img(it.icon)}" alt="" loading="lazy"><span><b>${esc(it.name)}</b><small>${esc([it.type, it.element].filter(Boolean).join(' · '))}</small></span></a>`;
+    <img src="${img(it.icon)}" alt="" loading="lazy"><span><b>${esc(it.name)}${gradeBadge(it.grade, esc)}</b><small>${esc([it.type, it.element].filter(Boolean).join(' · '))}</small></span></a>`;
   const tiles = () => chars.map((c, i) => `<button type="button" class="gd-tile" aria-pressed="${i === at}" data-i="${i}" style="--shot:url('${looks[i].shot}');--tc:${looks[i].el.c}">
     <b>${esc(c.className)}</b><small>◆ ${c.light} · ${esc(c.subclass?.name || '')}</small></button>`).join('');
   const board = (c) => {
@@ -384,7 +387,7 @@ function one(k) {
     root.querySelectorAll('.gd-slot, [data-stat]').forEach(x => x.classList.toggle('is-on', x === el));
     const stats = (it.stats || []).filter(s => s.value > 0).slice(0, 6);
     open(`<p class="gd-eyebrow">${esc([it.type, it.power ? `◆ ${it.power}` : '', it.masterwork ? 'Capolavoro' : ''].filter(Boolean).join(' · '))}</p>
-      <h4>${esc(it.name)}</h4>
+      <h4>${esc(it.name)}${gradeBadge(it.grade, esc)}</h4>${it.grade ? `<p>${esc(gradeWhy(it.grade))}</p>` : ''}
       <div class="gd-perks">${(it.perks || []).slice(0, 8).map(x => `<span class="gd-perk"><img src="${img(x.icon)}" alt="">${esc(x.name)}</span>`).join('') || (it.set ? `<span class="gd-perk">Set · ${esc(it.set.name)}</span>` : '')}</div>
       ${stats.length ? `<div class="gd-bars">${stats.map(s => `<span>${esc(s.name)}</span><i style="--p:${Math.min(100, s.value)}%"></i><b>${s.value}</b>`).join('')}</div>` : ''}`);
     const my = ++token;

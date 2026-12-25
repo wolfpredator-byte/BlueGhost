@@ -8,12 +8,12 @@ const ORDER = ['kinetic', 'energy', 'power', 'helmet', 'arms', 'chest', 'legs', 
 const WEAPONS = new Set(['kinetic', 'energy', 'power']);
 
 export async function viewLoadouts(params, { $app, api, esc, img, postJson, equipFlow, stale }) {
-  $app.innerHTML = '<div class="lo"><div class="lo-hero"><small>Build</small><h1>Dotazioni</h1><p class="muted">Carico le tue dotazioni…</p></div></div>';
+  $app.innerHTML = '<div class="dz"><div class="dz-hero"><small>Build</small><h1>Dotazioni</h1><p class="muted">Carico le tue dotazioni…</p></div></div>';
   let data;
   try { data = await api('me/loadouts'); } catch (e) {
     if (stale()) return;
-    $app.innerHTML = `<div class="lo"><header class="lo-hero"><small>Build</small><h1>Dotazioni</h1>
-      <p>${esc(e.message)}</p><p style="margin-top:16px"><a class="lo-btn" href="#/me">Accedi con Bungie</a></p></header></div>`;
+    $app.innerHTML = `<div class="dz"><header class="dz-hero"><small>Build</small><h1>Dotazioni</h1>
+      <p>${esc(e.message)}</p><p style="margin-top:16px"><a class="dz-btn" href="#/me">Accedi con Bungie</a></p></header></div>`;
     return;
   }
   if (stale()) return;
@@ -22,45 +22,45 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
   const name = (c) => CLASSES[c.classType] || c.className;
 
   // ---------- pezzi ----------
-  const tile = (it, cls2 = '') => !it ? '' : `<a class="lo-it ${it.tier === 6 ? 'ex' : ''} ${cls2} ${it.missing ? 'gone' : ''} ${!it.missing && it.where && it.where !== char.id ? 'far' : ''}"
+  const tile = (it, cls2 = '') => !it ? '' : `<a class="dz-it ${it.tier === 6 ? 'ex' : ''} ${cls2} ${it.missing ? 'gone' : ''} ${!it.missing && it.where && it.where !== char.id ? 'far' : ''}"
     href="#/d/${ITEM}/${it.hash}" title="${esc(it.name)}${it.missing ? ' · non è più tra i tuoi oggetti' : it.where === 'vault' ? ' · nel deposito' : it.where && it.where !== char.id ? ' · su un altro personaggio' : ''}">
     <img src="${img(it.icon)}" alt="${esc(it.name)}" loading="lazy">${it.watermark ? `<img class="wm" src="${img(it.watermark)}" alt="">` : ''}</a>`;
   const sorted = (items) => [...items].sort((a, b) => ORDER.indexOf(a.slot) - ORDER.indexOf(b.slot));
 
   // ---------- testata ----------
-  const hero = () => `<header class="lo-hero" style="--emb:url('${img(char.emblem)}')">
-    <div class="lo-top"><div><small>Build · Dotazioni</small><h1>Dotazioni</h1>
+  const hero = () => `<header class="dz-hero" style="--emb:url('${img(char.emblem)}')">
+    <div class="dz-top"><div><small>Build · Dotazioni</small><h1>Dotazioni</h1>
       <p>Salva le combinazioni di armi, armature, sottoclasse e mod che usi, ritrovale su ogni dispositivo ed equipaggiale con un clic. In alto i 10 slot del gioco del personaggio scelto.</p></div>
-      <div class="lo-chars" role="group" aria-label="Personaggio">${data.characters.map(c => `<button type="button" class="lo-char" data-char="${c.id}" aria-pressed="${c.id === char.id}" style="--emb:url('${img(c.emblem)}')"><b>${esc(name(c))}</b><span>◆ ${c.light}</span></button>`).join('')}</div></div>
-    ${data.demo ? '<p class="lo-demo">Profilo di prova: le dotazioni si salvano davvero, ma equipaggiare simula soltanto i passi.</p>' : ''}</header>`;
+      <div class="dz-chars" role="group" aria-label="Personaggio">${data.characters.map(c => `<button type="button" class="dz-char" data-char="${c.id}" aria-pressed="${c.id === char.id}" style="--emb:url('${img(c.emblem)}')"><b>${esc(name(c))}</b><span>◆ ${c.light}</span></button>`).join('')}</div></div>
+    ${data.demo ? '<p class="dz-demo">Profilo di prova: le dotazioni si salvano davvero, ma equipaggiare simula soltanto i passi.</p>' : ''}</header>`;
 
   // ---------- slot del gioco ----------
   const game = () => {
     const slots = data.game[char.id] || [];
     const g = slots[slot];
-    return `<section class="lo-game" aria-labelledby="loGameT"><h2 id="loGameT">Nel gioco <small>i ${slots.length} slot di ${esc(name(char))}</small></h2>
-      <div class="lo-slots">${slots.map(s => `<div><button type="button" class="lo-slot ${s.empty ? 'empty' : ''}" data-slot="${s.index}" aria-pressed="${s.index === slot}" aria-label="Slot ${s.index + 1}${s.name ? `: ${esc(s.name)}` : ', vuoto'}">
-        ${s.color ? `<img class="lo-col" src="${img(s.color)}" alt="">` : ''}${s.icon ? `<img class="lo-ico" src="${img(s.icon)}" alt="">` : ''}<span class="lo-slot-n">${s.index + 1}</span></button>
-        <span class="lo-slot-l ${s.empty ? 'muted' : ''}">${s.empty ? 'Vuoto' : esc(s.name || `Slot ${s.index + 1}`)}</span></div>`).join('')}</div>
-      ${g ? `<div class="lo-detail">
-        <div class="lo-detail-badge">${g.color ? `<img src="${img(g.color)}" alt="">` : ''}${g.icon ? `<img src="${img(g.icon)}" alt="">` : ''}</div>
+    return `<section class="dz-game" aria-labelledby="loGameT"><h2 id="loGameT">Nel gioco <small>i ${slots.length} slot di ${esc(name(char))}</small></h2>
+      <div class="dz-slots">${slots.map(s => `<div><button type="button" class="dz-slot ${s.empty ? 'empty' : ''}" data-slot="${s.index}" aria-pressed="${s.index === slot}" aria-label="Slot ${s.index + 1}${s.name ? `: ${esc(s.name)}` : ', vuoto'}">
+        ${s.color ? `<img class="dz-col" src="${img(s.color)}" alt="">` : ''}${s.icon ? `<img class="dz-ico" src="${img(s.icon)}" alt="">` : ''}<span class="dz-slot-n">${s.index + 1}</span></button>
+        <span class="dz-slot-l ${s.empty ? 'muted' : ''}">${s.empty ? 'Vuoto' : esc(s.name || `Slot ${s.index + 1}`)}</span></div>`).join('')}</div>
+      ${g ? `<div class="dz-detail">
+        <div class="dz-detail-badge">${g.color ? `<img src="${img(g.color)}" alt="">` : ''}${g.icon ? `<img src="${img(g.icon)}" alt="">` : ''}</div>
         <div><h3>${g.empty ? `Slot ${g.index + 1} vuoto` : esc(g.name || `Slot ${g.index + 1}`)}</h3>
-          ${g.empty ? '<p class="muted" style="margin:0">Salvaci quello che il personaggio ha addosso adesso.</p>' : `<div class="lo-row">${sorted(g.items.filter(i => i.slot !== 'subclass')).map(i => tile(i, 'sm')).join('')}${g.items.filter(i => i.slot === 'subclass').map(i => tile(i, 'sm sub')).join('')}</div>`}</div>
-        <div class="lo-acts">${g.empty ? '' : '<button type="button" class="lo-btn" data-g="equip">Equipaggia in gioco</button><button type="button" class="lo-mini" data-g="copy">Copia tra le mie</button>'}
-          <button type="button" class="lo-mini" data-g="pick">${g.empty ? 'Salva qui quello che indosso' : 'Sovrascrivi con quello che indosso'}</button></div>
+          ${g.empty ? '<p class="muted" style="margin:0">Salvaci quello che il personaggio ha addosso adesso.</p>' : `<div class="dz-row">${sorted(g.items.filter(i => i.slot !== 'subclass')).map(i => tile(i, 'sm')).join('')}${g.items.filter(i => i.slot === 'subclass').map(i => tile(i, 'sm sub')).join('')}</div>`}</div>
+        <div class="dz-acts">${g.empty ? '' : '<button type="button" class="dz-btn" data-g="equip">Equipaggia in gioco</button><button type="button" class="dz-mini" data-g="copy">Copia tra le mie</button>'}
+          <button type="button" class="dz-mini" data-g="pick">${g.empty ? 'Salva qui quello che indosso' : 'Sovrascrivi con quello che indosso'}</button></div>
         ${picking ? picker(g) : ''}
-        <p class="lo-msg" id="loGameMsg" aria-live="polite" style="grid-column:1/-1;margin:0"></p></div>` : ''}</section>`;
+        <p class="dz-msg" id="loGameMsg" aria-live="polite" style="grid-column:1/-1;margin:0"></p></div>` : ''}</section>`;
   };
   // Nome, colore e icona dello slot, scelti tra quelli che il gioco permette.
   let pick = {};
   const picker = (g) => {
     const ch = data.choices;
     pick = { nameHash: pick.nameHash || (g.nameHash !== '0' ? g.nameHash : ch.names[0]?.hash), colorHash: pick.colorHash || (g.colorHash !== '0' ? g.colorHash : ch.colors[0]?.hash), iconHash: pick.iconHash || (g.iconHash !== '0' ? g.iconHash : ch.icons[0]?.hash) };
-    return `<div class="lo-pick">
-      <div class="lo-pick-row"><b>Nome</b><select id="loPickName">${ch.names.map(n => `<option value="${n.hash}" ${n.hash === pick.nameHash ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
-      <div class="lo-pick-row"><b>Colore</b>${ch.colors.map(c => `<button type="button" class="lo-sw" data-pk="colorHash" data-h="${c.hash}" aria-pressed="${c.hash === pick.colorHash}"><img src="${img(c.image)}" alt=""></button>`).join('')}</div>
-      <div class="lo-pick-row"><b>Icona</b>${ch.icons.map(c => `<button type="button" class="lo-sw ic" data-pk="iconHash" data-h="${c.hash}" aria-pressed="${c.hash === pick.iconHash}"><img src="${img(c.image)}" alt=""></button>`).join('')}</div>
-      <div class="lo-acts"><button type="button" class="lo-btn" data-g="save">Salva nello slot ${g.index + 1}</button><button type="button" class="lo-mini" data-g="cancel">Annulla</button>
+    return `<div class="dz-pick">
+      <div class="dz-pick-row"><b>Nome</b><select id="loPickName">${ch.names.map(n => `<option value="${n.hash}" ${n.hash === pick.nameHash ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
+      <div class="dz-pick-row"><b>Colore</b>${ch.colors.map(c => `<button type="button" class="dz-sw" data-pk="colorHash" data-h="${c.hash}" aria-pressed="${c.hash === pick.colorHash}"><img src="${img(c.image)}" alt=""></button>`).join('')}</div>
+      <div class="dz-pick-row"><b>Icona</b>${ch.icons.map(c => `<button type="button" class="dz-sw ic" data-pk="iconHash" data-h="${c.hash}" aria-pressed="${c.hash === pick.iconHash}"><img src="${img(c.image)}" alt=""></button>`).join('')}</div>
+      <div class="dz-acts"><button type="button" class="dz-btn" data-g="save">Salva nello slot ${g.index + 1}</button><button type="button" class="dz-mini" data-g="cancel">Annulla</button>
         <small class="muted">Il gioco salva quello che ${esc(name(char))} ha addosso in questo momento, con aspetti, frammenti e mod.</small></div></div>`;
   };
 
@@ -82,33 +82,33 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     const gone = items.filter(i => i.missing).length;
     const mine = data.characters.filter(c => c.classType === l.classType || l.classType === 3);
     const plugs = (l.subclass?.plugs || []).filter(p => /aspect|fragment|super/i.test(p.cat));
-    return `<article class="lo-card" data-id="${l.id}" data-el="${elementOf(l.subclass)}">
-      <div class="lo-card-h">${l.subclass ? `<img src="${img(l.subclass.icon)}" alt="">` : '<span></span>'}
+    return `<article class="dz-card" data-id="${l.id}" data-el="${elementOf(l.subclass)}">
+      <div class="dz-card-h">${l.subclass ? `<img src="${img(l.subclass.icon)}" alt="">` : '<span></span>'}
         <div><h3>${esc(l.name)}</h3><small>${esc(CLASSES[l.classType] || '')}${l.subclass ? ` · ${esc(l.subclass.name)}` : ''} · ${new Date(l.updated).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</small></div></div>
-      ${items.length ? `<div class="lo-gear"><div class="lo-row">${guns.map(i => tile(i)).join('') || '<span class="muted">Nessuna arma</span>'}</div><div class="lo-row">${armor.map(i => tile(i, 'sm')).join('') || '<span class="muted">Nessuna armatura</span>'}</div></div>` : '<p class="muted" style="margin:0">Solo sottoclasse e mod: nessun pezzo salvato.</p>'}
+      ${items.length ? `<div class="dz-gear"><div class="dz-row">${guns.map(i => tile(i)).join('') || '<span class="muted">Nessuna arma</span>'}</div><div class="dz-row">${armor.map(i => tile(i, 'sm')).join('') || '<span class="muted">Nessuna armatura</span>'}</div></div>` : '<p class="muted" style="margin:0">Solo sottoclasse e mod: nessun pezzo salvato.</p>'}
       ${statStrip(l)}
-      ${plugs.length || l.modList.length ? `<div class="lo-plugs">${plugs.map(p => `<img class="lo-plug round" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}">`).join('')}${l.modList.map(m => `<img class="lo-plug" src="${img(m.icon)}" alt="${esc(m.name)}" title="${esc(m.name)}">`).join('')}</div>` : ''}
-      ${l.notes ? `<p class="lo-notes">${esc(l.notes)}</p>` : ''}
-      ${gone ? `<p class="lo-warn" style="margin:0">${gone === 1 ? 'Un pezzo non è' : `${gone} pezzi non sono`} più tra i tuoi oggetti.</p>` : ''}
-      ${l.issues?.obsolete ? `<p class="lo-warn" style="margin:0">${l.issues.obsolete === 1 ? 'Una mod non si può' : `${l.issues.obsolete} mod non si possono`} più inserire in quello slot.</p>` : ''}
-      ${l.issues?.upgrade?.length ? `<p class="lo-warn" style="margin:0">Da potenziare per avere energia a sufficienza: ${l.issues.upgrade.map(esc).join(', ')}.</p>` : ''}
+      ${plugs.length || l.modList.length ? `<div class="dz-plugs">${plugs.map(p => `<img class="dz-plug round" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}">`).join('')}${l.modList.map(m => `<img class="dz-plug" src="${img(m.icon)}" alt="${esc(m.name)}" title="${esc(m.name)}">`).join('')}</div>` : ''}
+      ${l.notes ? `<p class="dz-notes">${esc(l.notes)}</p>` : ''}
+      ${gone ? `<p class="dz-warn" style="margin:0">${gone === 1 ? 'Un pezzo non è' : `${gone} pezzi non sono`} più tra i tuoi oggetti.</p>` : ''}
+      ${l.issues?.obsolete ? `<p class="dz-warn" style="margin:0">${l.issues.obsolete === 1 ? 'Una mod non si può' : `${l.issues.obsolete} mod non si possono`} più inserire in quello slot.</p>` : ''}
+      ${l.issues?.upgrade?.length ? `<p class="dz-warn" style="margin:0">Da potenziare per avere energia a sufficienza: ${l.issues.upgrade.map(esc).join(', ')}.</p>` : ''}
       <footer>${mine.length ? `${mine.length > 1 ? `<select data-who aria-label="Personaggio">${mine.map(c => `<option value="${c.id}" ${c.id === char.id ? 'selected' : ''}>${esc(name(c))} ◆ ${c.light}</option>`).join('')}</select>` : ''}
-        <button type="button" class="lo-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}
-        <span class="sp"></span>${l.q ? `<a class="lo-mini" href="${esc(builderLink(l, '&v=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="lo-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
-        <button type="button" class="lo-mini" data-a="edit">Modifica</button><button type="button" class="lo-mini" data-a="dup">Duplica</button>${l.q ? '<button type="button" class="lo-mini" data-a="copyedit">Copia e modifica</button>' : ''}
-        <button type="button" class="lo-mini danger" data-a="del">Elimina</button></footer>
-      <div class="lo-out"></div></article>`;
+        <button type="button" class="dz-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}
+        <span class="sp"></span>${l.q ? `<a class="dz-mini" href="${esc(builderLink(l, '&v=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="dz-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
+        <button type="button" class="dz-mini" data-a="edit">Modifica</button><button type="button" class="dz-mini" data-a="dup">Duplica</button>${l.q ? '<button type="button" class="dz-mini" data-a="copyedit">Copia e modifica</button>' : ''}
+        <button type="button" class="dz-mini danger" data-a="del">Elimina</button></footer>
+      <div class="dz-out"></div></article>`;
   };
   // Le sei statistiche: armature, più mod da +10 e frammenti. La barra arriva a 200, il massimo del gioco.
   const statStrip = (l) => {
     const t = l.totals;
     if (!t) return '';
     const sum = t.values.reduce((a, v) => a + v, 0);
-    return `<div class="lo-stats" aria-label="Statistiche">${data.stats.map((st, i) => {
+    return `<div class="dz-stats" aria-label="Statistiche">${data.stats.map((st, i) => {
       const v = t.values[i], extra = v - t.armor[i];
-      return `<span class="lo-st" title="${esc(st.name)}: ${t.armor[i]} dalle armature${extra ? `, ${extra > 0 ? '+' : ''}${extra} da mod e frammenti` : ''}">
+      return `<span class="dz-st" title="${esc(st.name)}: ${t.armor[i]} dalle armature${extra ? `, ${extra > 0 ? '+' : ''}${extra} da mod e frammenti` : ''}">
         <img src="${img(st.icon)}" alt="${esc(st.name)}"><b>${v}</b><i style="--p:${Math.max(0, Math.min(v, 200)) / 2}%"></i></span>`;
-    }).join('')}<span class="lo-tot"><b>${sum}</b><small>totale${t.pieces < 5 ? ` · ${t.pieces} di 5 pezzi` : ''}</small></span></div>`;
+    }).join('')}<span class="dz-tot"><b>${sum}</b><small>totale${t.pieces < 5 ? ` · ${t.pieces} di 5 pezzi` : ''}</small></span></div>`;
   };
   const mineList = () => {
     const base = data.saved.filter(matches), list = base.filter(l => !issue || ISSUES.find(x => x[0] === issue)[2](l)).sort(SORTS[sort][1]);
@@ -116,24 +116,24 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     const groups = new Map();
     for (const l of list) { const t = tagOf(l); groups.set(t, [...(groups.get(t) || []), l]); }
     const ordered = [...groups].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0]));
-    const analysis = `<div class="lo-issues">${ISSUES.map(([k, label, f]) => { const n = base.filter(l => f(l)).length; return n || issue === k ? `<button type="button" class="lo-issue" data-issue="${k}" aria-pressed="${issue === k}">⚠ ${label} (${n})</button>` : ''; }).join('')}
+    const analysis = `<div class="dz-issues">${ISSUES.map(([k, label, f]) => { const n = base.filter(l => f(l)).length; return n || issue === k ? `<button type="button" class="dz-issue" data-issue="${k}" aria-pressed="${issue === k}">⚠ ${label} (${n})</button>` : ''; }).join('')}
       <small class="muted">${base.length === 1 ? 'Analizzata 1 dotazione' : `Analizzate ${base.length} dotazioni`}. Usa un #hashtag nel nome o nelle note per raggrupparle.</small>
-      <span class="sp"></span><label class="lo-sort">Ordina per <select id="loSort">${Object.entries(SORTS).map(([k, [l]]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+      <span class="sp"></span><label class="dz-sort">Ordina per <select id="loSort">${Object.entries(SORTS).map(([k, [l]]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
     const chips = [['mine', esc(name(char))], ['all', 'Tutte'], ...[0, 1, 2].filter(c => c !== char.classType).map(c => [String(c), CLASSES[c]])];
-    return `<section class="lo-mine" aria-labelledby="loMineT">
-      <div class="lo-bar"><h2 id="loMineT">Le mie dotazioni <small>${data.saved.length}</small></h2>
+    return `<section class="dz-mine" aria-labelledby="loMineT">
+      <div class="dz-bar"><h2 id="loMineT">Le mie dotazioni <small>${data.saved.length}</small></h2>
         <input type="search" id="loFind" placeholder="Cerca per nome, pezzo, mod o nota" value="${esc(q)}" aria-label="Cerca tra le dotazioni">
-        ${chips.map(([k, l]) => `<button type="button" class="lo-chip" data-cls="${k}" aria-pressed="${cls === k}">${l}</button>`).join('')}
-        <span class="sp"></span><a class="lo-btn ghost" href="#/b?c=${char.classType}">Crea nel Builder</a><button type="button" class="lo-btn" id="loSnap">Salva quello che indosso</button></div>
-      <p class="lo-msg" id="loMsg" aria-live="polite"></p>
+        ${chips.map(([k, l]) => `<button type="button" class="dz-chip" data-cls="${k}" aria-pressed="${cls === k}">${l}</button>`).join('')}
+        <span class="sp"></span><a class="dz-btn ghost" href="#/b?c=${char.classType}">Crea nel Builder</a><button type="button" class="dz-btn" id="loSnap">Salva quello che indosso</button></div>
+      <p class="dz-msg" id="loMsg" aria-live="polite"></p>
       ${analysis}
-      ${list.length ? ordered.map(([t, ls]) => `${t || ordered.length > 1 ? `<h3 class="lo-tag">${t ? `#${esc(t)}` : 'Senza hashtag'} <small>${ls.length}</small></h3>` : ''}<div class="lo-grid">${ls.map(card).join('')}</div>`).join('') : `<div class="lo-empty">${data.saved.length ? 'Nessuna dotazione corrisponde.' : `Non hai ancora dotazioni salvate. Premi <b>Salva quello che indosso</b>, copia uno slot del gioco o salvane una dal Builder.`}</div>`}</section>`;
+      ${list.length ? ordered.map(([t, ls]) => `${t || ordered.length > 1 ? `<h3 class="dz-tag">${t ? `#${esc(t)}` : 'Senza hashtag'} <small>${ls.length}</small></h3>` : ''}<div class="dz-grid">${ls.map(card).join('')}</div>`).join('') : `<div class="dz-empty">${data.saved.length ? 'Nessuna dotazione corrisponde.' : `Non hai ancora dotazioni salvate. Premi <b>Salva quello che indosso</b>, copia uno slot del gioco o salvane una dal Builder.`}</div>`}</section>`;
   };
 
   // ---------- disegno e comandi ----------
   const draw = () => {
-    $app.innerHTML = `<div class="lo">${hero()}${game()}${mineList()}</div>`;
-    const root = $app.querySelector('.lo');
+    $app.innerHTML = `<div class="dz">${hero()}${game()}${mineList()}</div>`;
+    const root = $app.querySelector('.dz');
     root.onclick = onClick; root.oninput = onInput;
     const keepFocus = document.activeElement?.id;
     if (keepFocus) document.getElementById(keepFocus)?.focus();
@@ -144,7 +144,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     draw();
     if (msg) say(msg, true);
   };
-  const say = (text, ok, id = 'loMsg') => { const p = document.getElementById(id); if (p) { p.textContent = text; p.className = `lo-msg ${ok ? 'ok' : 'no'}`; } };
+  const say = (text, ok, id = 'loMsg') => { const p = document.getElementById(id); if (p) { p.textContent = text; p.className = `dz-msg ${ok ? 'ok' : 'no'}`; } };
   const act = async (body) => {
     const res = await postJson('me/loadouts', body), out = await res.json();
     if (!res.ok) throw new Error(out.error);
@@ -157,7 +157,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     if (t.dataset.slot) { slot = Number(t.dataset.slot); picking = false; pick = {}; return draw(); }
     if (t.dataset.cls) { cls = t.dataset.cls; return draw(); }
     if (t.dataset.issue) { issue = issue === t.dataset.issue ? '' : t.dataset.issue; return draw(); }
-    if (t.dataset.pk) { pick[t.dataset.pk] = t.dataset.h; t.parentElement.querySelectorAll('.lo-sw').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
+    if (t.dataset.pk) { pick[t.dataset.pk] = t.dataset.h; t.parentElement.querySelectorAll('.dz-sw').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
     if (t.dataset.g) {
       const g = t.dataset.g;
       if (g === 'pick') { picking = true; return draw(); }
@@ -181,9 +181,9 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
       catch (err) { say(err.message, false); t.disabled = false; }
       return;
     }
-    const cardEl = t.closest('.lo-card');
+    const cardEl = t.closest('.dz-card');
     if (!cardEl || !t.dataset.a) return;
-    const l = data.saved.find(x => x.id === cardEl.dataset.id), out = cardEl.querySelector('.lo-out');
+    const l = data.saved.find(x => x.id === cardEl.dataset.id), out = cardEl.querySelector('.dz-out');
     try {
       switch (t.dataset.a) {
         case 'equip': {
@@ -192,9 +192,9 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
             armorMods: l.armorMods || {}, mods: l.mods || [], tuning: {} });
         }
         case 'edit':
-          out.innerHTML = `<form class="lo-edit"><input name="name" value="${esc(l.name)}" maxlength="60" aria-label="Nome" required>
+          out.innerHTML = `<form class="dz-edit"><input name="name" value="${esc(l.name)}" maxlength="60" aria-label="Nome" required>
             <textarea name="notes" maxlength="1000" placeholder="Note: per cosa la usi, cosa ricordarti…" aria-label="Note">${esc(l.notes || '')}</textarea>
-            <div class="lo-acts"><button class="lo-btn">Salva</button><button type="button" class="lo-mini" data-a="close">Annulla</button></div></form>`;
+            <div class="dz-acts"><button class="dz-btn">Salva</button><button type="button" class="dz-mini" data-a="close">Annulla</button></div></form>`;
           out.querySelector('input').focus();
           out.querySelector('form').onsubmit = async (ev) => {
             ev.preventDefault();
@@ -215,7 +215,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     if (e.target.id === 'loSort') { sort = e.target.value; return draw(); }
     if (e.target.id !== 'loFind') return;
     q = e.target.value.trim().toLowerCase();
-    const grid = $app.querySelector('.lo-mine');
+    const grid = $app.querySelector('.dz-mine');
     grid.outerHTML = mineList();
     const f = document.getElementById('loFind'); f.focus(); f.setSelectionRange(f.value.length, f.value.length);
   }

@@ -2,7 +2,7 @@ import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
 import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
 import { ownedIn } from './collections-mode.js';
 import { viewMint, viewBoard } from './world-pages.js';
-import { viewLoadouts } from './loadouts.js';
+import { viewLoadouts as viewDotazioni } from './loadouts.js';
 import { applyBuilderLook, BUILDER_LOOKS } from './builder-idee.js';
 import { viewList } from './weapons-lists.js';
 import { viewArmorPiece } from './armor-piece.js';
@@ -23,7 +23,11 @@ import { createLibrary } from './lore.js';
 import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
+import { gradeBadge } from './roll-grade.js';
 import { viewVaultPage } from './vault.js';
+import { viewCleanup } from './cleanup.js';
+import { viewLoadouts, UNDO } from './loadout.js';
+import { viewCompanion } from './companion.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
 const BNET = 'https://www.bungie.net';
@@ -646,13 +650,13 @@ const ago = (iso) => {
   return m < 60 ? `${m} min fa` : m < 1440 ? (h === 1 ? "un'ora fa" : `${h} ore fa`) : d === 1 ? 'ieri' : `${d} giorni fa`;
 };
 // Link alla pagina dell'oggetto con i plug che hai davvero: il calcolatore li mostra come combinazione scelta.
-const rollLink = (it) => defLink(ITEM_TBL, it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(p => `${p.i}:${p.hash}`).join(',')}` : '');
+const rollLink = (it) => defLink(ITEM_TBL, it.hash) + (it.plugs?.length ? `?r=${it.plugs.map(p => `${p.i}:${p.hash}`).join(',')}${it.alt?.length ? `&v=${it.alt.map(x => x.hash).join('.')}` : ''}` : '');
 const ownedTitle = (it) => [it.name, it.type, it.power ? `Potere ${it.power}` : '', it.element, it.masterwork ? 'Capolavoro' : '', it.crafted ? 'Forgiata' : ''].filter(Boolean).join(' · ');
 
 function ownedCard(it, opt = {}) {
   const tierColor = it.tierType != null ? TIER_COLORS[it.tierType] : null;
   return `<a class="card owned" href="${rollLink(it)}" title="${esc(ownedTitle(it))}" ${tierColor ? `style="--tier:${tierColor}"` : ''}>
-    ${icon(it)}<span class="card-t"><b>${esc(it.name)}</b>
+    ${icon(it)}<span class="card-t"><b>${esc(it.name)}${gradeBadge(it.grade, esc)}</b>
     <small>${esc([it.type, it.power ? `◆ ${it.power}` : '', it.element, it.masterwork ? 'Capolavoro' : '', opt.where].filter(Boolean).join(' · '))}</small>
     ${it.perks?.length ? `<span class="perk-icons">${it.perks.slice(0, opt.perks || 8).map(p => `<img class="ic xs" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy">`).join('')}</span>` : ''}</span></a>`;
 }
@@ -702,6 +706,9 @@ function meHeader(p, active) {
     <nav class="tabs">
       <a href="#/me" class="${active === 'me' ? 'on' : ''}">Personaggi</a>
       <a href="#/me/deposito" class="${active === 'vault' ? 'on' : ''}">Tutti gli oggetti</a>
+      <a href="#/me/companion">Companion</a>
+      <a href="#/me/pulizia">Pulizia</a>
+      <a href="#/me/loadout">Loadout</a>
     </nav>
     <span class="me-actions">
       <button class="btn-sm" id="meRefresh">Aggiorna</button>
@@ -763,13 +770,60 @@ async function viewMe(params) {
 // Tutti gli oggetti: il deposito e quello che hanno addosso i personaggi (vault.js). I filtri stanno nell'indirizzo.
 const SLOT_LABEL = { kinetic: 'Cinetiche', energy: 'Energetiche', power: 'Pesanti', helmet: 'Elmi', arms: 'Guanti', chest: 'Corazze', legs: 'Gambali', classItem: 'Oggetti di classe' };
 
+// Loadout: build salvate sull'account e dotazioni del gioco (loadout.js).
+async function viewLoadoutPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq;
+  const [p, builds] = await Promise.all([loadProfile(), accountBuilds()]);
+  if (seq !== routeSeq) return;
+  viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, builds, changeBuilds, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), equipFlow,
+    reload: async (fresh) => { if (fresh) await loadProfile(true); route(); }, stale: () => seq !== routeSeq });
+}
+
+// Companion (companion.js): loadout e oggetti appena ottenuti, da tenere aperto mentre si gioca.
+async function viewCompanionPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq, [p, builds] = await Promise.all([loadProfile(), accountBuilds()]), first = await api('me/live');
+  if (seq !== routeSeq) return;
+  const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
+  viewCompanion(p, first, { $app, esc, img, defLink, api, post, send: sendLines, builds, equipFlow, who: ME.user?.name || 'prova' });
+}
+
 async function viewVault(params) {
   if (!ME) await loadMe();
   if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
   const seq = routeSeq;
-  const p = await loadProfile();
+  const [p, junk] = await Promise.all([loadProfile(), api('me/junk').catch(() => null)]);
   if (seq !== routeSeq) return;
-  viewVaultPage(p, params, { $app, esc, img, fmt, defLink, onRefresh: async () => { await loadProfile(true); route(); } });
+  viewVaultPage(p, params, { $app, marks: junk?.marks || {}, esc, img, fmt, defLink, equipFlow, onRefresh: async () => { await loadProfile(true); route(); } });
+}
+
+// Risposta che arriva una riga JSON alla volta.
+async function sendLines(path, body, onLine) {
+  const res = await postJson(path, body);
+  if (!res.ok) throw new Error((await res.json()).error);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (let done = false; !done;) {
+    const r = await reader.read();
+    done = r.done;
+    buf += dec.decode(r.value, { stream: !done });
+    const lines = buf.split('\n');
+    buf = done ? '' : lines.pop();
+    for (const l of lines) if (l.trim()) onLine(JSON.parse(l));
+  }
+}
+
+// Pulizia del deposito (cleanup.js): armi e armature da scartare in base a voto, livello, statistiche e filtri.
+async function viewCleanupPage(params) {
+  if (!ME) await loadMe();
+  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
+  const seq = routeSeq, p = await loadProfile(), first = await api('me/junk');
+  if (seq !== routeSeq) return;
+  const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
+  viewCleanup(p, params, { $app, esc, img, defLink, first, post, send: sendLines, localBuilds: savedBuilds(), onRefresh: async () => { await loadProfile(true); route(); } });
 }
 
 // ---------- cosa faccio oggi (home) ----------
@@ -860,12 +914,13 @@ function buildPieces(profile, cls, ids, exoticNames, guns = [], prefer = () => 0
 
 // Quanti dei perk scelti ha la tua copia (per nome: la versione migliorata vale come quella base).
 const gunPerks = (g) => g.columns.map(c => c.plugs.find(p => p.hash === g.sel.get(c.i))).filter(Boolean);
-const perkMatch = (g, it) => gunPerks(g).filter(p => it.perks?.some(x => x.name === p.name)).length;
+// Contano anche i perk che la copia ha ma non sono attivi: si attivano equipaggiando la build.
+const perkMatch = (g, it) => gunPerks(g).filter(p => [...(it.perks || []), ...(it.alt || [])].some(x => x.name === p.name)).length;
 
 const postJson = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // Prima il piano, poi la conferma: finché non si preme "Equipaggia adesso" non si sposta niente.
-async function equipFlow(out, request) {
+async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto equipaggiando…', done = 'Build equipaggiata', same = 'Hai già addosso tutta la build: non c\'è niente da cambiare.', note = 'Aspetti, frammenti e mod che sostituisci restano tuoi.', place = true } = {}) {
   out.innerHTML = '<p class="muted">Controllo dove sono i pezzi…</p>';
   let plan;
   try {
@@ -875,14 +930,14 @@ async function equipFlow(out, request) {
   } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   out.innerHTML = `${plan.problems.length ? `<h4>Non si può fare da qui</h4><ul class="syn">${plan.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
     ${plan.steps.length ? `<h4>Cosa cambia</h4><ol class="equip-steps">${plan.steps.map(s => `<li><span>${esc(s.text)}</span> <small></small></li>`).join('')}</ol>
-      <p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. Aspetti, frammenti e mod che sostituisci restano tuoi.</p>
-      <p><button type="button" class="btn" data-run>Equipaggia adesso</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
-    : plan.problems.length ? '' : '<p>Hai già addosso tutta la build: non c\'è niente da cambiare.</p>'}<div data-end aria-live="polite"></div>`;
+      ${place ? `<p class="muted">Il personaggio deve essere in orbita, in uno spazio sociale o fuori dal gioco. ${note}</p>` : ''}
+      <p><button type="button" class="btn" data-run>${go}</button> <button type="button" class="btn" data-cancel>Annulla</button></p>`
+    : plan.problems.length ? '' : `<p>${same}</p>`}<div data-end aria-live="polite"></div>`;
   const run = out.querySelector('[data-run]'), cancel = out.querySelector('[data-cancel]'), end = out.querySelector('[data-end]');
   if (!run) return;
   cancel.onclick = () => { out.innerHTML = ''; };
   run.onclick = async () => {
-    run.disabled = true; cancel.hidden = true; run.textContent = 'Sto equipaggiando…';
+    run.disabled = true; cancel.hidden = true; run.textContent = busy;
     const rows = [...out.querySelectorAll('.equip-steps li')];
     let bad = 0, last = null;
     const read = (line) => {
@@ -912,7 +967,11 @@ async function equipFlow(out, request) {
       end.innerHTML = last.demo ? '<p>Profilo di prova: ho solo simulato i passi, non si è spostato niente.</p>'
         : last.left == null ? '<p>Passi finiti, ma non sono riuscito a rileggere il profilo: controlla in gioco.</p>'
         : last.left.length ? `<p><b>${bad ? 'Non tutto è riuscito.' : 'Bungie risulta ancora indietro su qualche pezzo.'}</b> Manca ancora:</p><ul class="syn">${last.left.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="muted">Se in gioco è già a posto, è solo il profilo di Bungie che si aggiorna in ritardo.</p>`
-        : '<p><b>Build equipaggiata</b>, controllata sul tuo profilo.</p>';
+        : `<p><b>${done}</b>: ho controllato sul tuo profilo.</p>`;
+      if (last.undo) {
+        end.insertAdjacentHTML('beforeend', '<p><button type="button" class="btn" data-undo>Torna a com\'era</button></p>');
+        end.querySelector('[data-undo]').onclick = () => equipFlow(out, { character: request.character, undo: true }, UNDO);
+      }
     } catch (e) { end.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
     run.hidden = true;
   };
@@ -930,6 +989,19 @@ const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
 const STAT_MOD_COST = 3, ARMOR_ENERGY = 10; // mod da +10; energia di un'armatura potenziata al massimo (11 al livello 5)
 const SAVED_KEY = 'bg-builds';
 const savedBuilds = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } };
+
+// Con l'accesso le build stanno sull'account; senza, in questo browser.
+const accountBuilds = async () => {
+  const res = await fetch('/api/me/builds'), data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data.builds;
+};
+async function changeBuilds(body) {
+  const res = await postJson('me/builds', body), data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  if (data.skipped) throw new Error(`${data.skipped} build non ci stavano: il massimo è 100.`);
+  return data.builds;
+}
 
 async function profileOrNull() {
   if (!ME) await loadMe();
@@ -1114,7 +1186,8 @@ async function viewBuilder(params, look = '', base = '') {
   const statOrder = /^[0-5]{6}$/.test(params.get('o') || '') && new Set(params.get('o')).size === 6 ? [...params.get('o')].map(Number) : [0, 1, 2, 3, 4, 5];
   const x = data.exoticArmor.find(e => e.id === params.get('x'));
   const w = data.exoticWeapons.find(e => e.id === params.get('w'));
-  const saved = savedBuilds();
+  const onAccount = !!(ME?.user || ME?.demo);
+  const saved = onAccount ? await accountBuilds().catch(() => []) : savedBuilds();
   // Altre armi: una per slot, e mai nello slot dell'arma esotica.
   const asGun = (gun, perks = []) => gun && { ...gun, sel: new Map(gun.columns.flatMap(c => { const p = c.plugs.find(p => perks.includes(p.hash) || (p.enhanced && perks.includes(p.enhanced))); return p ? [[c.i, p.hash]] : []; })) };
   const loadGun = (id, perks) => api(`builder-weapon/${id}`).then(g => asGun(g, perks), () => null);
@@ -1145,7 +1218,7 @@ async function viewBuilder(params, look = '', base = '') {
     <p class="muted">Componi una build: classe, sottoclasse con aspetti e frammenti, esotiche e statistiche che vuoi raggiungere.
       Il builder mostra come i pezzi si alimentano a vicenda e, se hai fatto l'accesso, cerca le armature giuste tra quelle che possiedi.
       Tutto resta nell'indirizzo: copialo per condividere la build.</p>
-    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3><div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="${B}?${b.q}">${esc(b.name)}</a>
+    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3>${onAccount ? '<p class="muted">Sono sul tuo account. Nella pagina <a href="#/me/loadout">Loadout</a> le confronti con quello che hai addosso.</p>' : ''}<div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="${B}?${b.q}">${esc(b.name)}</a>
       <small class="muted">${esc(b.info || '')}</small> <button class="btn-sm" data-del="${i}" title="Elimina dalla lista">×</button></span>`).join('')}</div></section>` : ''}
     <section class="panel"><h3>1 · Classe</h3>
       <div class="tabs">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<a href="${B}?c=${k}" class="${Number(k) === cls ? 'on' : ''}">${l}</a>`).join('')}</div></section>
@@ -1621,6 +1694,7 @@ async function viewBuilder(params, look = '', base = '') {
     const tuned = ARMOR_SLOTS.map((s, i) => [list.find(it => it.slot === s), (state.k || '').split('.')[i]]).filter(([it, h]) => it?.tuning?.options.includes(h));
     return { character: charId || mine[0].id, items: list.map(it => it.instanceId), mods: statMods,
       armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])), tuning: Object.fromEntries(tuned.map(([it, h]) => [it.slot, h])),
+      guns: [...guns.values()].map(g => ({ hash: g.id, perks: [...g.sel.values()] })),
       subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null };
   };
   // Equipaggia: mostra i pezzi, poi il piano da confermare.
@@ -1694,7 +1768,8 @@ async function viewBuilder(params, look = '', base = '') {
     const ok = await navigator.clipboard?.writeText(`${location.origin}/#/b?${q}`).then(() => true, () => false);
     e.target.textContent = ok ? 'Link copiato' : 'Copia non riuscita';
   };
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (onAccount) { if (confirm(`Eliminare "${saved[b.dataset.del].name}" dal tuo account?`)) { try { await changeBuilds({ op: 'delete', id: saved[b.dataset.del].id }); route(); } catch (e) { alert(e.message); } } return; }
     const list = savedBuilds(); list.splice(Number(b.dataset.del), 1);
     localStorage.setItem(SAVED_KEY, JSON.stringify(list)); route();
   });
@@ -1843,9 +1918,11 @@ function wireCalc(item, base, params, onPick) {
   const fromUrl = params.get('r');
   // Un indice che fa parte di un gruppo di socket uguali (es. frammenti) conta per il gruppo: così funzionano anche i link dal profilo.
   const groupOf = new Map(sockets.flatMap(s => (s.indexes || [s.index]).map(i => [String(i), sockKey(s)])));
+  // Un perk migliorato (dal profilo) vale come quello normale.
+  const baseOf = new Map(sockets.flatMap(s => s.plugs.filter(p => p.enhanced?.hash).map(p => [`${sockKey(s)}:${p.enhanced.hash}`, p.hash])));
   if (fromUrl) for (const part of fromUrl.split(',')) {
     const [i, hs] = part.split(':'), k = groupOf.get(i);
-    if (k) sel.set(k, [...(sel.get(k) || []), ...(hs || '').split('.').filter(h => plugOf.has(`${k}:${h}`))].slice(0, byKey.get(k).count || 1));
+    if (k) sel.set(k, [...(sel.get(k) || []), ...(hs || '').split('.').map(h => baseOf.get(`${k}:${h}`) || h).filter(h => plugOf.has(`${k}:${h}`))].slice(0, byKey.get(k).count || 1));
   } else for (const s of sockets) if (s.initial) sel.set(sockKey(s), [s.initial]);
   enhBox.checked = params.get('e') === '1';
 
@@ -2250,7 +2327,7 @@ async function dispatch(parts, params) {
   if (p0 === 'b') return viewBuilder(params, 'guardiano', '#/b'); // il Builder usa la Schermata del Guardiano
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
-  if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewLoadouts(params, { $app, api, esc, img, postJson, equipFlow, stale: () => seq !== routeSeq }); }
+  if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewDotazioni(params, { $app, api, esc, img, postJson, equipFlow, stale: () => seq !== routeSeq }); }
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe-idee') return maps.view(p2, p1);
   if (p0 === 'mappe') return maps.view(p1);
@@ -2284,6 +2361,9 @@ async function dispatch(parts, params) {
   if (p0 === 'collezioni') { const seq = routeSeq; return viewCollectionIdea('galleria', p1, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
+  if (p0 === 'me' && p1 === 'pulizia') return viewCleanupPage(params);
+  if (p0 === 'me' && p1 === 'companion') return viewCompanionPage(params);
+  if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');
   if (p0 === 'accesso') return viewMe(params);

@@ -103,7 +103,7 @@ const withChallenges = world.prepare('SELECT json FROM DestinyActivityDefinition
 const demoActivities = () => Array.from({ length: 8 }, (_, i) => { const a = pick(withChallenges); return {
   activityHash: a.hash >>> 0, isVisible: true, isFocusedActivity: i < 3,
   challenges: a.challenges.slice(0, 2).map(c => ({ objective: { objectiveHash: c.objectiveHash, progress: i % 3 === 0 ? 1 : 0, completionValue: 1, complete: i % 3 === 0, visible: true } })),
-  visibleRewards: [{ rewardItems: (a.rewards || []).flatMap(r => r.rewardItems || []).map(x => ({ itemQuantity: { itemHash: x.itemHash, quantity: 1 } })) }] }; });
+  visibleRewards: [{ rewardItems: [...(i < 3 ? [forSale.filter(d => d.itemType === 3)[60 + i], forSale.filter(d => d.itemType === 2)[30 + i]].map(d => ({ itemHash: d.hash >>> 0 })) : []), ...(a.rewards || []).flatMap(r => r.rewardItems || [])].map(x => ({ itemQuantity: { itemHash: x.itemHash, quantity: 1 } })) }] }; });
 const demoMilestones = () => Object.fromEntries(DEMO_RAIDS.map(([m, a, n, done]) => [m, { milestoneHash: m, activities: [{ activityHash: a,
   challenges: [{ objective: { objectiveHash: 0, complete: done === n } }], phases: Array.from({ length: n }, (_, i) => ({ complete: i < done })) }] }]));
 const ids = [hunter, warlock].map(c => c.character.characterId);
@@ -130,11 +130,75 @@ for (const [id, { sockets: list }] of Object.entries(sockets)) {
   const stat = pick(mods.map(plus).filter(Boolean));
   reusable[id] = { plugs: { [i]: mods.filter(d => !plus(d) || plus(d) === stat).map(d => ({ plugItemHash: d.hash >>> 0, canInsert: true, enabled: true })) } };
 }
+// Per la pulizia del deposito: dodici doppioni e tre armi su quattro sbloccate.
+const guns = vault.map(it => items.find(d => d.hash >>> 0 === it.itemHash)).filter(d => d.itemType === 3 && d.inventory.tierType === 5);
+for (const d of guns.slice(0, 12)) vault.push(own(d, B.vault, 1960 + rnd(40)));
+vault.filter(it => items.find(d => d.hash >>> 0 === it.itemHash).itemType === 3).forEach((it, i) => { if (i % 4) it.state &= ~1; });
+// E anche venti armature doppie, metà sbloccate, con il livello da 1 a 5 su quelle che appartengono a un set.
+const plates = vault.map(it => items.find(d => d.hash >>> 0 === it.itemHash)).filter(d => d.itemType === 2);
+for (const d of plates.slice(0, 20)) vault.push(own(d, B.vault, 1960 + rnd(40)));
+vault.forEach((it, i) => {
+  const d = items.find(x => x.hash >>> 0 === it.itemHash);
+  if (d.itemType === 2 && i % 2) it.state &= ~1;
+  if (d.equippingBlock?.equipableItemSetHash) instances[it.itemInstanceId].gearTier = 1 + i % 5;
+});
+// Armi con due perk tra cui scegliere in ogni colonna casuale.
+for (const it of [...vault, ...hunter.equipment, ...warlock.equipment]) {
+  const d = items.find(x => x.hash >>> 0 === it.itemHash);
+  if (d.itemType !== 3) continue;
+  const plugs = {};
+  for (const [i, s] of d.sockets.socketEntries.entries()) {
+    const options = s.randomizedPlugSetHash ? plugSet(s.randomizedPlugSetHash) : [], now = sockets[it.itemInstanceId].sockets[i].plugHash;
+    if (options.length > 1) plugs[i] = [now, options.find(o => o.plugItemHash >>> 0 !== now).plugItemHash >>> 0].map(h => ({ plugItemHash: h, canInsert: true, enabled: true }));
+  }
+  reusable[it.itemInstanceId] = { plugs };
+}
+// Oggetti smarriti del Cacciatore: due pezzi, un materiale e uno che si ritira solo in gioco.
+const LOST = 215593132;
+for (const slot of ['kinetic', 'helmet']) hunter.pursuits.push({ ...own(ofBucket(B[slot], slot === 'helmet' ? 1 : null, 5)[3], B[slot], 1999), bucketHash: LOST });
+hunter.pursuits.push({ itemHash: 3467984096, quantity: 3, bucketHash: LOST, state: 0 });
+const stuck = items.find(d => d.doesPostmasterPullHaveSideEffects && d.displayProperties?.name);
+if (stuck) hunter.pursuits.push({ itemHash: stuck.hash >>> 0, quantity: 1, bucketHash: LOST, state: 0 });
 function demoArtifact() {
   const a = world.prepare('SELECT json FROM DestinyArtifactDefinition').all().map(parse)[0];
   return a && { artifactHash: a.hash >>> 0, pointsUsed: 5, tiers: a.tiers.map((t, n) => ({ tierHash: t.tierHash, isUnlocked: n < 3, items: t.items.map((x, k) => ({ itemHash: x.itemHash >>> 0, isActive: k < [3, 2][n] })) })) };
 }
+// Dotazioni del gioco: quella che si ha addosso, una con pezzi del deposito e un perk diverso, una con un pezzo perso, il resto vuoto.
+function demoLoadouts(c) {
+  const UNSET = 2166136261, looks = ['Name', 'Icon', 'Color'].map(k => world.prepare(`SELECT json FROM DestinyLoadout${k}Definition`).all().map(parse).sort((a, b) => a.index - b.index));
+  const plugs = (id) => (sockets[id]?.sockets || []).map(s => s.plugHash || UNSET);
+  const kept = c.equipment.filter(i => [B.kinetic, B.energy, B.power, B.helmet, B.arms, B.chest, B.legs, B.classItem, B.subclass].includes(items.find(d => d.hash >>> 0 === i.itemHash >>> 0)?.inventory.bucketTypeHash));
+  const now = kept.map(i => ({ itemInstanceId: i.itemInstanceId, plugItemHashes: plugs(i.itemInstanceId) }));
+  const swap = now.map(x => ({ ...x }));
+  for (const [n, k] of [[0, 'kinetic'], [3, 'helmet'], [4, 'arms']]) {
+    const v = vault.find(i => { const d = items.find(d => d.hash >>> 0 === i.itemHash >>> 0); return d.inventory.bucketTypeHash === B[k] && d.inventory.tierType !== 6 && [3, c.character.classType].includes(d.classType); });
+    const at = swap.findIndex(x => items.find(d => d.hash >>> 0 === kept.find(i => i.itemInstanceId === x.itemInstanceId)?.itemHash >>> 0)?.inventory.bucketTypeHash === B[k]);
+    if (v) swap[at < 0 ? n : at] = { itemInstanceId: v.itemInstanceId, plugItemHashes: plugs(v.itemInstanceId) };
+  }
+  const mod = items.find(d => d.plug?.plugCategoryIdentifier === 'enhancements.v2_chest' && d.plug.energyCost)?.hash >>> 0;
+  const chest = swap.find(x => x.plugItemHashes.length && items.find(d => d.hash >>> 0 === kept.find(i => i.itemInstanceId === x.itemInstanceId)?.itemHash >>> 0)?.inventory.bucketTypeHash === B.chest);
+  if (chest) chest.plugItemHashes = chest.plugItemHashes.map((h, i) => i === 1 ? mod : h);
+  const lost = now.map((x, i) => i === 1 ? { ...x, itemInstanceId: '6917529999999999999' } : x);
+  const one = (n, list) => ({ nameHash: looks[0][n].hash, iconHash: looks[1][n].hash, colorHash: looks[2][n].hash, items: list });
+  return { loadouts: [one(0, now), one(4, swap), one(7, lost), ...Array.from({ length: 3 }, () => ({ nameHash: UNSET, iconHash: UNSET, colorHash: UNSET, items: Array.from({ length: 10 }, () => ({ itemInstanceId: '0', plugItemHashes: [] })) }))] };
+}
+// Offerte dei venditori, solo per il companion in locale: quaranta armi e dieci armature con i loro perk.
+const demoVendors = { sales: { data: {} }, items: {}, missing: 0 };
+const forSale = items.filter(d => [2, 3].includes(d.itemType) && d.inventory?.tierType === 5 && (d.sockets?.socketEntries || []).some(s => s.randomizedPlugSetHash));
+for (const [n, h] of [672118013, 3603221665].entries()) {
+  const saleItems = {}, c = { instances: { data: {} }, sockets: { data: {} }, stats: { data: {} } };
+  [...forSale.filter(d => d.itemType === 3).slice(n * 20, n * 20 + 20), ...forSale.filter(d => d.itemType === 2).slice(n * 5, n * 5 + 5)].forEach((d, i) => {
+    const id = own(d, B.vault, 2000).itemInstanceId;
+    saleItems[i] = { vendorItemIndex: i, itemHash: d.hash >>> 0, saleStatus: i % 7 === 6 ? 2 : 0, costs: [{ itemHash: 3159615086, quantity: 2500 }] };
+    c.instances.data[i] = { ...instances[id], gearTier: 5 }; c.sockets.data[i] = sockets[id]; c.stats.data[i] = stats[id];
+    delete instances[id]; delete sockets[id]; delete stats[id];
+  });
+  demoVendors.sales.data[h] = { saleItems }; demoVendors.items[h] = c;
+}
+
 const profile = {
+  demoVendors,
+  characterLoadouts: { data: Object.fromEntries([hunter, warlock].map(c => [c.character.characterId, demoLoadouts(c)])) },
   characterActivities: { data: Object.fromEntries(ids.map(id => [id, { availableActivities: demoActivities() }])) },
   characterProgressions: { data: Object.fromEntries(ids.map(id => [id, { milestones: demoMilestones(), seasonalArtifact: demoArtifact() }])) },
   profile: { data: { userInfo: { displayName: 'Guardiano di prova', bungieGlobalDisplayName: 'Guardiano di prova', bungieGlobalDisplayNameCode: 1234 },

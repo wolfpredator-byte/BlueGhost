@@ -81,8 +81,10 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    calibrazione delle armature di livello 5 (la sceglie l'ottimizzatore), il manufatto stagionale (si pianifica: le API non permettono
    di attivarlo) e "crea_build" del server MCP con armi, mod e manufatto. Da provare con un account vero: mod e calibrazione.
    Controlli dell'ottimizzatore: priorità tra le statistiche, bonus dei set, pezzi bloccati o esclusi, armature contate come già al
-   capolavoro, Spiriti degli oggetti di classe esotici. Per arrivare a DIM manca: loadout salvati sull'account, quelli del gioco e il
-   confronto con ciò che si ha addosso; perk attivati sulle armi, oggetti smarriti, ritorno all'equipaggiamento di prima; estetica.
+   capolavoro, Spiriti degli oggetti di classe esotici. Pagina Loadout: build salvate sull'account
+   (cifrate in `builds.enc`), dotazioni del gioco da applicare o sostituire, confronto con ciò che si ha addosso. Equipaggiando si attivano i perk scelti,
+   se la copia li ha; gli oggetti smarriti si ritirano dal Deposito; "Torna a com'era" rimette l'equipaggiamento di prima dell'ultimo
+   cambio. Per arrivare a DIM manca l'estetica (shader e decori nelle build).
 6. Home "Cosa faccio oggi", sfide, loadout equipaggiabili, mappe, server MCP.
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da
@@ -100,9 +102,18 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    proprio computer e dal sito online con accesso OAuth (`server/mcp-remote.js`).
 
 7. Dopo il builder (idee dell'autore, 23 dicembre 2026), in quest'ordine perché ognuna usa la precedente:
-   - **Voto dei roll.** Grado da S a F per ogni arma posseduta, con il perché ("ha i due perk consigliati"). light.gg non mette a disposizione
-     i suoi voti: serve una fonte nostra, cioè liste di roll della community (da verificarne la licenza) più le correzioni dell'autore.
-   - **Pulizia del deposito.** Filtri (grado minimo, doppioni, tipo, elemento) e lista "da scartare" salvata sul sito, con le armi bloccate
-     o usate in una build sempre escluse. L'API di Bungie non permette di smontare: il sito segna e porta le armi sul personaggio, si smontano in gioco.
-   - **Companion.** Loadout pronti da equipaggiare e, rileggendo il profilo a intervalli, avviso sonoro con il grado di ogni arma nuova.
+   - **Voto dei roll.** *Fatto* (`server/rolls.js`, `public/roll-grade.js`): grado da S a F per ogni arma posseduta, con il perché, più i roll
+     consigliati nella pagina di ogni arma. Fonte: la raccolta usata da DIM (licenza MIT). Le armi appena uscite possono non avere ancora consigli.
+     Manca: le correzioni dell'autore.
+   - **Pulizia del deposito.** *Fatto* (`#/me/pulizia`, `server/junk.js`, `public/cleanup.js`, regole in `public/cleanup-rules.js`), sul modello
+     del Vault Cleaner di Destiny Recipes: si segna cosa scartare, il sito mette e toglie i lucchetti in gioco, poi si smonta dal deposito.
+     Armi per voto, livello e doppioni; armature superate da un altro pezzo, per livello, totale, set, archetipo e terza statistica.
+     Idee: un ornamento scelto dalla persona per riconoscere in gioco le armature da scartare, come fa Destiny Recipes.
+   - **Builder, da D2 Armor Picker** (licenza AGPL: solo le idee, non il codice): non sprecare punti statistica, limite al numero di mod usate,
+     usare solo pezzi al capolavoro, escludere le armature vecchie, tutti i set possibili in una tabella ordinabile.
+   - **Companion** (`#/me/companion`, `server/live.js`, `public/companion.js`, verdetti in `public/cleanup-rules.js`). *Fatto*: loadout a sinistra;
+     a destra gli ultimi pezzi ottenuti con voto, confronto con quelli che si hanno, "Tieni" (lucchetto) e "Scarta" (Pulizia), suono e voce.
+     Un loadout scelto durante un'attività resta in attesa e parte appena si torna in orbita. "Ti conviene" (`server/advice.js`): venditori con
+     armi da S o A e armature migliori di quelle che si hanno, attività con armi e pezzi di set che mancano.
+     Da controllare in gioco: il ritardo di Bungie, il cambio in attesa e i perk dei venditori (chiesti uno alla volta).
      Che si stia giocando si può sapere: il profilo di Bungie dice l'attività in corso. Le novità arrivano con un po' di ritardo (da misurare).
