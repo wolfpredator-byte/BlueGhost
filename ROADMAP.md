@@ -78,8 +78,11 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    fino a 5 mod da +10, con i bonus dei set). Build nell'indirizzo, salvabili nel browser; dal profilo "Apri questa build nel
    builder". Dal 23/12/2026 anche le altre armi con i perk scelti e le proprie copie a confronto, e le mod da combattimento con il
    costo in energia (`server/builder.js`): contano nelle sinergie, nell'ottimizzatore e quando si equipaggia. Anche la
-   calibrazione delle armature di livello 5 (la sceglie l'ottimizzatore), il manufatto stagionale (si pianifica: le API non permettono
+   calibrazione delle armature di livello 5 (la sceglie l'ottimizzatore), il manufatto (sette tra cui scegliere, sette posti per grado; si pianifica: le API non permettono
    di attivarlo) e "crea_build" del server MCP con armi, mod e manufatto. Da provare con un account vero: mod e calibrazione.
+   Dal 24/12/2026 si parte dalla domanda (momento, esigenze, minacce) e un "Controllo della build" segnala i posti sprecati:
+   regole in `public/build-rules.js`, ricavate dalla Loadout Masterclass di Aegis (https://youtu.be/Re8O9nyPajU, dicembre 2026)
+   e riscritte con parole nostre. Sono pareri legati al bilanciamento di allora: da rivedere quando il gioco cambia.
    Controlli dell'ottimizzatore: priorità tra le statistiche, bonus dei set, pezzi bloccati o esclusi, armature contate come già al
    capolavoro, Spiriti degli oggetti di classe esotici. Pagina Loadout: build salvate sull'account
    (cifrate in `builds.enc`), dotazioni del gioco da applicare o sostituire, confronto con ciò che si ha addosso. Equipaggiando si attivano i perk scelti,

@@ -124,7 +124,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
       ${l.issues?.upgrade?.length ? `<p class="dz-warn" style="margin:0">Da potenziare per avere energia a sufficienza: ${l.issues.upgrade.map(esc).join(', ')}.</p>` : ''}
       <footer>${mine.length ? `${mine.length > 1 ? `<select data-who aria-label="Personaggio">${mine.map(c => `<option value="${c.id}" ${c.id === char.id ? 'selected' : ''}>${esc(name(c))} ◆ ${c.light}</option>`).join('')}</select>` : ''}
         <button type="button" class="dz-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}${(l.classType === char.classType || l.classType === 3) && (l.items.length || l.subclass) ? '<button type="button" class="dz-mini" data-a="cmp" aria-expanded="false">Confronta</button>' : ''}
-        <span class="sp"></span>${l.q ? `<a class="dz-mini" href="${esc(builderLink(l, '&v=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="dz-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
+        <span class="sp"></span>${l.q ? `<a class="dz-mini" href="${esc(builderLink(l, '&vista=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="dz-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
         <button type="button" class="dz-mini" data-a="edit">Modifica</button><button type="button" class="dz-mini" data-a="dup">Duplica</button>${l.q ? '<button type="button" class="dz-mini" data-a="copyedit">Copia e modifica</button>' : ''}
         <button type="button" class="dz-mini danger" data-a="del">Elimina</button></footer>
       <div class="dz-out"></div></article>`;

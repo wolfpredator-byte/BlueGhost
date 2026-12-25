@@ -20,7 +20,7 @@ import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { loadoutsView, loadoutsAction, adoptBuilds } from './loadouts.js';
-import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
+import { armorMods, armorSets, spirits, artifacts, tuning, builderWeapon, weaponInfo, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
@@ -484,8 +484,8 @@ async function api(req, res, url) {
         subclasses: list({ sec: 'sottoclassi', secTab: 'sottoclassi', cls }),
         exoticArmor: exoticArmor.map(e => ({ ...e, slot: slotOf(store, e.id) })),
         sets: armorSets(store), spirits: spirits(store, exoticArmor),
-        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id) })),
-        mods: armorMods(store), tuning: tuning(store), artifact: artifact(store),
+        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id), ...weaponInfo(store, e.id) })),
+        mods: armorMods(store), tuning: tuning(store), artifacts: artifacts(store),
       });
     }
     case 'rolls': return send(res, 200, rollsFor(store, Number(parts[1]) || 0) || { combos: [] });

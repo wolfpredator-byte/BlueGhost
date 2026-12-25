@@ -13,7 +13,8 @@ import { attachCompendium } from './compendium.js';
 import { englishItems, englishName } from './english.js';
 import { mapList, mapData, foundOf } from './maps.js';
 import { SECTIONS } from './sections.js';
-import { armorMods, artifact, builderWeapon } from './builder.js';
+import { armorMods, artifacts, builderWeapon, weaponInfo } from './builder.js';
+import { USES, NEEDS, THREATS, SOURCE, needsFor, goals as startGoals, reviewBuild, artFits } from '../public/build-rules.js';
 
 const ITEM = 'DestinyInventoryItemDefinition', ACTIVITY = 'DestinyActivityDefinition';
 const RECORD = 'DestinyRecordDefinition', NODE = 'DestinyPresentationNodeDefinition';
@@ -28,7 +29,10 @@ const MAX_TEXT = 60000;
 export const INSTRUCTIONS = `BlueGhost è un sito su Destiny 2: con questi strumenti sei lo Spettro del Guardiano che ti parla.
 - Rispondi nella lingua della persona. Nomi e descrizioni sono in italiano; "cerca", "scheda" e "crea_build" capiscono anche i nomi inglesi, utili per le build trovate online.
 - Parti dai dati degli strumenti, non dalla memoria: perk, numeri e rotazioni di Destiny cambiano spesso. Se un dato manca, dillo.
-- Per consigliare una build guarda prima cosa possiede davvero la persona (personaggi, inventario), poi le sinergie, poi usa "crea_build" e dalle il link.
+- Per consigliare una build parti dalla domanda, non dalla risposta: per quale attività e quale ruolo serve, quali meccaniche e nemici, si può cambiare equipaggiamento? Se non lo sai, chiedilo.
+- Poi guarda cosa possiede davvero la persona (personaggi, inventario) e scegli gli strumenti che rispondono: prima quelli forti da soli, poi il resto. Le sinergie vengono dopo: due pezzi che parlano della stessa cosa non bastano, conta cosa si noterà in gioco e cosa si rinuncia ad avere in quel posto.
+- Per un incontro con un boss proponi due versioni, una per le meccaniche e una per i danni, con la stessa sottoclasse.
+- Infine usa "crea_build" con "momento" ed "esigenze", leggi "controllo", correggi quello che segnala e dai il link. Se la persona torna dopo una sconfitta, cambia il pezzo che è mancato, non tutta la build.
 - Questi strumenti leggono soltanto. Per spostare o equipaggiare oggetti la persona apre il link del builder e conferma lì.
 - Gli effetti con fonte "Clarity" o "Compendium" vengono dalla community, in inglese: se li usi, cita la fonte.
 - "profilo_di_prova": true vuol dire dati finti: avvisa la persona.`;
@@ -168,6 +172,11 @@ function activityCard(store, id) {
 
 // ---------- builder ----------
 
+const USE_NAMES = { i: 'incontro', d: 'danni_al_boss', g: 'granate', p: 'corpo_a_corpo' };
+const NEED_NAMES = { o: 'molti_nemici', s: 'sopravvivenza', e: 'nemici_potenti', h: 'molti_colpi', m: 'munizioni_pesanti', b: 'equipaggiamento_bloccato', c: 'super_da_danni' };
+const THREAT_NAMES = { v: 'vuoto', l: 'solare', a: 'arco', g: 'stasi', t: 'telascura', f: 'da_lontano', n: 'da_vicino' };
+const oneOf = (values) => ({ type: 'array', maxItems: values.length, items: { type: 'string', enum: values } });
+
 const ofSubclass = (item) => item.sockets.flatMap(c => c.sockets).filter(s => s.plugs.length > 1 || s.limit === 'cap');
 
 function buildLink(store, a) {
@@ -206,6 +215,7 @@ function buildLink(store, a) {
       for (const s of sockets) if (!sel.has(s) && s.initial) sel.set(s, [s.plugs.find(p => p.hash === s.initial)]);
       q.set('p', [...sel].map(([s, l]) => `${s.index}:${l.map(p => p.hash).join('.')}`).join(','));
       chosen.scelte = [...sel.values()].flat().map(p => p.name);
+      chosen.plugs = [...sel.values()].flat();
     }
   } else if (a.scelte?.length) notes.push('Le scelte di sottoclasse servono insieme alla sottoclasse.');
   const x = a.armatura_esotica && byName(exotics('armature', { cls }), a.armatura_esotica, 'armatura esotica');
@@ -225,13 +235,14 @@ function buildLink(store, a) {
       const p = byName(g.columns.flatMap(c => c.plugs.map(x => ({ ...x, i: c.i }))).filter(x => !sel.has(x.i)), n, `perk di ${g.name}`);
       if (p) sel.set(p.i, p);
     }
-    guns.push({ id: g.id, nome: g.name, perk: [...sel.values()] });
+    guns.push({ id: g.id, nome: g.name, perk: [...sel.values()], info: g });
   }
   if (guns.length) {
     q.set('g', guns.map(g => [g.id, g.perk.map(p => p.hash).join('.')].filter(Boolean).join(':')).join(','));
     chosen.armi = guns.map(g => compact({ nome: g.nome, perk: g.perk.map(p => p.name) }));
   }
   // Mod da combattimento: il nome dice già su che pezzo vanno. Al massimo tre e 10 punti di energia per pezzo.
+  const picked = {};
   if (a.mod?.length) {
     const cat = armorMods(store), all = Object.entries(cat).flatMap(([slot, l]) => l.map(m => ({ ...m, slot })));
     const sel = Object.fromEntries(Object.keys(cat).map(s => [s, []]));
@@ -244,20 +255,51 @@ function buildLink(store, a) {
     }
     if (Object.values(sel).some(l => l.length)) {
       q.set('d', Object.values(sel).map(l => l.map(m => m.hash).join('.')).join('-'));
+      Object.assign(picked, sel);
       chosen.mod = Object.values(sel).flat().map(m => `${m.name} (${m.cost} energia)`);
     }
   }
-  if (a.manufatto?.length) {
-    const all = (artifact(store)?.tiers || []).flatMap(t => t.perks), sel = new Map();
-    for (const n of a.manufatto) { const p = byName(all, n, 'caratteristica del manufatto'); if (p) sel.set(p.hash, p.name); }
-    if (sel.size) { q.set('r', [...sel.keys()].join('.')); chosen.manufatto = [...sel.values()]; }
+  const art = [];
+  if (a.manufatto?.length || a.nome_manufatto) {
+    const all = artifacts(store), perks = (A) => A.tiers.flatMap(t => t.perks.map(p => ({ ...p, grade: t.grade })));
+    const same = (n) => new Set([norm(n), ...englishItems(n).map(h => norm(store.entry(ITEM, h)?.name))]);
+    const score = (A) => (a.manufatto || []).filter(n => { const names = same(n); return perks(A).some(p => names.has(norm(p.name))); }).length;
+    const A = a.nome_manufatto ? byName(all, a.nome_manufatto, 'manufatto') : [...all].sort((x, y) => score(y) - score(x))[0];
+    if (A) {
+      for (const n of a.manufatto || []) {
+        const p = byName(perks(A), n, `caratteristica di ${A.name}`);
+        if (!p || art.includes(p)) continue;
+        if (!artFits([...art, p].map(x => x.grade))) notes.push(`${p.name}: non c'è posto (grado ${p.grade}; sette posti, due soli per il terzo grado).`);
+        else art.push(p);
+      }
+      q.set('z', A.id);
+      if (art.length) q.set('r', art.map(p => p.hash).join('.'));
+      chosen.manufatto = { nome: A.name, caratteristiche: art.map(p => p.name) };
+    }
   }
+  let targets = [];
   if (a.statistiche) {
-    const t = STAT_NAMES.map(n => Math.max(0, Math.min(200, Math.round(Number(a.statistiche[n]) || 0))));
+    const t = targets = STAT_NAMES.map(n => Math.max(0, Math.min(200, Math.round(Number(a.statistiche[n]) || 0))));
     if (t.some(Boolean)) { q.set('t', t.join('.')); chosen.statistiche = Object.fromEntries(STAT_NAMES.map((n, i) => [n, t[i]]).filter(([, v]) => v)); }
   }
+  // Momento ed esigenze: dicono al builder come giudicare la build.
+  const use = Object.keys(USES).find(k => USE_NAMES[k] === a.momento) || '';
+  const needs = use ? needsFor(use).filter(k => (a.esigenze || []).includes(NEED_NAMES[k])).join('') : '';
+  const threats = Object.keys(THREATS).filter(k => (a.minacce || []).includes(THREAT_NAMES[k])).join('');
+  if (use) { q.set('u', use); chosen.momento = USES[use].label; }
+  else if (a.esigenze?.length) notes.push('Le esigenze servono insieme al momento.');
+  if (needs) q.set('q', needs);
+  if (threats) q.set('v', threats);
+  if (use && !a.statistiche) { const g = startGoals(use, needs); targets = g.t; q.set('t', g.t.join('.')); q.set('o', g.order); chosen.statistiche = Object.fromEntries(STAT_NAMES.map((n, i) => [n, g.t[i]]).filter(([, v]) => v)); }
+  const parts = [...(chosen.plugs || []), ...(x ? [x] : []), ...(w ? [w] : []), ...guns.flatMap(g => [{ id: g.id, name: g.nome }, ...g.perk]), ...art];
+  delete chosen.plugs;
+  const review = reviewBuild({ use, needs, threats, mods: picked, art, targets,
+    weapons: [...(w ? [{ name: w.name, ...weaponInfo(store, w.id) }] : []), ...guns.map(g => ({ ...g.info, exotic: false }))],
+    parts: parts.map(p => ({ name: p.name, produces: store.keywordsFor(p.id || p.hash).filter(k => k.roles.includes('genera')).map(k => k.id) })) });
+  const check = compact({ esigenze: review.cover.map(c => compact({ esigenza: c.label, coperta: c.ok ? 'sì' : 'no', da: c.by.slice(0, 6), consiglio: c.text })),
+    da_cambiare: review.checks.filter(c => c.level === 'bad').map(c => c.text), da_valutare: review.checks.filter(c => c.level === 'tip').map(c => c.text) });
   if (a.nome) q.set('n', String(a.nome).slice(0, 60));
-  return compact({ link: siteUrl(`#/b?${q}`), build: { classe: CLASS_NAMES[cls], ...chosen }, avvisi: notes,
+  return compact({ link: siteUrl(`#/b?${q}`), build: { classe: CLASS_NAMES[cls], ...chosen }, avvisi: notes, controllo: Object.keys(check).length ? { ...check, fonte: `Regole riprese da "${SOURCE.title}" di ${SOURCE.author}: opinione di un giocatore esperto, non dati ufficiali.` } : null,
     nota: 'La persona apre il link, controlla la build e dalla pagina può cercare le armature tra le sue ed equipaggiare.' });
 }
 
@@ -406,7 +448,11 @@ export const TOOLS = [
     armi: { type: 'array', maxItems: 3, description: 'Armi non esotiche, una per slot (con un\'esotica al massimo due)', items: { type: 'object', additionalProperties: false, required: ['nome'],
       properties: { nome: text('Nome dell\'arma'), perk: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'Perk da cercare sull\'arma, uno per colonna' } } } },
     mod: { type: 'array', items: { type: 'string' }, maxItems: 15, description: 'Mod da combattimento delle armature, ripetute se servono più copie: al massimo 3 e 10 punti di energia per pezzo. Quelle da +10 alle statistiche le sceglie il builder' },
-    manufatto: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Caratteristiche del manufatto stagionale. Si attivano solo in gioco' },
+    manufatto: { type: 'array', items: { type: 'string' }, maxItems: 7, description: 'Caratteristiche di un solo manufatto: al massimo 7, di cui 2 del terzo grado e 5 tra secondo e terzo. Si attivano solo in gioco' },
+    nome_manufatto: text('Nome del manufatto. Se manca, quello che ha più caratteristiche tra quelle indicate'),
+    momento: pick(Object.values(USE_NAMES), 'Per cosa serve la build. Indicalo sempre: da qui dipendono il controllo e le statistiche consigliate'),
+    esigenze: { ...oneOf(Object.values(NEED_NAMES)), description: 'Cosa chiede l\'attività a questo ruolo' },
+    minacce: { ...oneOf(Object.values(THREAT_NAMES)), description: 'Da quali danni difendersi' },
     statistiche: { type: 'object', additionalProperties: false, description: 'Obiettivi da 0 a 200',
       properties: Object.fromEntries(STAT_NAMES.map(n => [n, { type: 'integer', minimum: 0, maximum: 200 }])) },
     nome: text('Nome della build'),

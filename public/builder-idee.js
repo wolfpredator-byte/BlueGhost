@@ -5,21 +5,22 @@
 //  passi:     un passo a schermo intero alla volta, con avanti e indietro.
 export const BUILDER_LOOKS = ['guardiano', 'banco', 'passi'];
 
-const SECTIONS = [['classe', /^1 ·/], ['sotto', /^2 ·/], ['exoA', /^3 ·/], ['exoW', /^4 ·/], ['armi', /^5 ·/], ['mod', /^6 ·/],
-  ['manuf', /^7 ·/], ['sin', /^8 ·/], ['stat', /^9 ·/], ['equip', /^10 ·/], ['salva', /^Salva/], ['salvate', /^Le tue build/]];
+const SECTIONS = [['piano', /^1 ·/], ['classe', /^2 ·/], ['sotto', /^3 ·/], ['exoA', /^4 ·/], ['exoW', /^5 ·/], ['armi', /^6 ·/], ['mod', /^7 ·/],
+  ['manuf', /^8 ·/], ['sin', /^9 ·/], ['stat', /^10 ·/], ['equip', /^11 ·/], ['salva', /^Salva/], ['salvate', /^Le tue build/]];
 // Ogni voce apre uno o più pannelli.
 const STEPS = [
+  { k: 'piano', show: ['piano'], t: 'Attività', lead: 'Cosa ti chiede il gioco: da qui dipendono consigli e controllo.' },
   { k: 'sotto', show: ['sotto'], t: 'Sottoclasse', lead: 'Super, abilità, aspetti e frammenti: il cuore della build.' },
   { k: 'exoA', show: ['exoA'], t: 'Armatura esotica', lead: 'Un solo pezzo esotico: decide spesso tutto il resto.' },
   { k: 'exoW', show: ['exoW'], t: 'Arma esotica', lead: 'Prende uno dei tre slot delle armi.' },
   { k: 'armi', show: ['armi'], t: 'Altre armi', lead: 'Una per slot, con i perk che contano nelle sinergie.' },
   { k: 'mod', show: ['mod'], t: 'Mod delle armature', lead: 'Fino a tre per pezzo, finché basta l\'energia.' },
   { k: 'manuf', show: ['manuf'], t: 'Manufatto', lead: 'Le caratteristiche stagionali da attivare in gioco.' },
-  { k: 'sin', show: ['sin'], t: 'Sinergie', lead: 'Chi genera cosa, e chi ne approfitta.' },
+  { k: 'sin', show: ['sin'], t: 'Controllo e sinergie', lead: 'Cosa copre la build, quali posti sono sprecati e come si collegano i pezzi.' },
   { k: 'stat', show: ['stat'], t: 'Statistiche', lead: 'Gli obiettivi, e le armature tue che ci arrivano.' },
   { k: 'fine', show: ['equip', 'salva', 'salvate'], t: 'Equipaggia e salva', lead: 'Controlla cosa cambia, poi indossala o salvala tra le tue dotazioni.' },
 ];
-const CLEARABLE = new Set(['sotto', 'exoA', 'exoW', 'armi', 'mod', 'manuf', 'stat']);
+const CLEARABLE = new Set(['piano', 'sotto', 'exoA', 'exoW', 'armi', 'mod', 'manuf', 'stat']);
 const WEAPON = { kinetic: 'Cinetica', energy: 'Energetica', power: 'Pesante' };
 const ARMOR = { helmet: 'Elmo', arms: 'Guanti', chest: 'Corazza', legs: 'Gambali', classItem: 'Oggetto di classe' };
 
@@ -32,7 +33,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
   }
   const steps = STEPS.filter(s => s.show.some(k => secs[k]));
   const memo = `bx-${look}`;
-  // v=stat (da "Ottimizza armatura" nelle Dotazioni) apre subito quel pannello.
+  // vista=stat (da "Ottimizza armatura" nelle Dotazioni) apre subito quel pannello.
   let open = (view && steps.some(st => st.k === view) ? view : '') || sessionStorage.getItem(memo) || (look === 'guardiano' ? '' : steps[0].k);
   if (open && !steps.some(s => s.k === open)) open = steps[0].k;
 
@@ -90,9 +91,10 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
         <div class="bx-g-mid">
           <div class="bx-g-emblem">${s.sub?.icon ? `<img src="${esc(s.sub.icon)}" alt="">` : ''}</div>
           <button type="button" class="bx-g-stats" data-open="stat"><small>Statistiche che vuoi</small>${statBars(s)}<em>Trova le armature tra le tue →</em></button>
+          <button type="button" class="bx-mini" data-open="piano"><small>Attività</small><em>${esc(s.use ? [s.use, ...(s.needs || [])].join(' · ') : 'Scegli per cosa ti serve la build')}</em></button>
           <div class="bx-g-pair">
-            <button type="button" class="bx-mini" data-open="manuf"><small>Manufatto</small><span class="bx-picks">${icons(s.art, 8) || '<em>Nessuna scelta</em>'}</span></button>
-            <button type="button" class="bx-mini" data-open="sin"><small>Sinergie</small><em>Come si collegano i pezzi</em></button>
+            <button type="button" class="bx-mini" data-open="manuf"><small>Manufatto</small><span class="bx-picks">${icons(s.art, 8) || `<em>${esc(s.relic || 'Nessuna scelta')}</em>`}</span></button>
+            <button type="button" class="bx-mini" data-open="sin"><small>Controllo e sinergie</small><em>Cosa copre e cosa manca</em></button>
           </div>
         </div>
         <div class="bx-g-col">
@@ -114,13 +116,14 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     const row = (k, label, inner) => `<button type="button" class="bx-row ${open === k ? 'cur' : ''}" data-open="${k}"><small>${label}</small><span>${inner}</span></button>`;
     const line = (it, empty) => it?.name ? `${ic(it.icon, 'bx-ri')}<b>${esc(it.name)}</b>` : `<em>${empty}</em>`;
     root.querySelector('.bx-b-side').innerHTML = `<div class="bx-b-hero"><small>${s.clsName} · Builder</small><h1>${esc(title(s))}</h1>${classNav(s)}</div>
+      ${row('piano', 'Attività', `<em>${esc(s.use || 'Da scegliere')}</em>`)}
       ${row('sotto', 'Sottoclasse', `<span class="bx-picks">${icons(s.picks, 16) || '<em>Nessuna scelta</em>'}</span>`)}
       ${row('exoA', 'Armatura esotica', line(s.x, 'Da scegliere'))}
       ${row('exoW', 'Arma esotica', line(s.w, 'Da scegliere'))}
       ${row('armi', 'Armi', Object.entries(WEAPON).map(([slot, l]) => { const it = weaponIn(s, slot); return `<span class="bx-wl ${it.ex ? 'ex' : ''}">${ic(it.icon, 'bx-ri')}${esc(it.name || l)}</span>`; }).join(''))}
       ${row('mod', 'Mod', `<span class="bx-modgrid">${s.mods.map(m => `<span title="${ARMOR[m.slot]}">${m.list.map(x => `<img src="${esc(x.icon)}" alt="" title="${esc(x.name)}">`).join('')}${Array(3 - m.list.length).fill('<i></i>').join('')}</span>`).join('')}</span>`)}
       ${row('manuf', 'Manufatto', `<span class="bx-picks">${icons(s.art, 12) || '<em>Nessuna scelta</em>'}</span>`)}
-      ${row('sin', 'Sinergie', '<em>Come si collegano i pezzi</em>')}
+      ${row('sin', 'Controllo e sinergie', '<em>Cosa copre e cosa manca</em>')}
       ${row('stat', 'Statistiche', `<span class="bx-stats">${statBars(s)}</span>`)}
       <div class="bx-b-act">${secs.equip ? '<button type="button" class="bx-cta" data-open="fine">Equipaggia</button>' : ''}<button type="button" class="bx-ghost" data-open="fine">Salva</button></div>`;
     root.querySelector('.bx-tabs').innerHTML = steps.map((st, n) => `<button type="button" role="tab" aria-selected="${st.k === open}" data-open="${st.k}"><i>${n + 1}</i>${st.t}</button>`).join('');
@@ -130,7 +133,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
   const drawPassi = (s) => {
     root.style.setProperty('--art', s.sub?.image ? `url("${s.sub.image}")` : 'none');
     const n = steps.findIndex(x => x.k === open), st = steps[n];
-    const note = { sotto: s.sub?.name, exoA: s.x?.name, exoW: s.w?.name, armi: s.guns.length ? `${s.guns.length} scelte` : '', mod: s.mods.reduce((a, m) => a + m.list.length, 0) || '',
+    const note = { piano: s.use, sotto: s.sub?.name, exoA: s.x?.name, exoW: s.w?.name, armi: s.guns.length ? `${s.guns.length} scelte` : '', mod: s.mods.reduce((a, m) => a + m.list.length, 0) || '',
       manuf: s.art.length || '', stat: s.targets.some(Boolean) ? 'impostate' : '' };
     root.querySelector('.bx-p-rail').innerHTML = steps.map((x, i) => `<button type="button" data-open="${x.k}" class="${i < n ? 'done' : ''} ${i === n ? 'cur' : ''}"><i>${i + 1}</i><span>${x.t}<em>${esc(String(note[x.k] || ''))}</em></span></button>`).join('');
     root.querySelector('.bx-p-head').innerHTML = `<small>Passo ${n + 1} di ${steps.length} · ${s.clsName}</small><h1>${st.t}</h1><p>${st.lead}</p>${st.k === 'sotto' ? classNav(s) : ''}`;

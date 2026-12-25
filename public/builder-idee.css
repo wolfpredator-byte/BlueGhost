@@ -69,6 +69,7 @@ main:has(> .bx) { max-width: none; padding: 0; }
 .bx-g-stats > em { margin-top: 4px; color: var(--gold); }
 .bx-g-stats:hover, .bx-g-stats.cur { border-color: var(--gold); }
 .bx-g-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(440px, 100%); }
+.bx-g-mid > .bx-mini { width: min(440px, 100%); }
 .bx-mini { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 3px; background: #0b111acc; text-align: left; cursor: pointer; }
 .bx-mini small { color: #8d9aab; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
 .bx-mini:hover, .bx-mini.cur { border-color: var(--gold); }

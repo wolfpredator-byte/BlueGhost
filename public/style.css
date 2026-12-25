@@ -693,6 +693,15 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .bopt { margin: 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .bopt select { max-width: min(420px, 100%); }
 .bopt-line { flex-basis: 100%; }
+.bcheck { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.bcheck li { display: flex; gap: 10px; align-items: baseline; }
+.bcheck li > span:last-child { min-width: 0; max-width: 75ch; }
+.bcheck .tag { flex: 0 0 96px; text-align: center; }
+.bcheck .tag.bad { color: #ff8f7a; }
+.bcheck .tag.tip { color: #e8c777; }
+.bmethod summary { cursor: pointer; }
+.bmethod li { margin: 6px 0; max-width: 75ch; }
+@media (max-width: 560px) { .bcheck li { flex-direction: column; gap: 4px; } .bcheck .tag { flex: none; } }
 .bopt-order { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .bopt .btn-sm:disabled, .bopt-order .btn-sm:disabled { opacity: .5; cursor: default; }
 .opt-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
