@@ -95,11 +95,11 @@ function issuesOf(store, raw, l, items) {
 }
 
 // Una dotazione pronta per la pagina: ogni pezzo con nome, icona e dove si trova adesso.
-function resolve(store, raw, l, base = armorBase(store, raw)) {
+function resolve(store, raw, l, base = armorBase(store, raw), grades = new Map()) {
   const loc = where(raw);
   const items = (l.items || []).map(x => {
     const at = loc.get(x.id);
-    return itemView(store, at?.it.itemHash ?? x.hash, { id: x.id, where: at ? at.where : null, equipped: !!at?.equipped, missing: !at });
+    return itemView(store, at?.it.itemHash ?? x.hash, { id: x.id, where: at ? at.where : null, equipped: !!at?.equipped, missing: !at, grade: grades.get(x.id) || null });
   }).filter(Boolean);
   const subclass = l.subclass ? itemView(store, l.subclass.hash, {
     plugs: l.subclass.plugs.flatMap(p => p.hashes).map(h => plugView(store, h)).filter(p => p && !/vuot|empty/i.test(p.name)),
@@ -235,13 +235,55 @@ const clean = (b) => ({
   q: typeof b.q === 'string' && b.q.length < 3000 ? b.q : '',
 });
 
-export function loadoutsView(store, raw, session, demo) {
+// Quello che il personaggio ha addosso, slot per slot, per il confronto con una dotazione.
+function wornOf(store, raw, charId, grades) {
+  const sockets = raw.itemComponents?.sockets?.data || {}, out = {};
+  for (const it of raw.characterEquipment?.data?.[charId]?.items || []) {
+    const slot = SLOT_OF[it.bucketHash];
+    if (!SLOTS.includes(slot) || !it.itemInstanceId) continue;
+    const v = itemView(store, it.itemHash, { id: it.itemInstanceId, grade: grades.get(it.itemInstanceId) || null });
+    if (!v) continue;
+    if (slot === 'subclass') v.plugs = (sockets[it.itemInstanceId]?.sockets || []).map(x => String((x.plugHash || 0) >>> 0)).filter(h => h !== '0');
+    out[slot] = v;
+  }
+  return out;
+}
+
+// Una build salvata col vecchio sistema (indirizzo del builder + pezzi) diventa una dotazione.
+function fromBuild(store, raw, b) {
+  const q = new URLSearchParams(String(b.q || '').replace(/^\?/, '')), loc = where(raw);
+  const ids = (Array.isArray(b.items) && b.items.length ? b.items : (q.get('a') || '').split('.')).map(String).filter(Boolean);
+  const parts = (q.get('p') || '').split(',').filter(Boolean).map(x => x.split(':'));
+  const d = (q.get('d') || '').split('-');
+  return clean({
+    name: b.name, notes: b.info, classType: q.get('c'), q: q.toString(),
+    items: ids.map(id => loc.get(id)).filter(Boolean).map(at => ({ id: at.it.itemInstanceId, hash: String(at.it.itemHash >>> 0) })),
+    subclass: q.get('s') ? { hash: q.get('s'), plugs: parts.map(([i, hs]) => ({ i: Number(i), hashes: (hs || '').split('.').filter(Boolean) })) } : null,
+    armorMods: Object.fromEntries(['helmet', 'arms', 'chest', 'legs', 'classItem'].map((k, i) => [k, (d[i] || '').split('.').filter(Boolean)])),
+    mods: (q.get('m') || '').split('.').filter(Boolean),
+  });
+}
+
+// Le build salvate sull'account con la vecchia pagina Loadout entrano una volta sola tra le dotazioni.
+export function adoptBuilds(store, raw, session, builds) {
+  const key = accountKey(session), seen = new Set(load()[`${key}:adopted`] || []);
+  const fresh = (builds || []).filter(b => b?.id && !seen.has(b.id));
+  if (!fresh.length) return 0;
+  const now = Date.now(), made = [];
+  for (const b of fresh) { try { made.push({ id: crypto.randomUUID(), created: b.at || now, updated: b.at || now, ...fromBuild(store, raw, b) }); } catch { /* build non leggibile */ } }
+  load()[key] = [...made, ...listOf(key)].slice(0, MAX);
+  load()[`${key}:adopted`] = [...seen, ...fresh.map(b => b.id)];
+  persist();
+  return made.length;
+}
+
+export function loadoutsView(store, raw, session, demo, { grades = new Map(), undo = {} } = {}) {
   const chars = Object.values(raw.characters?.data || {}).sort((a, b) => String(b.dateLastPlayed).localeCompare(String(a.dateLastPlayed)));
   return {
     demo,
     characters: chars.map(c => ({ id: c.characterId, classType: c.classType, className: store.getDef('DestinyClassDefinition', c.classHash)?.displayProperties?.name || '',
-      light: c.light, emblem: c.emblemBackgroundPath || '', emblemIcon: c.emblemPath || '' })),
-    saved: (() => { const base = armorBase(store, raw); return listOf(accountKey(session)).map(l => resolve(store, raw, l, base)); })(),
+      light: c.light, emblem: c.emblemBackgroundPath || '', emblemIcon: c.emblemPath || '', worn: wornOf(store, raw, c.characterId, grades), undo: undo[c.characterId] || 0 })),
+    saved: (() => { const base = armorBase(store, raw); return listOf(accountKey(session)).map(l => resolve(store, raw, l, base, grades)); })(),
     stats: statInfo(store),
     game: Object.fromEntries(chars.map(c => [c.characterId, gameLoadouts(store, raw, c.characterId, demo)])),
     choices: gameChoices(store),
@@ -281,6 +323,14 @@ export async function loadoutsAction(store, raw, session, demo, body) {
       return { saved: add({ ...clean(l), name: `${l.name} (copia)`.slice(0, 60) }) };
     }
     case 'delete': keep(list.filter(x => x.id !== body.id)); return { ok: true };
+    case 'import': {
+      const add2 = (Array.isArray(body.builds) ? body.builds : []).slice(0, MAX).map(b => { try { return fromBuild(store, raw, b); } catch { return null; } })
+        .filter(l => l && !list.some(x => x.name === l.name && x.q === l.q));
+      if (list.length + add2.length > MAX) throw Object.assign(new Error(`Hai già ${MAX} dotazioni: eliminane qualcuna`), { status: 400 });
+      const now = Date.now();
+      keep([...add2.map(l => ({ id: crypto.randomUUID(), created: now, updated: now, ...l })), ...list]);
+      return { imported: add2.length };
+    }
     case 'peek': return { equipped: snapshot(store, raw, String(body.character)) }; // solo lettura, per il builder
     case 'snapshot': return { saved: add({ ...clean({ name: body.name }), ...snapshot(store, raw, String(body.character)) }) };
     case 'copy-game': return { saved: add({ ...clean({}), ...fromGame(store, raw, String(body.character), Number(body.index), demo), notes: '' }) };

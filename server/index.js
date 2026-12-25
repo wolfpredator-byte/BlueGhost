@@ -19,7 +19,7 @@ import { advice } from './advice.js';
 import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
-import { loadoutsView, loadoutsAction } from './loadouts.js';
+import { loadoutsView, loadoutsAction, adoptBuilds } from './loadouts.js';
 import { armorMods, armorSets, spirits, artifact, tuning, builderWeapon, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
@@ -370,9 +370,14 @@ async function api(req, res, url) {
           try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
           if (origin !== req.headers.host) return send(res, 403, { error: 'Richiesta non consentita da un altro sito' });
           const body = await readJson(req);
-          return send(res, 200, await loadoutsAction(store, await rawProfile(session, /^game-|snapshot|copy-game/.test(body.action)), session, demo, body));
+          return send(res, 200, await loadoutsAction(store, await rawProfile(session, /^game-|snapshot|copy-game|import/.test(body.action)), session, demo, body));
         }
-        return send(res, 200, loadoutsView(store, await rawProfile(session, q.refresh === '1'), session, demo));
+        const raw = await rawProfile(session, q.refresh === '1');
+        adoptBuilds(store, raw, session, listBuilds(session));
+        const pl = buildPlayer(store, raw), grades = new Map();
+        for (const it of [...(pl.vault || []), ...(pl.characters || []).flatMap(c => [c.subclass, ...(c.weapons || []), ...(c.armor || []), ...(c.carried || [])])]) if (it?.instanceId && it.grade) grades.set(it.instanceId, it.grade);
+        const undo = Object.fromEntries(Object.entries((session || demoSession).undo || {}).map(([c, u]) => [c, u.at]));
+        return send(res, 200, loadoutsView(store, raw, session, demo, { grades, undo }));
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
       }

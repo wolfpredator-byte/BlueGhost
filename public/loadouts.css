@@ -88,7 +88,7 @@ main:has(> .dz) { max-width: none; padding: 0; }
 .dz-card[data-el=arco] { --el: #7aecf3; } .dz-card[data-el=solare] { --el: #f0631e; } .dz-card[data-el=vuoto] { --el: #b185df; }
 .dz-card[data-el=stasi] { --el: #4d88ff; } .dz-card[data-el=telaggio] { --el: #35e366; } .dz-card[data-el=prisma] { --el: #ef7fb5; }
 .dz-card[data-el=prisma]::before { background: linear-gradient(#7aecf3, #f0631e, #b185df, #4d88ff, #35e366); }
-.dz-card-h { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: center; }
+.dz-card-h { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .dz-card-h img { width: 54px; height: 54px; }
 .dz-card h3 { margin: 0; overflow: hidden; font-size: 20px; font-weight: 800; white-space: nowrap; text-overflow: ellipsis; }
 .dz-card-h small { color: #8d9aab; font-size: 13px; }
@@ -121,7 +121,7 @@ main:has(> .dz) { max-width: none; padding: 0; }
 .dz-gear { grid-template-columns: auto auto; justify-content: start; }
 .dz-gear .dz-row { flex-wrap: nowrap; }
 .dz-detail .dz-msg:empty { display: none; }
-.dz-card footer { flex-wrap: nowrap; gap: 2px; }
+.dz-card footer { flex-wrap: wrap; gap: 2px; }
 .dz-card footer .dz-btn { margin-right: 8px; }
 .dz-card footer .dz-mini { height: 28px; padding: 0 7px; border-color: transparent; background: none; color: #9fb0c4; white-space: nowrap; }
 .dz-card footer .dz-mini:hover { border-color: transparent; background: #ffffff0d; color: #fff; }
@@ -148,3 +148,16 @@ main:has(> .dz) { max-width: none; padding: 0; }
 .dz-sort select { height: 30px; border: 1px solid #ffffff24; border-radius: 3px; background: #121a26; color: #dfe8f3; }
 .dz-tag { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--gold); font-size: 18px; }
 .dz-tag small { color: #8d9aab; font: 400 13px var(--font); }
+
+/* Confronto, voti e "Torna a com'era" (da Loadout). */
+.dz-it { position: relative; }
+.dz-it.on { box-shadow: 0 0 0 2px #7fd6a2; }
+.dz-it .rg { position: absolute; right: 1px; bottom: 1px; min-width: 15px; height: 14px; margin: 0; padding: 0 3px; border-radius: 3px; font-size: 10px; line-height: 14px; }
+.dz-on { margin-left: auto; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: #7fd6a222; color: #7fd6a2; font: 700 12px/1.35 Archivo, var(--font); white-space: nowrap; }
+.dz-on.part { background: #ffffff0d; color: #8d9aab; }
+.dz-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.dz-undo > div:empty { display: none; }
+.dz-undo > div { flex-basis: 100%; }
+.dz-out .lo-t { font-size: 13px; }
+/* Una dotazione aperta (confronto, modifica) prende tutta la riga, così le altre restano compatte. */
+.dz-card:has(.dz-out:not(:empty)) { grid-column: 1 / -1; }

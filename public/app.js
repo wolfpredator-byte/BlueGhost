@@ -26,7 +26,7 @@ import { viewActivities } from './activities.js';
 import { gradeBadge } from './roll-grade.js';
 import { viewVaultPage } from './vault.js';
 import { viewCleanup } from './cleanup.js';
-import { viewLoadouts, UNDO } from './loadout.js';
+import { UNDO } from './loadout.js';
 import { viewCompanion } from './companion.js';
 import { viewCollectionIdea } from './collections-ideas.js';
 
@@ -708,7 +708,7 @@ function meHeader(p, active) {
       <a href="#/me/deposito" class="${active === 'vault' ? 'on' : ''}">Tutti gli oggetti</a>
       <a href="#/me/companion">Companion</a>
       <a href="#/me/pulizia">Pulizia</a>
-      <a href="#/me/loadout">Loadout</a>
+      <a href="#/dotazioni">Dotazioni</a>
     </nav>
     <span class="me-actions">
       <button class="btn-sm" id="meRefresh">Aggiorna</button>
@@ -771,15 +771,6 @@ async function viewMe(params) {
 const SLOT_LABEL = { kinetic: 'Cinetiche', energy: 'Energetiche', power: 'Pesanti', helmet: 'Elmi', arms: 'Guanti', chest: 'Corazze', legs: 'Gambali', classItem: 'Oggetti di classe' };
 
 // Loadout: build salvate sull'account e dotazioni del gioco (loadout.js).
-async function viewLoadoutPage(params) {
-  if (!ME) await loadMe();
-  if (!ME?.user && !ME?.demo) { $app.innerHTML = loginPanel(params); return; }
-  const seq = routeSeq;
-  const [p, builds] = await Promise.all([loadProfile(), accountBuilds()]);
-  if (seq !== routeSeq) return;
-  viewLoadouts(p, params, { $app, api, esc, img, builderLinkFor, builds, changeBuilds, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), equipFlow,
-    reload: async (fresh) => { if (fresh) await loadProfile(true); route(); }, stale: () => seq !== routeSeq });
-}
 
 // Companion (companion.js): loadout e oggetti appena ottenuti, da tenere aperto mentre si gioca.
 async function viewCompanionPage(params) {
@@ -990,17 +981,16 @@ const STAT_MOD_COST = 3, ARMOR_ENERGY = 10; // mod da +10; energia di un'armatur
 const SAVED_KEY = 'bg-builds';
 const savedBuilds = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } };
 
-// Con l'accesso le build stanno sull'account; senza, in questo browser.
+// Con l'accesso le build sono le dotazioni dell'account (pagina Dotazioni); senza, stanno in questo browser.
+// Qui nella forma delle vecchie build: { id, name, q, info, items: [instanceId] }, solo quelle nate dal builder.
 const accountBuilds = async () => {
-  const res = await fetch('/api/me/builds'), data = await res.json();
-  if (!res.ok) throw new Error(data.error);
-  return data.builds;
+  const data = await api('me/loadouts');
+  return data.saved.filter(l => l.q).map(l => ({ id: l.id, name: l.name, q: l.q, info: l.notes || '', items: l.items.map(i => i.id) }));
 };
 async function changeBuilds(body) {
-  const res = await postJson('me/builds', body), data = await res.json();
+  const res = await postJson('me/loadouts', { action: body.op, id: body.id }), data = await res.json();
   if (!res.ok) throw new Error(data.error);
-  if (data.skipped) throw new Error(`${data.skipped} build non ci stavano: il massimo è 100.`);
-  return data.builds;
+  return data;
 }
 
 async function profileOrNull() {
@@ -1218,7 +1208,7 @@ async function viewBuilder(params, look = '', base = '') {
     <p class="muted">Componi una build: classe, sottoclasse con aspetti e frammenti, esotiche e statistiche che vuoi raggiungere.
       Il builder mostra come i pezzi si alimentano a vicenda e, se hai fatto l'accesso, cerca le armature giuste tra quelle che possiedi.
       Tutto resta nell'indirizzo: copialo per condividere la build.</p>
-    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3>${onAccount ? '<p class="muted">Sono sul tuo account. Nella pagina <a href="#/me/loadout">Loadout</a> le confronti con quello che hai addosso.</p>' : ''}<div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="${B}?${b.q}">${esc(b.name)}</a>
+    ${saved.length ? `<section class="panel"><h3>Le tue build salvate</h3>${onAccount ? '<p class="muted">Sono sul tuo account. In <a href="#/dotazioni">Dotazioni</a> le confronti con quello che hai addosso.</p>' : ''}<div class="saved">${saved.map((b, i) => `<span class="saved-b"><a href="${B}?${b.q}${b.id ? `&l=${b.id}&n=${encodeURIComponent(b.name)}` : ''}">${esc(b.name)}</a>
       <small class="muted">${esc(b.info || '')}</small> <button class="btn-sm" data-del="${i}" title="Elimina dalla lista">×</button></span>`).join('')}</div></section>` : ''}
     <section class="panel"><h3>1 · Classe</h3>
       <div class="tabs">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<a href="${B}?c=${k}" class="${Number(k) === cls ? 'on' : ''}">${l}</a>`).join('')}</div></section>
@@ -2327,7 +2317,7 @@ async function dispatch(parts, params) {
   if (p0 === 'b') return viewBuilder(params, 'guardiano', '#/b'); // il Builder usa la Schermata del Guardiano
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
-  if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewDotazioni(params, { $app, api, esc, img, postJson, equipFlow, stale: () => seq !== routeSeq }); }
+  if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewDotazioni(params, { $app, api, esc, img, postJson, equipFlow, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), stale: () => seq !== routeSeq }); }
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe-idee') return maps.view(p2, p1);
   if (p0 === 'mappe') return maps.view(p1);
@@ -2363,7 +2353,8 @@ async function dispatch(parts, params) {
   if (p0 === 'me' && p1 === 'deposito') return viewVault(params);
   if (p0 === 'me' && p1 === 'pulizia') return viewCleanupPage(params);
   if (p0 === 'me' && p1 === 'companion') return viewCompanionPage(params);
-  if (p0 === 'me' && p1 === 'loadout') return viewLoadoutPage(params);
+  // La vecchia pagina Loadout ora è Dotazioni.
+  if (p0 === 'me' && p1 === 'loadout') return location.replace(`#/dotazioni${params.get('p') ? `?c=${params.get('p')}` : ''}`);
   if (p0 === 'me' && p1 === 'pannelli') return viewMe(params);
   if (p0 === 'me') return guardian('me-unito', '#/me');
   if (p0 === 'accesso') return viewMe(params);

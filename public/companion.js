@@ -58,7 +58,7 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, se
   $app.innerHTML = `<div class="vx cm">
     <header class="vx-head"><div><p class="vx-eye">${esc(p.name || 'Il tuo Guardiano')}</p><h1>Companion</h1></div>
       <div class="vx-headr">${p.demo ? '<p class="vx-sum"><span class="vx-demo">profilo di prova</span></p>' : ''}
-        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/companion" class="on">Companion</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia">Pulizia</a><a href="#/me/loadout">Loadout</a></nav></div></header>
+        <nav class="vx-nav"><a href="#/me">Personaggi</a><a href="#/me/companion" class="on">Companion</a><a href="#/me/deposito">Tutti gli oggetti</a><a href="#/me/pulizia">Pulizia</a><a href="#/dotazioni">Dotazioni</a></nav></div></header>
     <div class="cm-cols">
       <section class="cm-left"><h2>Loadout</h2><div class="cm-lo"></div></section>
       <section class="cm-right"><div class="cm-wait" aria-live="polite"></div><div class="cm-top"><h2>Appena ottenuto</h2><div class="cm-set">

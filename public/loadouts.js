@@ -1,13 +1,18 @@
 // Dotazioni (#/dotazioni): i 10 slot del gioco di ogni personaggio e le dotazioni salvate sul sito, legate all'account Bungie.
 // Server: /api/me/loadouts (server/loadouts.js). Equipaggiare una dotazione del sito usa lo stesso piano del builder (equipFlow).
+import { gradeBadge } from './roll-grade.js';
+import { UNDO } from './loadout.js';
+
 const CLASSES = { 0: 'Titano', 1: 'Cacciatore', 2: 'Stregone', 3: 'Tutte le classi' };
+const SLOT_NAMES = { subclass: 'Sottoclasse', kinetic: 'Cinetica', energy: 'Energia', power: 'Potente', helmet: 'Elmo', arms: 'Braccia', chest: 'Torso', legs: 'Gambe', classItem: 'Oggetto di classe' };
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 const ITEM = 'DestinyInventoryItemDefinition';
 const ELEMENTS = [[/prisma/i, 'prisma'], [/arco/i, 'arco'], [/sol/i, 'solare'], [/vuoto/i, 'vuoto'], [/stasi/i, 'stasi'], [/telaggio|filament/i, 'telaggio']];
 const elementOf = (sub) => ELEMENTS.find(([re]) => re.test(sub?.name || ''))?.[1] || '';
 const ORDER = ['kinetic', 'energy', 'power', 'helmet', 'arms', 'chest', 'legs', 'classItem'];
 const WEAPONS = new Set(['kinetic', 'energy', 'power']);
 
-export async function viewLoadouts(params, { $app, api, esc, img, postJson, equipFlow, stale }) {
+export async function viewLoadouts(params, { $app, api, esc, img, postJson, equipFlow, localBuilds = () => [], clearLocal = () => {}, stale }) {
   $app.innerHTML = '<div class="dz"><div class="dz-hero"><small>Build</small><h1>Dotazioni</h1><p class="muted">Carico le tue dotazioni…</p></div></div>';
   let data;
   try { data = await api('me/loadouts'); } catch (e) {
@@ -22,17 +27,42 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
   const name = (c) => CLASSES[c.classType] || c.className;
 
   // ---------- pezzi ----------
-  const tile = (it, cls2 = '') => !it ? '' : `<a class="dz-it ${it.tier === 6 ? 'ex' : ''} ${cls2} ${it.missing ? 'gone' : ''} ${!it.missing && it.where && it.where !== char.id ? 'far' : ''}"
+  const tile = (it, cls2 = '') => !it ? '' : `<a class="dz-it ${it.tier === 6 ? 'ex' : ''} ${cls2} ${it.missing ? 'gone' : ''} ${!it.missing && it.where && it.where !== char.id ? 'far' : ''} ${it.equipped && it.where === char.id ? 'on' : ''}"
     href="#/d/${ITEM}/${it.hash}" title="${esc(it.name)}${it.missing ? ' · non è più tra i tuoi oggetti' : it.where === 'vault' ? ' · nel deposito' : it.where && it.where !== char.id ? ' · su un altro personaggio' : ''}">
-    <img src="${img(it.icon)}" alt="${esc(it.name)}" loading="lazy">${it.watermark ? `<img class="wm" src="${img(it.watermark)}" alt="">` : ''}</a>`;
+    <img src="${img(it.icon)}" alt="${esc(it.name)}" loading="lazy">${it.watermark ? `<img class="wm" src="${img(it.watermark)}" alt="">` : ''}${gradeBadge(it.grade, esc)}</a>`;
   const sorted = (items) => [...items].sort((a, b) => ORDER.indexOf(a.slot) - ORDER.indexOf(b.slot));
+
+  // ---------- confronto con quello che il personaggio ha addosso ----------
+  const compare = (l) => {
+    const w = char.worn || {}, rows = [];
+    if (l.subclass) {
+      const now = w.subclass, have = new Set(now?.plugs || []), on = now?.hash === l.subclass.hash;
+      const miss = on ? (l.subclassRaw?.plugs || []).flatMap(p => p.hashes).filter(h => !have.has(h)).length : 0;
+      rows.push({ label: SLOT_NAMES.subclass, it: l.subclass, now, on, note: miss ? `${many(miss, 'scelta diversa', 'scelte diverse')} tra super, abilità, aspetti e frammenti` : '' });
+    }
+    for (const it of sorted(l.items)) rows.push({ label: SLOT_NAMES[it.slot] || it.type, it, now: w[it.slot], on: !it.missing && w[it.slot]?.id === it.id, note: '' });
+    const lost = l.items.filter(i => i.missing).length;
+    return { rows, lost, same: rows.length > 0 && !lost && rows.every(r => r.on && !r.note) };
+  };
+  const status = (l) => {
+    if (l.classType !== char.classType && l.classType !== 3) return '';
+    const r = compare(l);
+    if (r.same) return '<span class="dz-on">Addosso</span>';
+    if (!r.rows.length) return '';
+    return `<span class="dz-on part">${r.rows.filter(x => x.on).length} su ${r.rows.length} addosso</span>`;
+  };
+  const cell = (it) => it ? `<span class="lo-c"><img src="${img(it.icon)}" alt="" loading="lazy">${esc(it.name)}${gradeBadge(it.grade, esc)}</span>` : '<span class="lo-c">—</span>';
+  const table = (l) => { const r = compare(l); return `<div class="lo-tw"><table class="lo-t"><thead><tr><th>Slot</th><th>Nella dotazione</th><th>Addosso a ${esc(name(char))}</th></tr></thead><tbody>${r.rows.map(x =>
+    `<tr class="${x.on && !x.note ? 'on' : ''}"><th>${x.label}</th><td>${cell(x.it)}${x.it.missing ? '<small class="lo-n">Non è più tra i tuoi oggetti</small>' : ''}${x.note ? `<small class="lo-n">${esc(x.note)}</small>` : ''}</td><td>${x.on ? 'Lo stesso' : cell(x.now)}</td></tr>`).join('')}</tbody></table></div>`; };
 
   // ---------- testata ----------
   const hero = () => `<header class="dz-hero" style="--emb:url('${img(char.emblem)}')">
     <div class="dz-top"><div><small>Build · Dotazioni</small><h1>Dotazioni</h1>
       <p>Salva le combinazioni di armi, armature, sottoclasse e mod che usi, ritrovale su ogni dispositivo ed equipaggiale con un clic. In alto i 10 slot del gioco del personaggio scelto.</p></div>
       <div class="dz-chars" role="group" aria-label="Personaggio">${data.characters.map(c => `<button type="button" class="dz-char" data-char="${c.id}" aria-pressed="${c.id === char.id}" style="--emb:url('${img(c.emblem)}')"><b>${esc(name(c))}</b><span>◆ ${c.light}</span></button>`).join('')}</div></div>
-    ${data.demo ? '<p class="dz-demo">Profilo di prova: le dotazioni si salvano davvero, ma equipaggiare simula soltanto i passi.</p>' : ''}</header>`;
+    ${data.demo ? '<p class="dz-demo">Profilo di prova: le dotazioni si salvano davvero, ma equipaggiare simula soltanto i passi.</p>' : ''}
+    ${char.undo ? `<div class="dz-undo"><button type="button" class="dz-mini" id="loUndo">Torna a com'era</button><small class="muted">L'equipaggiamento di ${esc(name(char))} prima del cambio del ${new Date(char.undo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</small><div id="loUndoOut"></div></div>` : ''}
+    ${localBuilds().length ? `<div class="dz-undo"><small class="muted">${many(localBuilds().length, 'build è salvata', 'build sono salvate')} solo in questo browser.</small><button type="button" class="dz-mini" id="loImport">${localBuilds().length === 1 ? 'Portala' : 'Portale'} tra le dotazioni</button></div>` : ''}</header>`;
 
   // ---------- slot del gioco ----------
   const game = () => {
@@ -84,7 +114,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
     const plugs = (l.subclass?.plugs || []).filter(p => /aspect|fragment|super/i.test(p.cat));
     return `<article class="dz-card" data-id="${l.id}" data-el="${elementOf(l.subclass)}">
       <div class="dz-card-h">${l.subclass ? `<img src="${img(l.subclass.icon)}" alt="">` : '<span></span>'}
-        <div><h3>${esc(l.name)}</h3><small>${esc(CLASSES[l.classType] || '')}${l.subclass ? ` · ${esc(l.subclass.name)}` : ''} · ${new Date(l.updated).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</small></div></div>
+        <div><h3>${esc(l.name)}</h3><small>${esc(CLASSES[l.classType] || '')}${l.subclass ? ` · ${esc(l.subclass.name)}` : ''} · ${new Date(l.updated).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</small></div>${status(l)}</div>
       ${items.length ? `<div class="dz-gear"><div class="dz-row">${guns.map(i => tile(i)).join('') || '<span class="muted">Nessuna arma</span>'}</div><div class="dz-row">${armor.map(i => tile(i, 'sm')).join('') || '<span class="muted">Nessuna armatura</span>'}</div></div>` : '<p class="muted" style="margin:0">Solo sottoclasse e mod: nessun pezzo salvato.</p>'}
       ${statStrip(l)}
       ${plugs.length || l.modList.length ? `<div class="dz-plugs">${plugs.map(p => `<img class="dz-plug round" src="${img(p.icon)}" alt="${esc(p.name)}" title="${esc(p.name)}">`).join('')}${l.modList.map(m => `<img class="dz-plug" src="${img(m.icon)}" alt="${esc(m.name)}" title="${esc(m.name)}">`).join('')}</div>` : ''}
@@ -93,7 +123,7 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
       ${l.issues?.obsolete ? `<p class="dz-warn" style="margin:0">${l.issues.obsolete === 1 ? 'Una mod non si può' : `${l.issues.obsolete} mod non si possono`} più inserire in quello slot.</p>` : ''}
       ${l.issues?.upgrade?.length ? `<p class="dz-warn" style="margin:0">Da potenziare per avere energia a sufficienza: ${l.issues.upgrade.map(esc).join(', ')}.</p>` : ''}
       <footer>${mine.length ? `${mine.length > 1 ? `<select data-who aria-label="Personaggio">${mine.map(c => `<option value="${c.id}" ${c.id === char.id ? 'selected' : ''}>${esc(name(c))} ◆ ${c.light}</option>`).join('')}</select>` : ''}
-        <button type="button" class="dz-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}
+        <button type="button" class="dz-btn" data-a="equip">Equipaggia</button>` : '<span class="muted">Nessun personaggio di questa classe</span>'}${(l.classType === char.classType || l.classType === 3) && (l.items.length || l.subclass) ? '<button type="button" class="dz-mini" data-a="cmp" aria-expanded="false">Confronta</button>' : ''}
         <span class="sp"></span>${l.q ? `<a class="dz-mini" href="${esc(builderLink(l, '&v=stat'))}" title="Cerca tra le tue armature un set con statistiche migliori">Ottimizza armatura</a><a class="dz-mini" href="${esc(builderLink(l))}">Modifica nel Builder</a>` : ''}
         <button type="button" class="dz-mini" data-a="edit">Modifica</button><button type="button" class="dz-mini" data-a="dup">Duplica</button>${l.q ? '<button type="button" class="dz-mini" data-a="copyedit">Copia e modifica</button>' : ''}
         <button type="button" class="dz-mini danger" data-a="del">Elimina</button></footer>
@@ -175,6 +205,13 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
       } catch (err) { say(err.message, false, 'loGameMsg'); t.disabled = false; }
       return;
     }
+    if (t.id === 'loUndo') return equipFlow(document.getElementById('loUndoOut'), { character: char.id, undo: true }, UNDO);
+    if (t.id === 'loImport') {
+      t.disabled = true;
+      try { const r = await act({ action: 'import', builds: localBuilds() }); clearLocal(); return reload(`${many(r.imported, 'build portata', 'build portate')} tra le dotazioni.`); }
+      catch (err) { say(err.message, false); t.disabled = false; }
+      return;
+    }
     if (t.id === 'loSnap') {
       t.disabled = true;
       try { await act({ action: 'snapshot', character: char.id, name: `${name(char)} · ${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` }); return reload('Salvata: rinominala con Modifica.'); }
@@ -203,6 +240,12 @@ export async function viewLoadouts(params, { $app, api, esc, img, postJson, equi
           };
           return;
         case 'close': out.innerHTML = ''; return;
+        case 'cmp': {
+          const open = t.getAttribute('aria-expanded') !== 'true';
+          t.setAttribute('aria-expanded', String(open));
+          out.innerHTML = open ? table(l) : '';
+          return;
+        }
         case 'dup': await act({ action: 'duplicate', id: l.id }); return reload('Copia creata.');
         case 'copyedit': { const { saved } = await act({ action: 'duplicate', id: l.id }); location.hash = builderLink({ ...saved, q: l.q }); return; }
         case 'del':
