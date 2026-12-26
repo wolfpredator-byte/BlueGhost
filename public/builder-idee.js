@@ -79,7 +79,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
         <button type="button" data-act="undo" ${s.canUndo ? '' : 'disabled'} title="Annulla">↶ Annulla</button><button type="button" data-act="redo" ${s.canRedo ? '' : 'disabled'} title="Ripeti">↷ Ripeti</button>
         <i></i>${s.profile ? '<button type="button" data-act="fill" title="Riempie solo le parti vuote con quello che il personaggio indossa">Riempi dagli equipaggiati</button><button type="button" data-act="sync" title="Tutta la build come la indossa il personaggio adesso">Sincronizza da equipaggiati</button>' : ''}
         <button type="button" data-act="random" title="Sottoclasse, esotiche e armi a caso tra quelle che hai">Randomizza</button><button type="button" data-act="clear-all">Svuota tutto</button>
-        <i></i><a href="#/dotazioni">Le mie dotazioni →</a><span class="bx-tools-msg" aria-live="polite"></span></div>` : ''}
+        <i></i><a href="#/b-guida?${esc(s.query)}">Rivedi passo per passo</a><a href="#/dotazioni">Le mie dotazioni →</a><span class="bx-tools-msg" aria-live="polite"></span></div>` : ''}
       <div class="bx-g-stage">
         <div class="bx-g-col">
           <h2>Sottoclasse</h2>

@@ -92,6 +92,27 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    *"Cosa faccio oggi": prima versione* (`server/today.js`): reset, incursioni con sfida, Xûr; con l'accesso anche attività in
    evidenza, imprese in scadenza o quasi finite e armi dei venditori con i perk. Manca: build consigliate e arma consigliata da
    farmare (serve una lista curata: Bungie dice cosa è disponibile, non cosa vale la pena).
+   *Guida a passi* (25/12/2026): `#/b-guida`, otto passi (missione, armi, sottoclasse, esotica, mod, manufatto, armature, verifica).
+   Ogni passo mostra i suoi traguardi e il pulsante per sistemare quello che manca; alla fine apre `#/b` con la stessa build.
+   Regole in `public/guide-rules.js`, pagina in `public/builder-guida.js`. `#/b` senza una build porta qui.
+   *Guida, seconda versione* (25/12/2026): si parte da quello che serve, da un'esotica, un'arma, una super o abilità, una sottoclasse o un
+   effetto (`j` nell'indirizzo), e volendo da una segreta o incursione precisa (`at`, dati in `server/activity-brief.js`). L'ordine dei passi
+   segue il punto di partenza. "Tre strade diverse" propone tre build per la stessa missione. Contano i gradi di armi e armature, i perk,
+   gli Spiriti della copia e il campione fermato dal telaio (`public/gear-rules.js`, `championOf` in `server/builder.js`: tabella dalle
+   note della 9.7.0, da rivedere quando Bungie la cambia).
+   *Condizioni prima degli effetti* (26/12/2026, `public/perk-needs.js`): di ogni perk del manufatto, esotica e Spirito si legge cosa chiede
+   (elemento, sottoclasse, effetto, tipo di arma) prima di contare le parole "corpo a corpo" o "granata". Se la build non può attivarlo,
+   resta fuori e la pagina dice perché. È un'euristica sui testi italiani.
+   *Esame con build di esperti* (26/12/2026, `public/expert-builds.js`): 33 build diverse (32 nel file, tolta una quasi uguale) di Mactics, Plunderthabooty e Llama, prese dai link DIM
+   sotto i loro video. Lasciando fisse armi ed esotica, il motore sceglieva il 36% dei loro frammenti e ora il 55%; aspetti dal 55% al 61% contando
+   anche la seconda opinione. Le build pesano poco nei voti, si citano sempre, e in Verifica si vedono le due più vicine.
+   *Esotiche* (dopo la lettura di altre 5 trascrizioni di Mactics, Plunderthabooty e Llama): contano ricarica automatica, danni alle armi e danni
+   corpo a corpo. Quella dell'esperto è tra le nostre prime cinque 25 volte su 33 (erano 18), ma è la prima solo 6 volte (erano 8).
+   Quando la guida propone un'esotica mette da sola l'abilità che questa potenzia, mai nei posti scelti a mano (`pa` nel link: posti della guida).
+   Fulminatore, Valicatore e Camminatore del vuoto restano senza esempi: le build vecchie avrebbero dati superati (scelta del proprietario).
+   *Avvisi sulle armature nuove* (`public/upgrade-watch.js`, calcolo in `upgrade-worker.js` con `armor-optimizer.js`): quando arriva un pezzo
+   che avvicina una build salvata al traguardo iniziale (`tg`), il sito dice quali pezzi cambiare, cosa sale e cosa scende. Vale per il
+   browser in uso e a sito aperto. Mancano: avvisi a sito chiuso; boss e picco elementale, che il manifest non dichiara.
    *Loadout equipaggiabili: prima versione* (`server/equip.js`): dal builder, armi, armature, sottoclasse con aspetti e frammenti e
    mod (da +10 e da combattimento); prima l'elenco dei passi, poi la conferma, poi il controllo sul profilo. Manca: oggetti smarriti,
    loadout del gioco.

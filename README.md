@@ -165,6 +165,9 @@ e sopravvivono ai riavvii in `data/sessions.enc`, cifrato con `SESSION_SECRET` (
 | `POST /api/update?force=1` | Forza un controllo aggiornamenti (solo da localhost) |
 | `GET /auth/login`, `GET /auth/callback` | Accesso con Bungie (OAuth) |
 | `GET /api/builder?cls=` | Sottoclassi ed esotiche di una classe, per il builder |
+| `GET /api/weapon-info?ids=` | Tipo, elemento e perk di più armi insieme (massimo 200), per la guida del builder |
+| `GET /api/perk-info?ids=` | Testi dei perk delle armi, per la guida del builder |
+| `GET /api/brief`, `/api/brief/:hash` | Segrete e incursioni che la guida conosce; scudi, campioni e regole di ogni difficoltà |
 | `GET /api/kwfor?ids=a,b` | Parole chiave (genera/sfrutta) di più oggetti insieme |
 | `GET /api/today` | Reset, incursioni della settimana e Xûr (serve `BUNGIE_API_KEY`, senza accesso) |
 | `GET /api/me/today?c=` | Per un personaggio: attività in evidenza, avanzamento settimanale, imprese in scadenza, armi dei venditori |

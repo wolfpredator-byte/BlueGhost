@@ -4,6 +4,7 @@ import { ownedIn } from './collections-mode.js';
 import { viewMint, viewBoard } from './world-pages.js';
 import { viewLoadouts as viewDotazioni } from './loadouts.js';
 import { applyBuilderLook, BUILDER_LOOKS } from './builder-idee.js';
+import { viewGuide } from './builder-guida.js';
 import { viewList } from './weapons-lists.js';
 import { viewArmorPiece } from './armor-piece.js';
 import { viewWeaponPiece } from './weapon-piece.js';
@@ -25,6 +26,8 @@ import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
 import { gradeBadge } from './roll-grade.js';
 import { USES, NEEDS, THREATS, SETS, SOURCE, ARTIFACT_USE, ART_SLOTS, needsFor, goals, reviewBuild, suggestMods, artFits, rolesOf, ROLE_LABEL, idlePerk } from './build-rules.js';
+import { ARMOR_SLOTS, STAT_MOD_COST, ARMOR_ENERGY, optimizeArmor } from './armor-optimizer.js';
+import { createUpgradeWatch } from './upgrade-watch.js';
 import { viewVaultPage } from './vault.js';
 import { viewCleanup } from './cleanup.js';
 import { UNDO } from './loadout.js';
@@ -691,7 +694,9 @@ function loginPanel(params) {
 }
 
 async function loadProfile(refresh) {
-  return api(`me/profile${refresh ? '?refresh=1' : ''}`);
+  const p = await api(`me/profile${refresh ? '?refresh=1' : ''}`);
+  setTimeout(() => upgrades.check(p).catch(() => {}), 1500); // dopo che la pagina si è disegnata
+  return p;
 }
 
 async function logoutMe() {
@@ -780,7 +785,7 @@ async function viewCompanionPage(params) {
   const seq = routeSeq, [p, builds] = await Promise.all([loadProfile(), accountBuilds()]), first = await api('me/live');
   if (seq !== routeSeq) return;
   const post = async (path, body) => { const res = await postJson(path, body), r = await res.json(); if (!res.ok) throw new Error(r.error); return r; };
-  viewCompanion(p, first, { $app, esc, img, defLink, api, post, send: sendLines, builds, equipFlow, who: ME.user?.name || 'prova' });
+  viewCompanion(p, first, { $app, esc, img, defLink, api, post, send: sendLines, builds, equipFlow, armorArrived, who: ME.user?.name || 'prova' });
 }
 
 async function viewVault(params) {
@@ -978,8 +983,6 @@ async function equipFlow(out, request, { go = 'Equipaggia adesso', busy = 'Sto e
 const BUILD_CLASSES = { 0: 'Titano', 1: 'Cacciatore', 2: 'Stregone' };
 const ARMOR_STATS = ['2996146975', '392767087', '1943323491', '1735777505', '144602215', '4244567218'];
 const ARMOR_STAT_NAMES = ['Armi', 'Salute', 'Classe', 'Granata', 'Super', 'Corpo a corpo'];
-const ARMOR_SLOTS = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
-const STAT_MOD_COST = 3, ARMOR_ENERGY = 10; // mod da +10; energia di un'armatura potenziata al massimo (11 al livello 5)
 const SAVED_KEY = 'bg-builds';
 const savedBuilds = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } };
 
@@ -1000,6 +1003,11 @@ async function profileOrNull() {
   if (!ME?.user && !ME?.demo) return null;
   try { return await loadProfile(); } catch { return null; }
 }
+// Avvisa quando un'armatura nuova avvicina una build al suo traguardo (upgrade-watch.js).
+const upgrades = createUpgradeWatch({ esc, img, api, ITEM_TBL, ARMOR_STATS, ownedArmorOf: (p, cls) => ownedArmorOf(p, cls),
+  builds: async () => [...await accountBuilds().catch(() => []), ...savedBuilds()] });
+let upgradeTimer = 0;
+const armorArrived = () => { clearTimeout(upgradeTimer); upgradeTimer = setTimeout(() => loadProfile(true).catch(() => {}), 5000); }; // più pezzi insieme, una lettura sola
 const ownedArmorOf = (p, cls) => !p ? [] : [
   ...p.vault, ...p.characters.flatMap(c => [...c.armor, ...c.carried]),
 ].filter(it => it.base && ARMOR_SLOTS.includes(it.slot) && (it.classType === cls || it.classType === 3));
@@ -1023,129 +1031,6 @@ function builderLinkFor(c) {
   const ids = [...c.weapons, ...c.armor].map(it => it.instanceId).filter(Boolean);
   if (ids.length) q.set('a', ids.join('.'));
   return `#/b?${q}`;
-}
-
-/**
- * Ottimizzatore: sceglie un pezzo per slot tra le armature possedute. Le statistiche di ogni pezzo sono quelle di base
- * (senza mod); a queste si aggiungono i bonus dei frammenti e fino a 5 mod da +10 (una per pezzo) per raggiungere gli obiettivi.
- * used: energia già presa dalle mod da combattimento in ogni slot; dove non ne resta abbastanza, la mod da +10 non ci sta.
- * order: statistiche dalla più importante. grown: conta le armature come già al capolavoro. sets: bonus richiesti { set: pezzi }.
- * locked, excluded: copie da usare per forza o da lasciare fuori. spirits: perk che l'oggetto di classe esotico deve avere.
- * tuning: le mod di calibrazione, che sulle armature di livello 5 alzano di 5 una statistica e ne abbassano un'altra.
- * Ordine: prima i set che raggiungono gli obiettivi con meno mod, poi quelli con più punti totali (fino a 200 per statistica).
- */
-function optimizeArmor(pieces, { targets, bonus, exoticName, used = {}, tuning = {}, order = null, grown = false, sets = {}, locked = new Set(), excluded = new Set(), spirits = [],
-  maxes = [200, 200, 200, 200, 200, 200], ignore = new Set(), noExotic = false, autoMods = true }) {
-  // Come in DIM: una statistica ignorata non conta, e oltre il massimo i punti non valgono niente.
-  targets = targets.map((t, i) => ignore.has(i) ? 0 : Math.min(t, maxes[i]));
-  const fits = (p) => Math.max(ARMOR_ENERGY, p.energy?.capacity || 0) - (used[p.slot] || 0) >= STAT_MOD_COST;
-  pieces = pieces.filter(p => !excluded.has(p.instanceId));
-  const exoticSlot = exoticName ? pieces.find(p => p.name === exoticName)?.slot : null;
-  // Con una priorità, un punto che manca alla prima statistica pesa più di dieci alla seconda; e i punti in più vanno prima in alto.
-  const rank = (i) => 5 - order.indexOf(i);
-  const lack = targets.map((_, i) => order ? 16 ** rank(i) : 1), extra = targets.map((_, i) => ignore.has(i) ? 0 : order ? 1 + rank(i) / 2 : 1);
-  const weight = targets.map((t, i) => (t > 0 ? 1 : 0.15) * extra[i]);
-  const worth = (v) => v.reduce((s, x, i) => s + x * weight[i], 0);
-  // Calibrazioni possibili di ogni pezzo: { h: mod, v: statistiche che ne escono }. "flat" è il pezzo senza scambi, "up" la statistica che può alzare.
-  const list = pieces.map(p => {
-    const grow = (grown && p.grow) || [0, 0, 0, 0, 0, 0];
-    const all = (p.tuning?.options || []).map(h => { const d = tuneDelta(tuning[h], p.tuning.plain); return { h, up: tuning[h]?.d.indexOf(5) ?? -1, v: p.tuning.plain.map((x, i) => x + d[i] + grow[i]) }; });
-    const still = all.filter(o => o.up < 0).sort((x, y) => worth(y.v) - worth(x.v))[0] || { h: null, up: -1, v: p.base.map((x, i) => x + grow[i]) };
-    const ups = all.filter(o => o.up >= 0);
-    return { p, flat: still.v, up: ups[0]?.up ?? -1, options: [still, ...ups], set: sets[p.set?.hash] ? p.set.hash : null };
-  });
-  const wanted = Object.keys(sets);
-  const slots = ARMOR_SLOTS.map(slot => {
-    let l = list.filter(x => x.p.slot === slot);
-    if (noExotic) l = l.filter(x => x.p.tierType !== 6);
-    else if (exoticName) l = slot === exoticSlot ? l.filter(x => x.p.name === exoticName && spirits.every(h => x.p.perks?.some(k => k.hash === h))) : l.filter(x => x.p.tierType !== 6);
-    if (l.some(x => locked.has(x.p.instanceId))) l = l.filter(x => locked.has(x.p.instanceId));
-    // Via i pezzi dominati: un altro pezzo dello stesso slot (ed entrambi esotici o no) è almeno pari in ogni statistica.
-    // Chi può alzare una statistica o fa parte di un set richiesto resta, a meno che l'altro non faccia lo stesso.
-    l = l.filter(a => !l.some(b => b !== a && (b.p.tierType === 6) === (a.p.tierType === 6) && (a.up < 0 || a.up === b.up) && (!a.set || a.set === b.set)
-      && b.flat.every((v, i) => v >= a.flat[i]) && b.flat.some((v, i) => v > a.flat[i])));
-    // Pochi pezzi per slot (i più forti sulle statistiche che ti interessano, più quelli dei set richiesti): 18^5 combinazioni restano veloci.
-    const rate = (x) => worth(x.flat) + (x.up >= 0 && targets[x.up] > 0 ? 5 * extra[x.up] : 0);
-    l.sort((a, b) => rate(b) - rate(a));
-    const keep = new Set(l.slice(0, wanted.length ? 14 : 18));
-    for (const s of wanted) l.filter(x => x.set === s).slice(0, 6).forEach(x => keep.add(x));
-    return [...keep];
-  });
-  if (slots.some(s => !s.length)) return { results: [], missing: ARMOR_SLOTS.filter((_, i) => !slots[i].length), exoticSlot };
-  const keepBest = (max) => {
-    const best = [];
-    return { best, floor: () => (best.length === max ? best[max - 1].score : -Infinity),
-      add(r) { best.push(r); best.sort((a, b) => b.score - a.score); if (best.length > max) best.pop(); } };
-  };
-  // Voto di un totale: prima chi arriva agli obiettivi con meno mod, poi chi ci va più vicino; a parità, più punti (fino a 200).
-  // Le mod da +10 che ci stanno vanno dove recuperano di più. In "added" quante ne riceve ogni statistica.
-  const miss = new Array(6), added = new Array(6);
-  let need = 0;
-  const scoreOf = (sum, ups, room) => {
-    need = 0;
-    for (let i = 0; i < 6; i++) { miss[i] = Math.max(0, targets[i] - sum[i] - ups[i]); added[i] = 0; need += Math.ceil(miss[i] / 10); }
-    for (let r = Math.min(need, room); r > 0; r--) {
-      let to = 0;
-      for (let i = 1; i < 6; i++) if (Math.min(10, miss[i]) * lack[i] > Math.min(10, miss[to]) * lack[to]) to = i;
-      miss[to] = Math.max(0, miss[to] - 10); added[to]++;
-    }
-    let left = 0, points = 0;
-    for (let i = 0; i < 6; i++) { left += miss[i] * lack[i]; points += Math.min(maxes[i], sum[i] + added[i] * 10) * extra[i]; }
-    return (need <= room ? 1e15 - need * 1e5 : -left * 1e4) + points;
-  };
-
-  // Primo giro: tutte le combinazioni, contando per ottimismo i +5 che i pezzi possono dare alle statistiche che mancano.
-  const first = keepBest(60), sum = new Array(6), ups = new Array(6);
-  const visit = (chosen) => {
-    for (let i = 0; i < 6; i++) { sum[i] = bonus[i]; ups[i] = 0; }
-    let room = 0;
-    for (const x of chosen) {
-      for (let i = 0; i < 6; i++) sum[i] += x.flat[i];
-      if (x.up >= 0) ups[x.up] += 5;
-      if (autoMods && fits(x.p)) room++;
-    }
-    const score = scoreOf(sum, ups, room);
-    if (score > first.floor()) first.add({ score, chosen: [...chosen], room });
-  };
-  const chosen = [];
-  const walk = (n, exotics) => {
-    if (n === 5) return visit(chosen);
-    for (const x of slots[n]) {
-      if (x.p.tierType === 6 && exotics) continue;
-      chosen[n] = x;
-      // Si lascia perdere appena i pezzi che restano non bastano per i bonus dei set richiesti.
-      if (wanted.length) {
-        let short = 0;
-        for (const s of wanted) { let have = 0; for (let i = 0; i <= n; i++) if (chosen[i].set === s) have++; short += Math.max(0, sets[s] - have); }
-        if (short > 4 - n) continue;
-      }
-      walk(n + 1, exotics + (x.p.tierType === 6 ? 1 : 0));
-    }
-  };
-  walk(0, 0);
-
-  // Secondo giro: sui migliori si provano davvero tutte le calibrazioni.
-  const last = keepBest(10), none = [0, 0, 0, 0, 0, 0];
-  for (const { chosen, room } of first.best) {
-    let top = null;
-    const pick = [];
-    const go = (n, now) => {
-      if (n < 5) { for (const o of chosen[n].options) { pick[n] = o; go(n + 1, now.map((v, i) => v + o.v[i])); } return; }
-      const score = scoreOf(now, none, room);
-      if (!top || score > top.score) top = { score, feasible: need <= room, mods: need, room, modList: added.flatMap((x, i) => Array(x).fill(i)),
-        final: now.map((v, i) => v + added[i] * 10), pieces: chosen.map(x => x.p), tuning: pick.map(o => o.h) };
-    };
-    go(0, bonus);
-    if (top.score > last.floor()) last.add(top);
-  }
-  return { results: last.best, missing: [], exoticSlot };
-}
-
-// Effetto di una mod di calibrazione su un pezzo: quella bilanciata dà +1 alle tre statistiche più basse.
-function tuneDelta(mod, plain) {
-  if (!mod?.low) return mod?.d || [0, 0, 0, 0, 0, 0];
-  const lowest = new Set(plain.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 3).map(x => x[1]));
-  return plain.map((_, i) => lowest.has(i) ? 1 : 0);
 }
 
 // Filtro dell'ottimizzatore: parole nel nome, nel tipo o nel set; "-parola" esclude. Uno slot senza corrispondenze resta intero.
@@ -1268,9 +1153,13 @@ async function viewBuilder(params, look = '', base = '') {
     k: /^\d+(\.\d+){4}$/.test(params.get('k') || '') ? params.get('k') : '',
     a: /^[\d.]+$/.test(params.get('a') || '') ? params.get('a') : '', m: /^[0-5](\.[0-5]){0,4}$/.test(params.get('m') || '') ? params.get('m') : '',
     tm: maxes.every(v => v === 200) ? '' : maxes.join('.'), i: [...ignored].sort().join('.'), xo: params.get('xo') === 'none' ? 'none' : '', am: params.get('am') === '1' || params.get('z') === '1' ? '1' : '',
+    j: /^[a-z]:[\w:-]{1,60}$/.test(params.get('j') || '') ? params.get('j') : '', at: /^\d+$/.test(params.get('at') || '') ? params.get('at') : '', tg: /^\d+(\.\d+){5}$/.test(params.get('tg') || '') ? params.get('tg') : '',
     fq: (params.get('fq') || '').slice(0, 80), l: /^[0-9a-f-]{36}$/.test(params.get('l') || '') ? params.get('l') : '', n: (params.get('n') || '').slice(0, 60) };
+  // Da dove è partita la build (j), l'attività (at) e il traguardo iniziale (tg) arrivano dalla guida e ci tornano. Cambiando qui gli obiettivi, tg non vale più.
+  const firstTargets = state.t;
   const query = () => {
     const q = new URLSearchParams();
+    if (state.t !== firstTargets) state.tg = '';
     for (const [k, v] of Object.entries(state)) if (v !== '' && v != null && !(k === 't' && /^0(\.0)*$/.test(v))) q.set(k, v);
     return q.toString();
   };
@@ -1304,6 +1193,12 @@ async function viewBuilder(params, look = '', base = '') {
     if (a.dataset.sub !== subHash) { state.s = a.dataset.sub; state.p = ''; }
     location.hash = `${B}?${query()}`;
   });
+  // Elemento della super (quello a cui rispondono le mod armoniche): sul prismatico lo dice la super scelta, altrove è quello della sottoclasse.
+  const superEl = () => {
+    const kinds = [[/arco/i, 'arco'], [/solar/i, 'solare'], [/vuoto/i, 'vuoto'], [/stasi/i, 'stasi'], [/telascura/i, 'telascura']];
+    const read = (l) => l.map(p => kinds.find(([re]) => re.test(p.type || ''))?.[1]).find(Boolean) || '', supers = chosen().filter(p => /^(super|abilità super)/i.test(p.type || ''));
+    return read(supers) || (/prismatic/i.test(sub?.name || '') ? '' : read([...plugOf.values()]));
+  };
   const chosenPieces = () => profile ? buildPieces(profile, cls, state.a ? state.a.split('.') : [], [x?.name, w?.name], [...guns.values()],
     (it) => (idsOf('f').includes(it.instanceId) ? 10 : 0) + (it.name === x?.name ? [...spirits].filter(h => it.perks?.some(k => k.hash === h)).length : 0)) : { list: [], lost: 0 };
 
@@ -1538,7 +1433,7 @@ async function viewBuilder(params, look = '', base = '') {
     }).join('');
     const fill = box.querySelector('[data-fill]');
     if (fill) fill.onclick = () => {
-      const want = suggestMods({ use: state.u, needs: state.q, threats: state.v, weapons: weaponsOn(), cls });
+      const want = suggestMods({ use: state.u, needs: state.q, threats: state.v, weapons: weaponsOn(), cls, element: superEl() });
       for (const s of free) for (const n of want[s]) { const m = data.mods[s].find(m => m.name === n); if (m && mods[s].length < 3 && usedBy(s) + m.cost <= ARMOR_ENERGY) mods[s].push(m); }
       gunsAndMods(); sync(); renderMods(); renderSynergies(); renderEquip();
     };
@@ -1587,7 +1482,7 @@ async function viewBuilder(params, look = '', base = '') {
     if (!box) return;
     const guns = weaponsOn();
     const { cover, checks } = reviewBuild({ use: state.u, needs: state.q, threats: state.v, weapons: guns, mods, art: artOn(), targets: state.t.split('.').map(Number),
-      parts: parts.map(p => ({ name: p.name, type: p.from, produces: (kws[p.id] || []).filter(k => k.roles.includes('genera')).map(k => k.id) })) });
+      parts: parts.map(p => ({ name: p.name, type: p.from, superLoop: p.name === x?.name && /\bsuper\b/i.test((x.effect || []).map(e => e.text).join(' ')), produces: (kws[p.id] || []).filter(k => k.roles.includes('genera')).map(k => k.id) })) });
     const row = (tag, cls, html) => `<li><span class="tag ${cls}">${tag}</span> <span>${html}</span></li>`;
     const jobs = guns.map(g => [g.name, rolesOf(g).map(r => ROLE_LABEL[r]).join(', ')]).filter(x => x[1]);
     box.innerHTML = `${!state.u ? '<p class="muted">Scegli il momento in Attività: il controllo sarà molto più preciso.</p>' : ''}
@@ -1931,7 +1826,7 @@ async function viewBuilder(params, look = '', base = '') {
   if (look) {
     const subDef = data.subclasses.find(e => e.id === subHash);
     const summary = () => ({
-      cls, clsName: BUILD_CLASSES[cls], classes: BUILD_CLASSES, base: B, profile: !!profile,
+      cls, clsName: BUILD_CLASSES[cls], classes: BUILD_CLASSES, base: B, profile: !!profile, query: query(),
       sub: sub ? { name: sub.name, icon: img(subDef?.icon || sub.icon || ''), image: img(subDef?.image || '') } : null,
       picks: chosen().map(p => ({ name: p.name, icon: img(p.icon || ''), type: (p.type || '').split(' | ')[0] })),
       x: x && { name: x.name, icon: img(x.icon || ''), slot: x.slot }, w: w && { name: w.name, icon: img(w.icon || ''), slot: w.slot },
@@ -2427,6 +2322,9 @@ async function dispatch(parts, params) {
     return viewTables();
   }
   if (p0 === 'k') return p1 ? viewKeyword(p1) : viewKeywords();
+  // Senza una build nell'indirizzo si parte dalla creazione guidata (builder-guida.js), che alla fine porta qui.
+  if (p0 === 'b' && !params.size) return location.replace('#/b-guida');
+  if (p0 === 'b-guida') { const seq = routeSeq; return viewGuide(params, { $app, api, esc, img, ITEM_TBL, sockKey, pickable, profileOrNull, ownedArmorOf, optimizeArmor, ARMOR_SLOTS, ARMOR_STATS, BUILD_CLASSES, gradeBadge, stale: () => seq !== routeSeq }); }
   if (p0 === 'b') return viewBuilder(params, 'guardiano', '#/b'); // il Builder usa la Schermata del Guardiano
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
@@ -2627,4 +2525,6 @@ window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
 window.addEventListener('hashchange', route);
 route();
+// Anche chi apre il sito su una pagina senza profilo viene avvisato delle armature nuove: una lettura sola, quando la pagina è ferma.
+setTimeout(() => profileOrNull(), 8000);
 mountGhostDock({ api, esc, img });

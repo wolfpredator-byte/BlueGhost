@@ -47,7 +47,7 @@ export function say(w) {
   return gun ? `Ne hai già una migliore${grade ? ` (${grade} in ${MODE[v.mode]})` : ''}` : `Superata da ${other}`;
 }
 
-export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, send, builds, equipFlow, who }) {
+export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, send, builds, equipFlow, armorArrived, who }) {
   let c = p.characters[0], items = first.items, version = first.v, place = first.place, next = Date.now() + EVERY, busy = false, fails = 0, checked = Date.now();
   const key = `${SEEN}:${who}`, fresh = new Map(), mine = new Map(); // fresh: id -> quando è arrivato; mine: decisioni prese qui, finché Bungie non si aggiorna
   let seen = read(key);
@@ -268,6 +268,7 @@ export function viewCompanion(p, first, { $app, esc, img, defLink, api, post, se
         items = r.items; version = r.v;
         mark(); drawList();
         if (got.length) announce(got);
+        if (got.some(w => w.itemType === 2)) armorArrived?.(); // forse avvicina una build al suo traguardo (upgrade-watch.js)
       }
       drawStatus(); runWait();
       // I consigli si rifanno quando arriva qualcosa di nuovo, quando cambia personaggio e ogni quarto d'ora.

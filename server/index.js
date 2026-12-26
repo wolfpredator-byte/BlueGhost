@@ -20,7 +20,8 @@ import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { loadoutsView, loadoutsAction, adoptBuilds } from './loadouts.js';
-import { armorMods, armorSets, spirits, artifacts, tuning, builderWeapon, weaponInfo, slotOf, MOD_CATEGORY } from './builder.js';
+import { briefList, activityBrief } from './activity-brief.js';
+import { armorMods, armorSets, spirits, artifacts, tuning, perkTexts, builderWeapon, weaponInfo, exoticEffect, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
@@ -482,9 +483,9 @@ async function api(req, res, url) {
       const exoticArmor = list({ sec: 'armature', tier: 6, cls });
       return send(res, 200, {
         subclasses: list({ sec: 'sottoclassi', secTab: 'sottoclassi', cls }),
-        exoticArmor: exoticArmor.map(e => ({ ...e, slot: slotOf(store, e.id) })),
+        exoticArmor: exoticArmor.map(e => ({ ...e, slot: slotOf(store, e.id), effect: exoticEffect(store, e.id) })),
         sets: armorSets(store), spirits: spirits(store, exoticArmor),
-        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id), ...weaponInfo(store, e.id) })),
+        exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id), ...weaponInfo(store, e.id), effect: exoticEffect(store, e.id) })),
         mods: armorMods(store), tuning: tuning(store), artifacts: artifacts(store),
       });
     }
@@ -492,6 +493,15 @@ async function api(req, res, url) {
     case 'builder-weapon': {
       const data = builderWeapon(store, parts[1]);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Arma non trovata' });
+    }
+    // Ruolo delle armi possedute (?ids=a,b,c), per la creazione guidata.
+    case 'weapon-info': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(id => /^\d+$/.test(id)).slice(0, 200).map(id => [id, weaponInfo(store, id)])));
+    case 'perk-info': return send(res, 200, perkTexts(store, String(q.ids || '').split(',').filter(id => /^\d+$/.test(id)).slice(0, 200)));
+    // Attività precise per la creazione guidata: senza hash l'elenco, con l'hash scudi e campioni di ogni difficoltà.
+    case 'brief': {
+      if (!parts[1]) return send(res, 200, briefList(store));
+      const data = activityBrief(store, parts[1]);
+      return data ? send(res, 200, data) : send(res, 404, { error: 'Attività non trovata' });
     }
     // Parole chiave di più oggetti insieme (?ids=a,b,c), per le sinergie del builder.
     case 'kwfor': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(Boolean).slice(0, 80).map(id => [id, store.keywordsFor(id)])));

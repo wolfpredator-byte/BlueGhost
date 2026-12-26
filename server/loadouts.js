@@ -3,6 +3,7 @@
 // Dell'account si tiene solo un'impronta: il file non dice di chi sono.
 // Una dotazione: { id, name, notes, classType, items: [{ id, hash }], subclass: { hash, plugs: [{ i, hashes }] } | null,
 //   armorMods: { helmet: [hash], … }, mods: [indice statistica], q: indirizzo del builder (se viene da lì), created, updated }
+import { activeStats } from './db.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -65,9 +66,9 @@ function totals(store, l, base) {
   const armorOnly = [...t];
   for (const m of l.mods || []) t[m] += 10;
   for (const h of (l.subclass?.plugs || []).flatMap(p => p.hashes)) {
-    for (const inv of store.getDef(ITEM, Number(h) >>> 0)?.investmentStats || []) {
+    for (const inv of activeStats(store.getDef(ITEM, Number(h) >>> 0), l.classType)) {
       const i = ARMOR_STATS.indexOf(inv.statTypeHash >>> 0);
-      if (i >= 0 && !inv.isConditionallyActive) t[i] += inv.value;
+      if (i >= 0) t[i] += inv.value;
     }
   }
   return { values: t, armor: armorOnly, pieces: armor.length };

@@ -68,11 +68,40 @@ export function artifacts(store) {
 }
 
 // Quello che serve per capire il ruolo di un'arma (public/build-rules.js): sottotipo, munizioni, elemento, telaio.
+// Il campione che un'arma ferma: 1 barriera, 2 sovraccarichi, 3 inarrestabili. Dall'aggiornamento 9.7.0 lo decide il telaio (tabella di Bungie,
+// https://www.bungie.net/7/en/news/article/destiny_update_9_7_0); per le esotiche vale quello che dichiara il manifest. 0: non dichiarato.
+// L'ordine conta: i telai particolari prima di quelli generali. Il primo elemento, se c'è, limita la regola a certi tipi di arma.
+const GRENADE = 23, HAND = 9, PULSE = 13, SWORD = 18;
+const STOPS = [
+  [null, /arma termica/i, 2], [null, /arma rovinosa/i, 1], [null, /telaio di supporto/i, 2], [null, /telaio storico ff-55/i, 1], [null, /micro-missile/i, 3],
+  [[GRENADE], /controllo area/i, 2], [[GRENADE], /doppio fuoco|ondate/i, 3], [[HAND, PULSE], /raffica pesante/i, 3], [[HAND], /colpo diffuso/i, 2],
+  [[SWORD], /modellante/i, 1], [[SWORD], /vorticante/i, 2], [[SWORD], /ondate/i, 3],
+  [null, /aggressiv|impatto elevato/i, 3], [null, /adattiv|precisione|slug chirurgico/i, 1], [null, /legger|rapido/i, 2],
+];
+const TAGS = [[/\[Perforante\]/, 1], [/\[Disturbo\]/, 2], [/\[Stordimento\]/, 3]];
+export function championOf(store, d, frame) {
+  if (d?.inventory?.tierType !== 6) return STOPS.find(([types, re]) => (!types || types.includes(d?.itemSubType)) && re.test(frame || ''))?.[2] || 0;
+  if (d.breakerType) return d.breakerType;
+  const text = exoticEffect(store, d.hash).map(e => e.text).join(' ');
+  return TAGS.find(([re]) => re.test(text))?.[1] || 0;
+}
+
+/** Cosa fanno dei perk (?ids=): { hash: { name, text } }, per mostrarli accanto alla copia che li ha. */
+export const perkTexts = (store, ids) => Object.fromEntries(ids.map(id => { const e = store.entry(ITEM, Number(id) >>> 0); return e?.name ? [id, { name: e.name, text: (e.description || '').trim() }] : null; }).filter(Boolean));
+
 const DAMAGE = { 1: 'cinetica', 2: 'arco', 3: 'solare', 4: 'vuoto', 6: 'stasi', 7: 'telascura' };
 export function weaponInfo(store, id) {
   const d = store.getDef(ITEM, Number(id) >>> 0);
   const frame = (d?.sockets?.socketEntries || []).map(e => e.singleInitialItemHash && store.entry(ITEM, e.singleInitialItemHash >>> 0)).find(e => e?.plug_cat === 'intrinsics');
-  return { sub: d?.itemSubType, ammo: d?.equippingBlock?.ammoType, element: DAMAGE[d?.defaultDamageType] || '', frame: frame?.name || '', exotic: d?.inventory?.tierType === 6 };
+  return { sub: d?.itemSubType, ammo: d?.equippingBlock?.ammoType, element: DAMAGE[d?.defaultDamageType] || '', frame: frame?.name || '', exotic: d?.inventory?.tierType === 6, stops: championOf(store, d, frame?.name) };
+}
+
+// Cosa fa un'esotica, in parole di Bungie: il perk intrinseco e, per le armi, il tratto esotico. Gli oggetti di classe esotici non
+// ne hanno uno fisso (dipende dagli Spiriti), quindi qui restano vuoti.
+export function exoticEffect(store, id) {
+  const plugs = (store.getDef(ITEM, Number(id) >>> 0)?.sockets?.socketEntries || []).map(e => e.singleInitialItemHash && store.entry(ITEM, e.singleInitialItemHash >>> 0))
+    .filter(e => ['intrinsics', 'frames'].includes(e?.plug_cat) && e.description);
+  return plugs.map(e => ({ name: e.name, text: e.description.trim() }));
 }
 
 // Bonus dei set di armature: { hash: { name, perks: [{ n, name, description }] } }.
@@ -89,7 +118,8 @@ export function spirits(store, exoticArmor) {
   const item = exoticArmor.find(e => slotOf(store, e.id) === 'classItem'), entries = store.getDef(ITEM, item?.id)?.sockets?.socketEntries || [];
   const word = entries.map(e => store.entry(ITEM, e.singleInitialItemHash >>> 0)).find(e => e?.plug_cat === 'intrinsics')?.name.split(' ')[0];
   if (!word) return [];
-  return store.cat.prepare("SELECT id AS hash, name, icon FROM catalog WHERE tbl = ? AND plug_cat = 'intrinsics' AND name LIKE ? ORDER BY name").all(ITEM, `${word} %`);
+  return store.cat.prepare("SELECT id AS hash, name, icon, description FROM catalog WHERE tbl = ? AND plug_cat = 'intrinsics' AND name LIKE ? ORDER BY name").all(ITEM, `${word} %`)
+    .filter(s => !/Giochi dei Guardiani/i.test(s.description)); // un vecchio emblema con lo stesso inizio
 }
 
 // Un'arma per il builder: slot e colonne di perk (canna, caricatore, peculiarità…), senza mod e cosmetici.

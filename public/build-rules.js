@@ -34,15 +34,15 @@ export function goals(use, needs = '') {
 // ---------- armi ----------
 
 // Sottotipi di Bungie, uguali in ogni lingua.
-const T = { auto: 6, shotgun: 7, machine: 8, rocket: 10, fusion: 11, sniper: 12, scout: 14, sidearm: 17, sword: 18, linear: 22, grenade: 23, smg: 24, trace: 25, bow: 31, glaive: 33, pulse: 13 };
+const T = { hand: 9, auto: 6, shotgun: 7, machine: 8, rocket: 10, fusion: 11, sniper: 12, scout: 14, sidearm: 17, sword: 18, linear: 22, grenade: 23, smg: 24, trace: 25, bow: 31, glaive: 33, pulse: 13 };
 // Esotiche che valgono per un ruolo preciso più di quanto dica il loro tipo. Nomi italiani.
-const EXOTIC_ROLES = {
+export const EXOTIC_ROLES = {
   'Coro di Uno': ['clear', 'hits', 'elite'], 'Messaggero Morto': ['clear'], Gjallarhorn: ['clear', 'boss'], 'Soffio del Leviatano': ['boss'],
   'Caccia Immobileterna': ['boss'], Verità: ['boss'], 'Lama Prassica': ['boss', 'live'], 'Lama dell\'Azione': ['live'],
 };
 export const ROLE_LABEL = { clear: 'ripulire', hits: 'colpire molte volte', elite: 'nemici potenti', boss: 'danni al boss', live: 'restare in vita' };
 const microMissile = (w) => [T.pulse, T.sidearm].includes(w.sub) && w.ammo === 2;
-const support = (w) => /telaio di supporto/i.test(w.frame || '');
+export const support = (w) => /telaio di supporto/i.test(w.frame || '');
 export function rolesOf(w) {
   if (w.exotic && EXOTIC_ROLES[w.name]) return EXOTIC_ROLES[w.name];
   const out = [];
@@ -57,7 +57,7 @@ export function rolesOf(w) {
 }
 
 const ELEMENTS = [['cinetica', /cinetic/], ['arco', /\barco\b/], ['solare', /\bsolar[ei]\b/], ['vuoto', /\bvuoto\b/], ['stasi', /\bstasi\b/], ['telascura', /\btelascura\b/]];
-const elementsIn = (s) => ELEMENTS.filter(([, re]) => re.test(s)).map(([e]) => e);
+export const elementsIn = (s) => ELEMENTS.filter(([, re]) => re.test(s)).map(([e]) => e);
 const TAIL = { cinetica: 'cinetic', arco: 'ad arco', solare: 'solare', vuoto: 'da vuoto', stasi: 'da stasi', telascura: 'da telascura' };
 
 // ---------- controllo ----------
@@ -65,20 +65,24 @@ const TAIL = { cinetica: 'cinetic', arco: 'ad arco', solare: 'solare', vuoto: 'd
 const WEAPON_MOD = /^(assorbimento|combo assorbimento|puntamento|caricatore|destrezza|anti-sussulto|generazione munizioni|fondina|picco|saccheggiatore)\b/i;
 const RESIST = /^(resistenza|smorzatore)/i, FINISHER = /^(mossa finale|fine potenziata)/i, SURGE = /^picco/i, FONT = /^fonte di/i;
 const NEEDS_KILLS = /^(assorbimento|combo assorbimento|cercatore|ricognitore|saccheggiatore|mossa finale|razziatore|mano pesante|potenza di fuoco|polveri alle armi|mani in alto)/i;
-const SURVIVE = { ristoro: 'Ristoro', cura: 'Cura', divoramento: 'Divoramento', 'protezione-aggiuntiva': 'Protezione aggiuntiva', 'maglia-intessuta': 'Maglia intessuta', 'armatura-gelo': 'Armatura di gelo', invisibilita: 'Invisibilità' };
-const ORB_FRAGMENTS = ['Scintilla dell\'amplificazione', 'Tizzone della meraviglia', 'Filo della saggezza', 'Sussurro dei vincoli'];
+export const SURVIVE = { ristoro: 'Ristoro', cura: 'Cura', divoramento: 'Divoramento', 'protezione-aggiuntiva': 'Protezione aggiuntiva', 'maglia-intessuta': 'Maglia intessuta', 'armatura-gelo': 'Armatura di gelo', invisibilita: 'Invisibilità' };
+export const ORB_FRAGMENTS = ['Scintilla dell\'amplificazione', 'Tizzone della meraviglia', 'Filo della saggezza', 'Sussurro dei vincoli'];
+// Effetti che colpiscono più nemici insieme: con questi i gruppi li ripulisce la sottoclasse.
+const CLEARS = ['innesco', 'scossa', 'volatile', 'sbrogliamento', 'frantumare', 'carica-fulmine', 'tessutoide', 'bruciatura'];
 const HEAVY_AMMO = /^(cercatore|ricognitore) di munizioni pesanti/i, HEAVY_PERKS = ['Doni dall\'oltrespazio', 'Oro dal piombo'];
 
 // Armi citate da una caratteristica del manufatto: se la build non ne ha nessuna, quella caratteristica non fa niente.
 const PERK_WEAPONS = [[/\bfalcion[ei]\b/, [T.glaive]], [/fucil[ei] automatic/, [T.auto]], [/\barchi\b|\bun arco\b/, [T.bow]], [/fucil[ei] di precisione/, [T.sniper]], [/\bspad[ae]\b/, [T.sword]],
-  [/mitragliatric/, [T.machine]], [/lanciarazzi/, [T.rocket]], [/lanciagranate/, [T.grenade]], [/fucil[ei] a fusione/, [T.fusion, T.linear]], [/fucil[ei] laser/, [T.trace]], [/da ricognizione/, [T.scout]]];
+  [/mitragliatric/, [T.machine]], [/lanciarazzi/, [T.rocket]], [/lanciagranate/, [T.grenade]], [/fucil[ei] a fusione/, [T.fusion, T.linear]], [/fucil[ei] laser/, [T.trace]], [/da ricognizione/, [T.scout]],
+  [/cannon[ei] portatil/, [T.hand]], [/mitragliett/, [T.smg]], [/fucil[ei] a impulsi/, [T.pulse]], [/\barm[ai] da supporto/, [T.sidearm]], [/fucil[ei] a pompa/, [T.shotgun]]];
 export function idlePerk(perk, weapons) {
   if (!weapons.length) return null;
   const text = (perk.description || '').toLowerCase().replace(/\[[^\]]*\]\s?/g, ''), first = text.split(/\.\s|\n/)[0];
-  const kinds = /corpo a corpo|granata,|sei radiante/.test(first) ? [] : PERK_WEAPONS.filter(([re]) => re.test(first)).flatMap(([, s]) => s);
+  const kinds = /corpo a corpo|granata,|sei radiante/.test(first) && !/falcion/.test(first) ? [] : PERK_WEAPONS.filter(([re]) => re.test(first)).flatMap(([, s]) => s);
   if (kinds.length) return weapons.some(w => kinds.includes(w.sub)) ? null : 'parla di un tipo di arma che non hai nella build';
   // "armi da telascura o da stasi": ne basta una. "Arma allineata alla super" vale per qualunque elemento.
-  if (/allineat|corrispond/.test(text)) return null;
+  // Ma "le armi cinetiche creano un'esplosione dell'elemento corrispondente alla super" vuole proprio armi cinetiche: lì corrisponde l'esplosione.
+  if (/allineat|corrispond/.test(text.replace(/(?:esplosione|ondata|danni) (?:dell'elemento )?corrispondent\w+/g, ''))) return null;
   const elements = elementsIn([...text.matchAll(/\barm[ai] ((?:cinetic\w+|solar\w+|ad arco|da \w+)(?: o (?:da \w+|ad arco|solar\w+))?)/g)].map(m => m[1]).join(' '));
   return elements.length && !weapons.some(w => elements.includes(w.element)) ? 'parla di armi di un elemento che non hai nella build' : null;
 }
@@ -86,22 +90,25 @@ export function idlePerk(perk, weapons) {
 /**
  * Guarda la build come farebbe un giocatore esperto. Torna { cover, checks }:
  *   cover: per ogni richiesta dell'attività, chi nella build risponde ([] se nessuno);
- *   checks: [{ level: 'bad' | 'tip', text }], prima quello che spreca un posto, poi quello su cui ragionare.
+ *   checks: [{ level: 'bad' | 'tip', text, area: 'armi' | 'mod' | 'manuf' | 'sotto' | 'stat' }], prima quello che spreca un posto, poi quello su cui ragionare.
  * b: { use, needs, threats, weapons: [{ name, sub, ammo, element, frame, exotic }], mods: { slot: [{ name }] },
  *      art: [{ name, description }], parts: [{ name, type, produces: [id parola chiave] }], targets: [6 numeri] }
  */
 export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], mods = {}, art = [], parts = [], targets = [] }) {
   const all = Object.values(mods).flat().map(m => m.name), count = new Map(), checks = [];
   for (const n of all) count.set(n, (count.get(n) || 0) + 1);
-  const say = (level, text) => checks.push({ level, text }), bad = (t) => say('bad', t), tip = (t) => say('tip', t);
+  let area = 'armi'; // la parte della build di cui parla il controllo
+  const say = (level, text) => checks.push({ level, text, area }), bad = (t) => say('bad', t), tip = (t) => say('tip', t);
   const some = (re) => all.some(n => re.test(n)), many = (re) => all.filter(n => re.test(n)).length;
   const roles = weapons.map(w => [w, rolesOf(w)]), who = (r) => roles.filter(([, l]) => l.includes(r)).map(([w]) => w.name);
   const damage = use === 'd', fight = !!use && !damage;
 
   // ---------- copertura ----------
+  const clearing = parts.filter(p => p.produces?.some(k => CLEARS.includes(k))).map(p => p.name);
   const alive = parts.filter(p => p.produces?.some(k => SURVIVE[k])).map(p => p.name);
   const answers = {
-    o: () => [...who('clear'), ...(['g', 'p'].includes(use) ? ['le tue abilità'] : [])],
+    // Una fonte sola di Scossa o Innesco non basta a dire "ai gruppi ci penso io": ne servono due.
+    o: () => [...who('clear'), ...(['g', 'p'].includes(use) ? ['le tue abilità'] : clearing.length > 1 ? clearing.slice(0, 3) : [])],
     s: () => [...who('live'), ...alive],
     e: () => who('elite'), h: () => who('hits'),
     m: () => [...new Set([...all.filter(n => HEAVY_AMMO.test(n)), ...art.filter(p => HEAVY_PERKS.includes(p.name)).map(p => p.name)])],
@@ -128,9 +135,11 @@ export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], 
   const quick = who('hits');
   if (quick.length > 1) tip(`${quick.join(' e ')} fanno lo stesso lavoro. Ha senso solo se una copre una situazione in cui l'altra è scomoda; se no, usa quel posto per una debolezza della build.`);
   const primary = weapons.filter(w => w.ammo === 1 && !w.exotic && !support(w));
-  if (fight && primary.length && !['g', 'p'].includes(use)) tip(`${primary.map(w => w.name).join(' e ')} usa munizioni primarie: nei contenuti difficili un'arma speciale fa quasi sempre lo stesso lavoro meglio, se hai munizioni.`);
+  // Una primaria accanto a un'arma speciale è normale anche tra gli esperti; due vogliono dire che manca chi fa danni.
+  if (fight && primary.length && !weapons.some(w => w.ammo === 2) && !['g', 'p'].includes(use)) tip(`${primary.map(w => w.name).join(' e ')} usa munizioni primarie: nei contenuti difficili un'arma speciale fa quasi sempre lo stesso lavoro meglio, se hai munizioni.`);
 
   // ---------- mod che non fanno niente ----------
+  area = 'mod';
   if (weapons.length) {
     const have = new Set(weapons.map(w => w.element));
     for (const n of count.keys()) {
@@ -151,7 +160,8 @@ export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], 
     else if (/^destrezza/i.test(n) && c > 1) tip(`${n} ×${c}: la prima copia toglie il 20% del tempo di cambio, ogni altra solo il 5%.`);
     else if (/^(innervazione|invigorimento|isolamento)$/i.test(n) && c > 1) bad(`${n} ×${c}: dalla seconda copia rende l'1-2% di energia. Meglio affiancarle Assoluzione o Sfere di recupero.`);
     else if (RESIST.test(n) && c > 2) bad(`${n} ×${c}: la terza copia rende poco. Due al massimo, e l'ultimo posto contro un'altra minaccia.`);
-    else if (/^(mano pesante|potenza di fuoco)$/i.test(n) && c < 3) tip(`${n}: con ${c === 1 ? 'una copia' : 'due copie'} crea una sfera ogni ${c === 1 ? 10 : 5} secondi, con tre una al secondo. O ne metti tre, in una build che vive di abilità, o usa il posto per altro.`);
+    // Una copia sola è la scelta più comune nelle build da incontro; il dubbio nasce con due, o in una build che vive di abilità.
+    else if (/^(mano pesante|potenza di fuoco)$/i.test(n) && (c === 2 || (c === 1 && use === (/^mano/i.test(n) ? 'p' : 'g')))) tip(`${n}: con ${c === 1 ? 'una copia' : 'due copie'} crea una sfera ogni ${c === 1 ? 10 : 5} secondi, con tre una al secondo. ${c === 1 ? 'Se la build vive di quell\'abilità, prova a metterne tre.' : 'O ne metti tre, o ne basta una.'}`);
   }
 
   // ---------- mod deboli oggi ----------
@@ -160,8 +170,8 @@ export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], 
   if (some(/^anti-sussulto/i)) tip('Anti-sussulto: difficile notarne l\'effetto. Una resistenza sullo stesso pezzo si sente di più.');
   if (some(/^fondina/i)) tip('Le Fondine impiegano circa 25 secondi a riempire un caricatore e non valgono per tutte le armi: solo se non hai di meglio.');
   if (some(/^recupero$/i)) tip('Recupero cura pochissimo. Già meglio, che fa ripartire la rigenerazione, costa uguale.');
-  if (fight && some(/^fonte di super$/i)) tip('Fonte di super fuori dalla fase danni toglie posto alle mod per le munizioni, che lì rendono di più.');
-  if (fight && many(SURGE) > 2) tip(`${many(SURGE)} Picchi dell'arma: contro i nemici comuni il 10% in più si nota poco. Uno basta, il resto a munizioni e Carica di armatura.`);
+  if (fight && some(/^fonte di super$/i) && targets[4] < 100 && !parts.some(p => p.superLoop)) tip('Fonte di super fuori dalla fase danni toglie posto alle mod per le munizioni, che lì rendono di più.');
+  if (fight && many(SURGE) > 2 && !some(/^dilatazione temporale$/i)) tip(`${many(SURGE)} Picchi dell'arma: contro i nemici comuni il 10% in più si nota poco. Uno basta, il resto a munizioni e Carica di armatura. Se li tieni, affiancali a Dilatazione temporale sull'oggetto di classe: durano di più.`);
 
   // ---------- cosa manca ----------
   const chest = mods.chest || [];
@@ -171,10 +181,13 @@ export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], 
   if (fight && all.length && !all.some(n => SURGE.test(n) || FONT.test(n))) tip('Se poi passi a un loadout con Picchi o Fonti, perdi la Carica di armatura accumulata. Per conservarla tieni almeno una Fonte o un Picco anche qui.');
 
   // ---------- manufatto e frammenti ----------
+  area = 'manuf';
   for (const p of art) { const why = idlePerk(p, weapons); if (why) tip(`${p.name} (manufatto): ${why}. Probabilmente non la noterai.`); }
+  area = 'sotto';
   for (const p of parts) if (ORB_FRAGMENTS.includes(p.name)) tip(`${p.name}: crea al massimo una sfera ogni 10 secondi, e di sfere oggi ce ne sono già tante. Un altro frammento si nota di più.`);
 
   // ---------- statistiche ----------
+  area = 'stat';
   if (use && targets.some(Boolean)) {
     if (['i', 'd'].includes(use) && targets[0] < Math.max(...targets)) tip('Armi è quasi sempre la statistica che rende di più per punto: di solito va portata per prima verso 200.');
     if (targets[1] > 0) tip('Salute è l\'ultima statistica su cui investire: gli stessi punti rendono di più altrove.');
@@ -189,14 +202,17 @@ export function reviewBuild({ use = '', needs = '', threats = '', weapons = [], 
  * La Fonte tra le mod da incontro serve anche a non perdere la Carica di armatura passando al loadout dei danni.
  * L'arma principale è quella che nel ruolo scelto fa più lavoro.
  */
-export function suggestMods({ use, needs = '', threats = '', weapons = [], cls }) {
+export function suggestMods({ use, needs = '', threats = '', weapons = [], cls, element = '' }) {
   const damage = use === 'd', rate = (w) => { const r = rolesOf(w); return damage ? (r.includes('boss') ? 4 : 0) + (w.exotic ? 1 : 0) : (r.includes('clear') ? 4 : 0) + (r.includes('hits') ? 2 : 0) + (w.exotic ? 1 : 0) - (w.ammo === 3 ? 3 : 0); };
   const main = [...weapons].sort((a, b) => rate(b) - rate(a))[0], other = weapons.find(w => w !== main && w.element !== main?.element && (damage || w.ammo !== 1));
-  const of = (word, w, kinetic = 'cinetico') => !w ? null : `${word} ${w.element === 'cinetica' ? kinetic : TAIL[w.element]}`;
+  // Le versioni armoniche valgono per le armi dello stesso elemento della super e costano 1-2 punti in meno: gli esperti le usano quasi sempre.
+  const HARMONIC = { Assorbimento: 'armonico', Caricatore: 'armonico', Saccheggiatore: 'armonico', Puntamento: 'armonico', Destrezza: 'armonica' };
+  const of = (word, w, kinetic = 'cinetico') => !w ? null : `${word} ${w.element === 'cinetica' ? kinetic : element && w.element === element && HARMONIC[word] ? HARMONIC[word] : TAIL[w.element]}`;
   const surge = main && `Picco dell'arma ${main.element === 'cinetica' ? 'cinetica' : TAIL[main.element]}`;
   const asked = [...threats].map(t => THREATS[t]?.[1]).filter(Boolean);
   // Senza minacce indicate il danno più comune è quello delle esplosioni.
-  const chest = [...new Set([...asked.slice(0, 2), 'Smorzatore concussivo', ...asked.slice(2)])].slice(0, asked.length > 2 ? 3 : 2);
+  // Senza minacce indicate: esplosioni, vuoto e arco, il terzetto che torna in quasi tutte le build studiate. Costa 7 e lascia posto alla mod da +10.
+  const chest = [...new Set([...asked.slice(0, 2), 'Smorzatore concussivo', ...asked.slice(2), 'Resistenza vuoto', 'Resistenza arco'])].slice(0, 3);
   const out = damage ? {
     helmet: needs.includes('c') ? Array(3).fill('Fonte di super') : [of('Puntamento', main), 'Amici potenti'],
     arms: [of('Caricatore', main), of('Destrezza', other || main, 'cinetica')],
@@ -206,7 +222,7 @@ export function suggestMods({ use, needs = '', threats = '', weapons = [], cls }
     arms: use === 'g' ? Array(3).fill('Potenza di fuoco') : use === 'p' ? Array(3).fill('Mano pesante') : [of('Caricatore', main), 'Attacco concentrato', 'Fonte di corpo a corpo'],
     // Su chi vive di abilità contano le sfere raccolte; sugli altri munizioni e Carica di armatura.
     legs: use === 'g' ? ['Assoluzione', 'Innervazione', 'Sfere di recupero'] : use === 'p' ? ['Assoluzione', 'Invigorimento', 'Sfere di recupero'] : [of('Saccheggiatore', main), 'Guadagni sui guadagni'],
-    classItem: ['Mossa finale speciale', 'Attrazione potente', cls === 1 ? 'Razziatore' : 'Distribuzione'],
+    classItem: ['Attrazione potente', 'Dilatazione temporale', 'Mossa finale speciale'],
   };
   out.chest = chest;
   return Object.fromEntries(Object.entries(out).map(([s, l]) => [s, l.filter(Boolean)]));

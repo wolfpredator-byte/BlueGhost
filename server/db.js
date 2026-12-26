@@ -43,6 +43,18 @@ const GROUP_ORDER = ['DestinyVendorDefinition', 'DestinyActivityDefinition', 'De
   'DestinyInventoryItemDefinition', 'DestinyPresentationNodeDefinition', 'DestinyMilestoneDefinition', 'DestinyPlugSetDefinition'];
 
 // Accesso in sola lettura al database "world" (JSON completi) e al catalogo (indice di ricerca).
+/**
+ * Le statistiche che un plug dà davvero. Molti frammenti hanno i punti segnati come condizionali, ma valgono sempre: il testo li riporta
+ * come per gli altri ("+10 salute ▲"). Quelli con −10 a tre statistiche ne toccano una sola, quella che distingueva la classe
+ * (Titano Salute, Cacciatore Armi, Stregone Classe): dato storico, da ricontrollare in gioco.
+ */
+export function activeStats(def, classType) {
+  const all = def?.investmentStats || [], fragment = /^Frammento/.test(def?.itemTypeDisplayName || '');
+  const soft = fragment ? all.filter(s => s.isConditionallyActive && s.value) : [];
+  const only = soft.length === 3 ? [392767087, 2996146975, 1943323491][classType] : null;
+  return all.filter(s => !s.isConditionallyActive || (soft.includes(s) && (!only || (s.statTypeHash >>> 0) === only)));
+}
+
 export class Store {
   constructor(pointer) {
     this.pointer = pointer;
@@ -518,8 +530,8 @@ export class Store {
       const d = this.getDef(ITEM_TBL, p.hash);
       if (!d) return p;
       const stats = {};
-      for (const s of d.investmentStats || []) {
-        if (s.isConditionallyActive || !s.value) continue;
+      for (const s of activeStats(d, def.classType)) {
+        if (!s.value) continue;
         const st = this.getDef('DestinyStatDefinition', s.statTypeHash);
         // Categoria 0: costi ed energia (costo frammento, capacità…), non statistiche del giocatore o dell'arma.
         if (!st?.displayProperties?.name || st.statCategory === 0) continue;
@@ -528,7 +540,12 @@ export class Store {
         statNames[k] = st.displayProperties.name;
       }
       if (Object.keys(stats).length) p.stats = stats;
-      if (d.plug?.energyCapacity?.capacityValue) p.cap = d.plug.energyCapacity.capacityValue;
+      if (d.plug?.energyCapacity?.capacityValue) {
+        p.cap = d.plug.energyCapacity.capacityValue;
+        // Un aspetto si descrive con una frase d'ambiente: cosa fa davvero sta nel suo perk.
+        const does = (d.perks || []).map(pk => this.getDef('DestinySandboxPerkDefinition', pk.perkHash)?.displayProperties?.description?.trim()).find(Boolean);
+        if (does && does !== p.description) p.effect = does;
+      }
       if (!p.description) {
         for (const pk of d.perks || []) {
           const desc = this.getDef('DestinySandboxPerkDefinition', pk.perkHash)?.displayProperties?.description;
