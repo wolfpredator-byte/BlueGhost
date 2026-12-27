@@ -3,10 +3,12 @@
 const RD = 'DestinyRecordDefinition';
 const PN = 'DestinyPresentationNodeDefinition', CD = 'DestinyCollectibleDefinition', ITEM = 'DestinyInventoryItemDefinition';
 
-// Collectible hashes under each node, deep. The manifest does not change while the server runs, so they are kept.
-const deepCache = new Map();
+// What only depends on the manifest is kept on the store: collectibles under each node, covers, icons, and the few fields of each item they need.
+const kept = (store) => (store._collections ??= { deep: new Map(), cover: new Map(), icons: new Map(), art: new Map() });
+
+// Collectible hashes under each node, deep.
 function deep(store, hash) {
-  const key = String(hash >>> 0);
+  const key = String(hash >>> 0), deepCache = kept(store).deep;
   if (deepCache.has(key)) return deepCache.get(key);
   deepCache.set(key, []); // guards against cycles
   const n = store.getDef(PN, hash >>> 0);
@@ -30,38 +32,52 @@ function art(store, ch) {
     watermark: it?.iconWatermark || it?.quality?.displayVersionWatermarkIcons?.[0] || null };
 }
 
+// The same, reduced to what covers and icons use: they look at every item many times over.
+function slim(store, ch) {
+  const { art: seen } = kept(store);
+  if (!seen.has(ch)) {
+    const a = art(store, ch), icon = a.it?.displayProperties?.icon;
+    seen.set(ch, { screenshot: a.screenshot, tier: a.tier, index: a.it?.index || 0, name: a.it?.displayProperties?.name || '', icon, wide: a.it?.secondaryIcon || null });
+  }
+  return seen.get(ch);
+}
+
 // The cover of a node: the screenshot of its best item, exotic first, newest first.
-const coverCache = new Map();
 function cover(store, hash) {
-  const key = String(hash >>> 0);
+  const key = String(hash >>> 0), coverCache = kept(store).cover;
   if (coverCache.has(key)) return coverCache.get(key);
   let best = null;
   for (const ch of deep(store, hash)) {
-    const a = art(store, ch);
-    if (ch[0] === 'r' || !a.screenshot) continue;
-    if (!best || a.tier > best.tier || (a.tier === best.tier && (a.it.index || 0) > (best.it.index || 0))) best = a;
+    if (ch[0] === 'r') continue;
+    const a = slim(store, ch);
+    if (!a.screenshot) continue;
+    if (!best || a.tier > best.tier || (a.tier === best.tier && a.index > best.index)) best = a;
   }
-  const out = best ? { screenshot: best.screenshot, name: best.it.displayProperties?.name || '' } : null;
+  const out = best ? { screenshot: best.screenshot, name: best.name } : null;
   coverCache.set(key, out);
   return out;
 }
 
 // Sections with no screenshots (emblems, shaders, transmats): some of their icons instead, newest first.
 // Emblems bring their wide banner, the rest their square icon.
-const iconCache = new Map();
 function icons(store, hash) {
-  const key = String(hash >>> 0);
+  const key = String(hash >>> 0), iconCache = kept(store).icons;
   if (iconCache.has(key)) return iconCache.get(key);
   const out = [];
   for (const ch of deep(store, hash)) {
     if (ch[0] === 'r') continue;
-    const { it } = art(store, ch);
-    const i = it?.displayProperties?.icon;
-    if (i) out.push([it.index || 0, i, it.secondaryIcon || null]);
+    const a = slim(store, ch);
+    if (a.icon) out.push([a.index, a.icon, a.wide]);
   }
   const list = out.sort((a, b) => b[0] - a[0]).slice(0, 36).map(([, icon, wide]) => ({ icon, wide }));
   iconCache.set(key, list);
   return list;
+}
+
+// Covers and icons for every node seen so far (server/heavy.js), so no page has to work them out while someone waits.
+export function prepareCollections(store) {
+  for (const h of [...kept(store).deep.keys()]) if (!cover(store, h)) icons(store, h);
+  kept(store).art.clear(); // only needed while computing
 }
 
 // Which collectibles the player has unlocked (state bit 1 = not acquired), across profile and characters.

@@ -171,7 +171,7 @@ export function rollsFor(store, hash) {
 
 // Prepara i consigli di tutte le armi un po' alla volta, così il primo che apre il suo deposito non aspetta.
 export async function warmRolls(store) {
-  const list = store.world.prepare("SELECT id FROM DestinyInventoryItemDefinition WHERE json LIKE '%\"itemType\":3,%'").all();
+  const list = store.cat.prepare('SELECT id FROM catalog WHERE tbl = ? AND item_type = 3').all(ITEM);
   for (const [i, r] of list.entries()) {
     combosFor(store, r.id);
     if (i % 10 === 9) await new Promise(ok => setTimeout(ok, 5));

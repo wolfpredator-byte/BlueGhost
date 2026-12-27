@@ -59,9 +59,8 @@ const SOURCES = [
 ];
 
 const short = (p) => (p || '').startsWith(ICONS) ? p.slice(ICONS.length) : p || '';
-let made = null; // { store, data }
 export function cosmetics(store) {
-  if (made?.store === store) return made.data;
+  if (store._cosmetics) return store._cosmetics;
   const seasons = store.cat.prepare("SELECT id FROM catalog WHERE tbl = 'DestinySeasonDefinition'").all().map(r => store.getDef('DestinySeasonDefinition', r.id)).filter(s => s?.seasonNumber)
     .map(s => ({ n: s.seasonNumber, name: NAMES[s.seasonNumber] || (s.displayProperties?.name || '').replace(/^Stag\. /, 'Stagione '), date: s.startDate || '', icon: s.displayProperties?.icon || '', art: `${PGCR}${ART[s.seasonNumber]}.jpg` }))
     .sort((a, b) => b.n - a.n);
@@ -74,6 +73,5 @@ export function cosmetics(store) {
     return [r.id, r.name, r.type_name || '', r.sec_tab, r.tier_type || 0, r.class_type ?? 3, short(r.icon), r.sec_tab === 'emblemi' ? short(def.secondarySpecial || def.secondaryIcon) : r.image || '', mark || 0, from, text.replace(/^Fonte:\s*/i, '').replace(/\.$/, '')];
   });
   const data = { icons: ICONS, seasons, events: EVENTS, sources: SOURCES.map(([id, name, kind, art]) => ({ id, name, kind, art: `${PGCR}${art}.jpg` })), items };
-  made = { store, data };
-  return data;
+  return (store._cosmetics = data);
 }

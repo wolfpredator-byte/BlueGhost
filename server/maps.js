@@ -79,9 +79,9 @@ const imageOf = (m) => {
   return st ? `/maps/${m.id}.jpg?v=${st.size}` : null; // la versione evita che il browser mostri l'immagine vecchia
 };
 
-const built = new WeakMap(); // le voci cambiano solo con il manifest
+// Le voci cambiano solo con il manifest: restano nello Store.
 function groupsOf(store, m) {
-  let cache = built.get(store);
+  let cache = store._mapGroups;
   if (!cache) {
     // Venditori attivi con le loro destinazioni: la tabella è grande, si legge una volta sola.
     const vendors = [];
@@ -89,7 +89,7 @@ function groupsOf(store, m) {
       const d = JSON.parse(r.json), name = d.displayProperties?.name;
       if (d.enabled && name && d.displayProperties.subtitle && d.locations?.length) vendors.push({ hash: d.hash >>> 0, name, icon: d.displayProperties.mapIcon || d.displayProperties.smallTransparentIcon, dests: d.locations.map(l => l.destinationHash >>> 0) });
     }
-    built.set(store, cache = { vendors, maps: new Map() });
+    store._mapGroups = cache = { vendors, maps: new Map() };
   }
   if (cache.maps.has(m.id)) return cache.maps.get(m.id);
   const groups = [];
@@ -177,7 +177,7 @@ function paletteOf(store) {
   const defs = (t) => store.world.prepare(`SELECT json FROM ${t}`).all().map(r => JSON.parse(r.json)).map(d => ({ icon: d.displayProperties?.icon, name: d.displayProperties?.name, g: 'attivita', group: 'Attività' }));
   const out = [
     { label: 'Icone', icons: ICONS.map(({ id, ...i }) => ({ icon: id, ...i })) },
-    { label: 'Venditori', icons: once(built.get(store).vendors.map(v => ({ icon: v.icon, name: v.name, g: 'venditori', group: 'Venditori' }))) },
+    { label: 'Venditori', icons: once(store._mapGroups.vendors.map(v => ({ icon: v.icon, name: v.name, g: 'venditori', group: 'Venditori' }))) },
     { label: 'Attività di Bungie', icons: once([...defs('DestinyActivityModeDefinition'), ...defs('DestinyActivityTypeDefinition')]) },
   ];
   palettes.set(store, out);

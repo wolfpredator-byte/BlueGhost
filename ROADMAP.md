@@ -108,6 +108,7 @@ Il sito funziona comunque anche senza: il builder si basa su regole e parole chi
    anche la seconda opinione. Le build pesano poco nei voti, si citano sempre, e in Verifica si vedono le due più vicine.
    *Esotiche* (dopo la lettura di altre 5 trascrizioni di Mactics, Plunderthabooty e Llama): contano ricarica automatica, danni alle armi e danni
    corpo a corpo. Quella dell'esperto è tra le nostre prime cinque 25 volte su 33 (erano 18), ma è la prima solo 6 volte (erano 8).
+   I lavori pesanti (catalogo del manifest, indici di Collezioni, Lore, Estetica, Trionfi) girano in un thread a parte (`server/heavy.js`): il sito risponde sempre.
    Quando la guida propone un'esotica mette da sola l'abilità che questa potenzia, mai nei posti scelti a mano (`pa` nel link: posti della guida).
    Fulminatore, Valicatore e Camminatore del vuoto restano senza esempi: le build vecchie avrebbero dati superati (scelta del proprietario).
    *Avvisi sulle armature nuove* (`public/upgrade-watch.js`, calcolo in `upgrade-worker.js` con `armor-optimizer.js`): quando arriva un pezzo

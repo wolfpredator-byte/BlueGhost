@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
-import { extractFirstEntry } from './zip.js';
+import { catalogJob } from './heavy.js';
 import { classify } from './sections.js';
 import { matchKeywords } from './keywords.js';
 
@@ -66,7 +66,7 @@ async function getRoots() {
   return DEFAULT_ROOTS;
 }
 
-function buildCatalog(worldPath, catalogPath, version, roots) {
+export function buildCatalog(worldPath, catalogPath, version, roots) {
   const world = new DatabaseSync(worldPath, { readOnly: true });
   if (fs.existsSync(catalogPath)) fs.rmSync(catalogPath);
   const cat = new DatabaseSync(catalogPath);
@@ -289,26 +289,20 @@ export async function ensureManifest({ force = false, rebuild = false, log = con
     : fs.existsSync(base('world')) ? base('world') : null;
   const catalogPath = fresh(base('catalog'));
 
+  let zipped = null;
   if (force || !worldPath) {
     worldPath = fresh(base('world'));
     log(`Scarico il manifest ${remote.version} (${config.locale})…`);
     onPhase('download', { got: 0, total: 0 });
     const res = await bungieFetch(worldUrl);
-    const zipped = await readWithProgress(res, (got, total) => onPhase('download', { got, total }));
+    zipped = await readWithProgress(res, (got, total) => onPhase('download', { got, total }));
     log(`  scaricati ${(zipped.length / 1e6).toFixed(1)} MB, estraggo…`);
-    onPhase('extract');
-    const { data } = extractFirstEntry(zipped);
-    fs.writeFileSync(worldPath + '.tmp', data);
-    fs.renameSync(worldPath + '.tmp', worldPath);
   }
 
   log('Costruisco il catalogo…');
-  onPhase('catalog');
-  // Il catalogo si costruisce in modo sincrono: lascia al server un giro per rispondere con la nuova fase.
-  await new Promise(r => setTimeout(r, 50));
   const t0 = Date.now();
-  buildCatalog(worldPath, catalogPath + '.tmp', remote.version, await getRoots());
-  fs.renameSync(catalogPath + '.tmp', catalogPath);
+  // In un thread a parte: dura parecchi secondi e il sito intanto deve rispondere.
+  await catalogJob({ zipped, worldPath, catalogPath, version: remote.version, roots: await getRoots() }, onPhase);
   log(`  catalogo pronto in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   const pointer = { version: remote.version, locale: config.locale, worldUrl, world: worldPath, catalog: catalogPath, updatedAt: new Date().toISOString() };

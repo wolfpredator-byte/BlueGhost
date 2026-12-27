@@ -25,6 +25,7 @@ import { armorMods, armorSets, spirits, artifacts, tuning, perkTexts, builderWea
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
 import { mapList, mapData, savePoint, rawPoints, foundOf } from './maps.js';
+import { warmStore, warmFor } from './heavy.js';
 import { remote, isRemotePath, cleanRemote } from './mcp-remote.js';
 import { grantsOf, revokeGrant, cleanGrants } from './grants.js';
 import { runTool, mcpConfig, linkAccount, ensureMcpKey, validKey, TOOLS } from './mcp-tools.js';
@@ -54,6 +55,7 @@ async function update(force = false) {
         store = new Store(pointer);
         old?.close();
         cleanupOld(pointer);
+        warmStore(store);
         console.log(`Manifest attivo: ${pointer.version} (${pointer.locale})`);
       }
       lastError = null;
@@ -347,6 +349,7 @@ async function api(req, res, url) {
       if (!session && !demo) return send(res, 401, { error: 'Accedi con Bungie per vedere la tua collezione' });
       if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
       try {
+        await warmFor('challenges'); // stesso gruppo degli indici delle collezioni
         const sec = ['armi', 'armature', 'estetica'].includes(q.sezione) ? q.sezione : 'estetica';
         return send(res, 200, { demo, ...buildOwned(store, await rawCollection(session), sec) });
       } catch (e) {
@@ -446,6 +449,7 @@ async function api(req, res, url) {
   }
   if (!store) return send(res, 503, { error: updating ? 'Download del manifest in corso…' : (lastError || 'Manifest non disponibile') });
 
+  await warmFor(parts[0]); // le pagine lente aspettano gli indici pronti, senza fermare le altre
   switch (parts[0]) {
     case 'tables': return send(res, 200, store.tables());
     case 'search': return send(res, 200, store.search(q));
@@ -584,8 +588,7 @@ async function api(req, res, url) {
       const raw = session ? await rawProfile(session).catch(() => null) : null;
       if (!parts[1]) {
         if (raw) return send(res, 200, triumphHome(store, raw, true));
-        if (store._triumphHome?.store !== store) store._triumphHome = { store, data: triumphHome(store, null, false) };
-        return send(res, 200, store._triumphHome.data);
+        return send(res, 200, store._triumphHome ??= triumphHome(store, null, false));
       }
       const page = triumphNode(store, parts[1], raw, !!session);
       return page ? send(res, 200, page) : send(res, 404, { error: 'Categoria non trovata' });
@@ -663,8 +666,11 @@ const existing = readPointer();
 if (existing && fs.existsSync(existing.world) && fs.existsSync(existing.catalog)) {
   store = new Store(existing);
   console.log(`Manifest locale: ${existing.version}`);
+  warmStore(store);
 }
-update().catch(() => {});
+// Senza dati il sito non serve a niente: se il primo scaricamento non riesce si riprova ogni minuto.
+const firstUpdate = () => update().catch(() => { if (!store) setTimeout(firstUpdate, 60e3); });
+firstUpdate();
 // Roll consigliati: servono i nomi dei perk, quindi dopo il manifest.
 const refreshRolls = async () => {
   if (!store) return setTimeout(refreshRolls, 20e3).unref();
