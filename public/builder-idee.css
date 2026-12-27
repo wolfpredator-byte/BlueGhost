@@ -185,3 +185,9 @@ main:has(> .bx) { max-width: none; padding: 0; }
 .bsave textarea { min-height: 70px; padding: 8px 10px; border: 1px solid #ffffff22; border-radius: 3px; background: #0a0f17; color: #dfe8f3; font: inherit; }
 .bsave-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .bopt input[data-fq] { width: min(420px, 100%); height: 32px; padding: 0 10px; border: 1px solid #ffffff24; border-radius: 3px; background: #0a0f17; color: #dfe8f3; }
+
+/* Guidami: porta alla creazione guidata con la build dentro. */
+.bx-tools a.bx-guide { border-color: var(--gold); background: var(--gold); color: #12161d !important; font-weight: 800; }
+.bx-tools a.bx-guide:hover { background: #f3d68c; color: #12161d !important; }
+.bx-guide-step { grid-column: 1; justify-self: start; margin-top: 6px; color: var(--gold) !important; font-size: 13px; text-decoration: none; }
+.bx-guide-step:hover { text-decoration: underline; }

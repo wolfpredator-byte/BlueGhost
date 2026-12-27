@@ -1101,6 +1101,7 @@ async function viewBuilder(params, look = '', base = '') {
     <b>${ARMOR_STAT_NAMES[i]}</b><span class="bst-mv"><button type="button" data-st-mv="-1" data-n="${n}" ${n ? '' : 'disabled'} aria-label="Più importante">↑</button><button type="button" data-st-mv="1" data-n="${n}" ${n < 5 ? '' : 'disabled'} aria-label="Meno importante">↓</button></span>
     <input type="number" min="0" max="200" step="10" name="t${i}" value="${targets[i]}" aria-label="Minimo ${ARMOR_STAT_NAMES[i]}"><i class="bst-bar"><u style="left:${targets[i] / 2}%;right:${100 - maxes[i] / 2}%"></u></i><input type="number" min="0" max="200" step="10" name="u${i}" value="${maxes[i]}" aria-label="Massimo ${ARMOR_STAT_NAMES[i]}"></div>`;
 
+  const prevGame = look ? $app.querySelector(':scope > .gx') : null; // la schermata attuale resta sopra mentre si prepara la nuova (vedi route)
   $app.innerHTML = `<h1 class="page-title">Builder</h1>
     <p class="muted">Parti da cosa ti chiede l'attività, poi scegli gli strumenti per rispondere: sottoclasse, armi, esotiche, mod e statistiche.
       Il builder controlla se la build copre quello che serve, segnala i posti sprecati e, se hai fatto l'accesso, cerca le armature giuste tra quelle che possiedi.
@@ -1151,12 +1152,18 @@ async function viewBuilder(params, look = '', base = '') {
     b: (params.get('b') || '').split(',').filter(s => { const [h, n] = s.split(':'); return data.sets[h]?.perks.some(k => k.n === Number(n)); }).slice(0, 2).join(','),
     f: /^[\d.]+$/.test(params.get('f') || '') ? params.get('f') : '', e: /^[\d.]+$/.test(params.get('e') || '') ? params.get('e') : '',
     k: /^\d+(\.\d+){4}$/.test(params.get('k') || '') ? params.get('k') : '',
-    a: /^[\d.]+$/.test(params.get('a') || '') ? params.get('a') : '', m: /^[0-5](\.[0-5]){0,4}$/.test(params.get('m') || '') ? params.get('m') : '',
+    a: /^[\d.]+$/.test(params.get('a') || '') ? params.get('a') : '', m: /^[0-5x](\.[0-5x]){0,4}$/.test(params.get('m') || '') && /\d/.test(params.get('m')) ? params.get('m') : '', // mod da +10, una per pezzo nell'ordine degli slot; x = nessuna
     tm: maxes.every(v => v === 200) ? '' : maxes.join('.'), i: [...ignored].sort().join('.'), xo: params.get('xo') === 'none' ? 'none' : '', am: params.get('am') === '1' || params.get('z') === '1' ? '1' : '',
     j: /^[a-z]:[\w:-]{1,60}$/.test(params.get('j') || '') ? params.get('j') : '', at: /^\d+$/.test(params.get('at') || '') ? params.get('at') : '', tg: /^\d+(\.\d+){5}$/.test(params.get('tg') || '') ? params.get('tg') : '',
     fq: (params.get('fq') || '').slice(0, 80), l: /^[0-9a-f-]{36}$/.test(params.get('l') || '') ? params.get('l') : '', n: (params.get('n') || '').slice(0, 60) };
   // Da dove è partita la build (j), l'attività (at) e il traguardo iniziale (tg) arrivano dalla guida e ci tornano. Cambiando qui gli obiettivi, tg non vale più.
   const firstTargets = state.t;
+  // Le mod da +10 come lista di statistiche (senza i posti vuoti) e pezzo per pezzo (null dove non c'è).
+  const statModList = () => (state.m ? state.m.split('.') : []).filter(v => v !== 'x').map(Number);
+  const statModSlots = () => ARMOR_SLOTS.map((_, i) => { const v = (state.m ? state.m.split('.') : [])[i]; return v == null || v === 'x' ? null : Number(v); });
+  // L'attività scelta nella guida: quali campioni e scudi dichiara Bungie per quella difficoltà (le pagine del gioco li confrontano con le armi).
+  if (prevGame) { $app.classList.add('gx-pending'); $app.append(prevGame); }
+  const activity = look && state.at ? await api(`brief/${state.at}`).then(a => { const lv = a?.levels?.find(l => l.hash === state.at); return lv ? { name: a.name, label: lv.label, champions: lv.champions || [], shields: lv.shields || [], hash: state.at, type: a.type || '', image: img(a.image || ''), size: lv.size || 0, levels: (a.levels || []).map(l => ({ hash: l.hash, label: l.label })) } : null; }, () => null) : null;
   const query = () => {
     const q = new URLSearchParams();
     if (state.t !== firstTargets) state.tg = '';
@@ -1186,11 +1193,17 @@ async function viewBuilder(params, look = '', base = '') {
     location.hash = `${B}?${H.cur}`;
   };
   const sync = () => { const q = query(); history.replaceState(null, '', `${B}?${q}`); record(q); onSync?.(); };
+  // Abilità, aspetti e frammenti scelti per ogni sottoclasse (per classe, in questa scheda): cambiando sottoclasse si mettono da parte
+  // e tornandoci si ritrovano. Una sottoclasse mai toccata parte da quelli di base.
+  const PICKS_KEY = `b-picks-${cls}`;
+  const readPicks = () => { try { return JSON.parse(sessionStorage.getItem(PICKS_KEY) || '{}'); } catch { return {}; } };
+  const keepPicks = () => { if (!subHash) return; const all = readPicks(); if (state.p) all[subHash] = state.p; else delete all[subHash]; sessionStorage.setItem(PICKS_KEY, JSON.stringify(all)); };
+  const picksOf = (id) => readPicks()[id] || '';
   // Cambiando sottoclasse resta tutto il resto della build.
   document.querySelectorAll('[data-sub]').forEach(a => a.onclick = (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
-    if (a.dataset.sub !== subHash) { state.s = a.dataset.sub; state.p = ''; }
+    if (a.dataset.sub !== subHash) { keepPicks(); state.s = a.dataset.sub; state.p = picksOf(a.dataset.sub); }
     location.hash = `${B}?${query()}`;
   });
   // Elemento della super (quello a cui rispondono le mod armoniche): sul prismatico lo dice la super scelta, altrove è quello della sottoclasse.
@@ -1684,7 +1697,7 @@ async function viewBuilder(params, look = '', base = '') {
   const equipRequest = (charId) => {
     const mine = (profile?.characters || []).filter(c => c.classType === cls);
     if (!mine.length) return null;
-    const list = chosenPieces().list, statMods = state.m ? state.m.split('.').map(Number) : [];
+    const list = chosenPieces().list, statMods = statModList();
     const tuned = ARMOR_SLOTS.map((s, i) => [list.find(it => it.slot === s), (state.k || '').split('.')[i]]).filter(([it, h]) => it?.tuning?.options.includes(h));
     return { character: charId || mine[0].id, items: list.map(it => it.instanceId), mods: statMods,
       armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])), tuning: Object.fromEntries(tuned.map(([it, h]) => [it.slot, h])),
@@ -1699,7 +1712,7 @@ async function viewBuilder(params, look = '', base = '') {
     const mine = profile.characters.filter(c => c.classType === cls);
     if (!mine.length) { box.innerHTML = `<p class="muted">Non hai un personaggio ${BUILD_CLASSES[cls]}.</p>`; return; }
     const { list, lost } = chosenPieces();
-    const statMods = state.m ? state.m.split('.').map(Number) : [];
+    const statMods = statModList();
     const tuned = ARMOR_SLOTS.map((s, i) => [list.find(it => it.slot === s), (state.k || '').split('.')[i]]).filter(([it, h]) => it?.tuning?.options.includes(h));
     const tunedText = tuningText(tuned.map(x => x[0]), tuned.map(x => x[1]));
     box.innerHTML = `${list.length ? `<div class="cards">${list.map(it => ownedCard(it)).join('')}</div>` : `<p class="muted">${sub ? 'Per ora solo la sottoclasse. ' : ''}Scegli un set qui sopra, oppure parti da <a href="#/me">Il mio Guardiano</a> con "Apri questa build nel builder".</p>`}
@@ -1733,7 +1746,7 @@ async function viewBuilder(params, look = '', base = '') {
     const loadout = { id: asNew ? undefined : state.l || undefined, name, classType: cls, q: q.toString(), notes: saveForm.notes?.value.trim() || info,
       items: chosenPieces().list.map(it => ({ id: it.instanceId, hash: it.hash })),
       subclass: sub ? { hash: subHash, plugs: !touched ? [] : [...sel.entries()].filter(([, hs]) => hs.length).map(([i, hashes]) => ({ i, hashes })) } : null,
-      armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])), mods: state.m ? state.m.split('.').map(Number) : [] };
+      armorMods: Object.fromEntries(ARMOR_SLOTS.map(s => [s, mods[s].map(m => m.hash)])), mods: statModList() };
     const r = await postJson('me/loadouts', { action: 'save', loadout }), out = await r.json();
     if (!r.ok) throw new Error(out.error);
     return out.saved;
@@ -1785,10 +1798,79 @@ async function viewBuilder(params, look = '', base = '') {
     manuf: () => { art.clear(); relic = null; },
     stat: () => { Object.assign(state, { t: '', tm: '', i: '', o: '', b: '', f: '', e: '', h: '', am: '', fq: '', xo: '', m: '', k: '' }); },
   };
+  // Statistiche vere della build: armature (+ capolavoro se richiesto) + mod da +10 + frammenti. Le usano le pagine del gioco e le correzioni delle mod.
+  const realStats = () => { const ps = chosenPieces().list.filter(it => it.base && ARMOR_SLOTS.includes(it.slot)), b = bonus(), ms = statModList();
+          const sum = (f) => ARMOR_STAT_NAMES.map((_, i) => ps.reduce((n, p) => n + (f(p)[i] || 0), 0));
+          const base = sum(p => p.base), grow = sum(p => p.grow || []), armor = base.map((v, i) => v + (state.h ? grow[i] : 0)), mods = ARMOR_STAT_NAMES.map((_, i) => 10 * ms.filter(x => x === i).length);
+          const fits = ARMOR_SLOTS.filter(sl => { const p = ps.find(it => it.slot === sl); return p && Math.max(ARMOR_ENERGY, p.energy?.capacity || 0) - usedBy(sl) >= STAT_MOD_COST; }).length;
+          const clamp = (v) => Math.min(200, Math.max(0, v)); /* come in gioco: tra 0 e 200 */
+          return { pieces: ps.length, armor, grow, grown: !!state.h, mods, modCount: ms.length, room: Math.max(0, Math.min(5, fits) - ms.length),
+            total: armor.map((v, i) => clamp(v + mods[i] + (b[i] || 0))), full: base.map((v, i) => clamp(v + grow[i] + mods[i] + (b[i] || 0))) }; };
+  const smRoom = (sl) => Math.max(ARMOR_ENERGY, chosenPieces().list.find(it => it.slot === sl)?.energy?.capacity || 0) - usedBy(sl) >= STAT_MOD_COST;
+  const writeStatMods = (v) => { v = [...v]; while (v.length && v[v.length - 1] == null) v.pop(); state.m = v.some(x => x != null) ? v.map(x => x == null ? 'x' : x).join('.') : ''; };
   const actions = {
     canUndo: () => H.past.length > 0, canRedo: () => H.future.length > 0,
     undo: () => travel('past', 'future'), redo: () => travel('future', 'past'),
     clear: (k) => { (k === 'all' ? Object.values(CLEAR) : [CLEAR[k]]).forEach(f => f?.()); if (k === 'all') state.a = ''; go(); },
+    // Cambio rapido di sottoclasse (menu sul rombo, come in gioco): resta tutto il resto della build, si azzerano solo abilità e frammenti.
+    setSub: (id) => { if (!data.subclasses.some(e => e.id === id)) return; if (id !== subHash) { keepPicks(); state.s = id; state.p = picksOf(id); } location.hash = `${B}?${query()}`; },
+    // Un pezzo scelto a mano per il suo slot (pagine del gioco): toglie quello che c'era, e un'esotica diventa l'armatura esotica della build.
+    // Ripremere il pezzo già scelto lo toglie.
+    pickPiece: (slot, id) => {
+      const p = pieceById.get(id); if (!p || p.slot !== slot) return;
+      const now = chosenPieces().list.find(it => it.slot === slot);
+      let ids = (state.a ? state.a.split('.') : []).filter(i => pieceById.get(i)?.slot !== slot);
+      if (now?.instanceId === id) { if (p.tierType === 6) state.x = ''; }
+      else {
+        if (p.tierType === 6) { ids = ids.filter(i => pieceById.get(i)?.tierType !== 6); state.x = data.exoticArmor.find(e => e.name === p.name)?.id || ''; }
+        else if (x?.slot === slot) state.x = '';
+        ids.push(id);
+      }
+      state.a = ids.join('.'); go();
+    },
+    // Correzioni delle mod da +10 (pagina Modifiche).
+    //  move: quelle che non ci stanno vanno sui pezzi con energia e senza mod da +10.
+    //  drop: come move, ma quelle che non trovano posto si tolgono.
+    //  fill: i posti liberi prendono la statistica più lontana dal suo obiettivo (le ignorate no), 10 punti alla volta.
+    fixStatMods: (mode) => {
+      const sv = statModSlots(), v = ARMOR_SLOTS.map((_, i) => sv[i] ?? null), room = ARMOR_SLOTS.map(smRoom);
+      if (mode === 'move') for (let i = 0; i < v.length; i++) { if (v[i] == null || room[i]) continue; const j = v.findIndex((x, k) => x == null && room[k]); if (j < 0) break; v[j] = v[i]; v[i] = null; }
+      // drop: dopo aver spostato quello che si può, toglie le altre che non ci stanno.
+      if (mode === 'drop') { for (let i = 0; i < v.length; i++) { if (v[i] == null || room[i]) continue; const j = v.findIndex((x, k) => x == null && room[k]); if (j >= 0) { v[j] = v[i]; } v[i] = null; } }
+      if (mode === 'fill') {
+        const t = (state.t || '').split('.').map(Number), off = new Set(state.i ? state.i.split('.').map(Number) : []), order = state.o ? [...state.o].map(Number) : [0, 1, 2, 3, 4, 5], now = realStats().total;
+        for (let i = 0; i < v.length; i++) { if (v[i] != null || !room[i]) continue;
+          const k = order.filter(x => !off.has(x) && (t[x] || 0) - now[x] > 0).sort((a, b) => ((t[b] || 0) - now[b]) - ((t[a] || 0) - now[a]))[0];
+          if (k == null) break; v[i] = k; now[k] += 10; }
+      }
+      writeStatMods(v); go();
+    },
+    // La mod da +10 di un pezzo (pagina Modifiche): stat 0–5, oppure null per toglierla.
+    // L'attività (segreta o incursione, con la sua difficoltà): campioni e scudi entrano nel controllo. '' = nessuna in particolare.
+    setActivity: (hash) => { state.at = /^\d+$/.test(hash || '') ? hash : ''; go(); },
+    // Una build per incontro: va tra le build salvate in questo browser, legata all'attività e all'incontro ("enc").
+    saveEnc: (act, i, name) => {
+      const q = new URLSearchParams(query()); q.delete('l'); q.delete('n');
+      const key = `${act}#${i}`, list = savedBuilds().filter(b => b.enc !== key);
+      list.unshift({ name: `${act} · ${name}`, q: q.toString(), info: [BUILD_CLASSES[cls], sub?.name, x?.name, w?.name].filter(Boolean).join(' · '), at: Date.now(), enc: key });
+      localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 50))); go();
+    },
+    dropEnc: (act, i) => { localStorage.setItem(SAVED_KEY, JSON.stringify(savedBuilds().filter(b => b.enc !== `${act}#${i}`))); go(); },
+    // Ruolo ed esigenze insieme, per preparare la build a un incontro preciso.
+    setPlan: (u, q = '') => { state.u = USES[u] ? u : ''; state.q = state.u ? letters(q, needsFor(state.u)) : ''; go(); },
+    setStatMod: (slot, stat) => {
+      const i = ARMOR_SLOTS.indexOf(slot); if (i < 0) return;
+      const v = statModSlots(); v[i] = stat == null || stat === '' ? null : Number(stat);
+      while (v.length && v[v.length - 1] == null) v.pop();
+      state.m = v.some(x => x != null) ? v.map(x => x == null ? 'x' : x).join('.') : ''; go();
+    },
+    // Un'arma tua al suo slot (pagine del gioco, per coprire uno scudo o un campione): la copia porta i suoi perk; un'esotica diventa l'arma esotica.
+    pickGun: async (iid) => {
+      const it = ownedGuns.find(o => o.instanceId === iid); if (!it) return;
+      if (it.tierType === 6) { const e = data.exoticWeapons.find(e => e.name === it.name); if (!e) return; dropPiece(it.slot); guns.delete(it.slot); state.w = e.id; }
+      else { const g = await loadGun(it.hash, (it.perks || []).map(p => p.hash)); if (!g?.slot) return; dropPiece(it.slot); guns.set(g.slot, g); if (w?.slot === g.slot) state.w = ''; }
+      state.a = [...(state.a ? state.a.split('.') : []), iid].join('.'); go();
+    },
     // Riempi: solo le parti vuote; sincronizza: tutto come il personaggio lo indossa adesso.
     fromEquipped: async (mode) => {
       const who = (profile?.characters || []).find(c => c.classType === cls);
@@ -1825,21 +1907,89 @@ async function viewBuilder(params, look = '', base = '') {
   // Varianti di impaginazione: stessi pannelli, composti in un altro modo.
   if (look) {
     const subDef = data.subclasses.find(e => e.id === subHash);
+    // Elemento di ogni sottoclasse (per i colori del cambio rapido): il catalogo non lo ha, la definizione del gioco sì (talentGrid.hudDamageType).
+    const SUB_EL = { 2: 'arco', 3: 'solare', 4: 'vuoto', 6: 'stasi', 7: 'telascura' };
+    const subEl = Object.fromEntries(await Promise.all(data.subclasses.map(e => api(`def/DestinyInventoryItemDefinition/${e.id}`).then(x => [e.id, SUB_EL[x?.def?.talentGrid?.hudDamageType] || '']).catch(() => [e.id, '']))));
+    // Le tue armi con elemento e campione che fermano (weapon-info), per proporre quella che copre uno scudo o un campione scoperto. Una copia per arma, la più potente.
+    const armory = await (async () => { if (!profile || !activity) return [];
+      const best = new Map(); for (const it of ownedGuns) if (!best.has(it.name) || (it.power || 0) > (best.get(it.name).power || 0)) best.set(it.name, it);
+      const list = [...best.values()], hashes = [...new Set(list.map(it => it.hash))], info = {};
+      for (let i = 0; i < hashes.length; i += 200) Object.assign(info, await api(`weapon-info?ids=${hashes.slice(i, i + 200).join(',')}`).catch(() => ({})));
+      return list.map(it => ({ id: it.instanceId, name: it.name, icon: img(it.icon || ''), slot: it.slot, type: it.type || '', exotic: it.tierType === 6, power: it.power || 0,
+        element: info[it.hash]?.element || '', stops: info[it.hash]?.stops || 0 })); })();
     const summary = () => ({
       cls, clsName: BUILD_CLASSES[cls], classes: BUILD_CLASSES, base: B, profile: !!profile, query: query(),
       sub: sub ? { name: sub.name, icon: img(subDef?.icon || sub.icon || ''), image: img(subDef?.image || '') } : null,
+      // Tutte le sottoclassi della classe, nell'ordine del gioco (prismatica, arco, solare, vuoto, stasi, telascura), per il cambio rapido.
+      subs: data.subclasses.map(e => ({ id: e.id, name: e.name, icon: img(e.icon || ''), cur: e.id === subHash,
+        el: subEl[e.id] || (/prismatic/i.test(e.name) ? 'prismatico' : '') }))
+        .sort((a, b) => ['prismatico', 'arco', 'solare', 'vuoto', 'stasi', 'telascura'].indexOf(a.el) - ['prismatico', 'arco', 'solare', 'vuoto', 'stasi', 'telascura'].indexOf(b.el)),
       picks: chosen().map(p => ({ name: p.name, icon: img(p.icon || ''), type: (p.type || '').split(' | ')[0] })),
       x: x && { name: x.name, icon: img(x.icon || ''), slot: x.slot }, w: w && { name: w.name, icon: img(w.icon || ''), slot: w.slot },
       guns: [...guns.values()].map(g => ({ name: g.name, icon: img(g.icon || ''), slot: g.slot, type: g.type_name })),
       mods: ARMOR_SLOTS.map(s => ({ slot: s, list: mods[s].map(m => ({ name: m.name, icon: img(m.icon || '') })) })),
       pieces: chosenPieces().list.map(it => ({ name: it.name, icon: img(it.icon || ''), slot: it.slot })),
       use: state.u ? USES[state.u].label : '', needs: [...state.q].map(k => NEEDS[k]), relic: relic?.name || '',
+      // Per la scheda dell'attività: le scelte possibili e quelle accese (le chiavi sono quelle di build-rules.js).
+      plan: { u: state.u, q: state.q, v: state.v, uses: Object.entries(USES).map(([k, x]) => ({ k, label: x.label, hint: x.hint })),
+        needs: state.u ? needsFor(state.u).map(k => ({ k, label: NEEDS[k] })) : [], threats: Object.entries(THREATS).map(([k, x]) => ({ k, label: x[0] })), pair: ['i', 'd'].includes(state.u) ? state.u : '' },
       art: artOn().map(p => ({ name: p.name, icon: img(p.icon || '') })),
       targets: (state.t || '').split('.').map(Number), bonus: bonus(), statNames: ARMOR_STAT_NAMES,
       maxes: state.tm ? state.tm.split('.').map(Number) : Array(6).fill(200), ignored: new Set(state.i ? state.i.split('.').map(Number) : []),
       order: state.o ? [...state.o].map(Number) : [0, 1, 2, 3, 4, 5], canUndo: actions.canUndo(), canRedo: actions.canRedo(), name: state.n, saved: !!state.l,
+      query: (() => { const q = new URLSearchParams(query()); q.delete('l'); q.delete('n'); return q.toString(); })(),
+      // Per la scheda delle mod (schermate del gioco): per ogni pezzo energia, mod scelte e catalogo, con il motivo quando una mod non ci sta.
+      modCat: (() => { const list = chosenPieces().list, sm = (state.m || '').split('.'), free = ARMOR_SLOTS.filter(s => !mods[s].length);
+        return { fill: state.u && free.length ? { all: free.length === 5, use: USES[state.u].label, noGuns: !weaponsOn().length } : null, statCost: STAT_MOD_COST,
+          slots: Object.fromEntries(ARMOR_SLOTS.map((s, i) => { const piece = list.find(it => it.slot === s), cap = Math.max(ARMOR_ENERGY, piece?.energy?.capacity || 0), used = usedBy(s);
+            return [s, { label: SLOT_LABEL[s], piece: piece ? { name: piece.name, icon: img(piece.icon || ''), now: piece.energy?.capacity ?? null } : null, cap, used,
+              stat: /^\d$/.test(sm[i] || '') ? ARMOR_STAT_NAMES[+sm[i]] : '',
+              chosen: mods[s].map(m => ({ hash: m.hash, name: m.name, icon: img(m.icon || ''), cost: m.cost })),
+              all: data.mods[s].map(m => ({ hash: m.hash, name: m.name, icon: img(m.icon || ''), cost: m.cost, cheap: m.cheap || 0, desc: m.description || '', n: mods[s].filter(x => x === m).length,
+                why: mods[s].length >= 3 ? 'Hai già tre mod su questo pezzo' : used + m.cost > cap ? 'Energia insufficiente' : '' })) }]; })) }; })(),
+      // Per la schermata "Equipaggia e salva": i personaggi della classe, i pezzi posseduti scelti e cosa resta da fare in gioco.
+      fine: (() => { const { list, lost } = chosenPieces(), clsName = BUILD_CLASSES[cls];
+        return { account: !!profile, clsName, editing: !!profile && /^[0-9a-f-]{36}$/.test(state.l || ''),
+          chars: profile ? profile.characters.filter(c => c.classType === cls).map(c => ({ id: c.id, name: c.className, light: c.light, emblem: c.emblem ? img(c.emblem) : '', badge: c.emblemIcon ? img(c.emblemIcon) : '' })) : [],
+          items: list.map(it => ({ name: it.name, icon: img(it.icon || ''), slot: it.slot, power: it.power || 0, type: it.type || '', exotic: it.tierType === 6 })),
+          lost, missing: [...guns.values()].filter(g => !list.some(it => it.name === g.name)).map(g => g.name),
+          mods: ARMOR_SLOTS.reduce((n, s) => n + mods[s].length, 0) + statModList().length, art: art.size > 0 }; })(),
+      // I testi servono alle schede che si aprono al passaggio nelle pagine ispirate al gioco (builder-gioco.js).
+      more: {
+        sub: sub ? { desc: subDef?.description || '', element: superEl() || (/prismatic/i.test(sub.name) ? 'prismatico' : '') } : null,
+        picks: chosen().map(p => ({ name: p.name, icon: img(p.icon || ''), type: (p.type || '').split(' | ')[0], desc: p.description || '' })),
+        x: x && { type: x.type_name, desc: (x.effect || []).map(e => `${e.name}: ${e.text}`).join('\n\n') || x.description || '', image: img(x.image || '') },
+        w: w && { type: w.type_name, element: w.element || '', stops: w.stops || 0, desc: (w.effect || []).map(e => `${e.name}: ${e.text}`).join('\n\n') || w.description || '', image: img(w.image || '') },
+        guns: [...guns.values()].map(g => ({ slot: g.slot, element: g.element || '', frame: g.frame || '', stops: g.stops || 0, perks: gunPerks(g).map(p => ({ name: p.name, icon: img(p.icon || ''), desc: p.description || '' })) })),
+        mods: ARMOR_SLOTS.map(s => ({ slot: s, used: usedBy(s), list: mods[s].map(m => ({ name: m.name, icon: img(m.icon || ''), desc: m.description || '', cost: m.cost })) })),
+        // Quanto danno davvero le armature scelte (punti di base, senza mod da +10), più i frammenti: lo confronta con gli obiettivi.
+        // Armature + capolavoro (se nell'ottimizzatore è spuntato "come se fossero già al capolavoro") + mod da +10 scelte (m) + frammenti.
+        // Posti per altre mod da +10: un pezzo ne regge una se dopo le mod da combattimento gli restano almeno STAT_MOD_COST punti di energia.
+        real: realStats(),
+        // Le armature tue per ogni slot, per sceglierle pezzo per pezzo: prima quella in uso, poi le esotiche, poi le più forti.
+        owned: (() => { const on = new Set(chosenPieces().list.map(it => it.instanceId)), sum = (v) => (v || []).reduce((a, n) => a + n, 0);
+          return Object.fromEntries(ARMOR_SLOTS.map(sl => [sl, armor.filter(p => p.slot === sl).map(p => ({ id: p.instanceId, name: p.name, icon: img(p.icon || ''), exotic: p.tierType === 6,
+            base: p.base, total: sum(p.base), tier: p.gearTier || 0, shot: p.screenshot ? img(p.screenshot) : '', model: p.model || '', set: p.set?.name || '', on: on.has(p.instanceId) }))
+            .sort((a, b) => b.on - a.on || b.exotic - a.exotic || b.total - a.total)])); })(),
+        activity, armory,
+        // Le tue armi per l'armeria del Personaggio: una per nome (la copia più potente), con la foto, l'elemento e quante copie ne hai.
+        rack: (() => { const best = new Map(), n = new Map();
+          for (const it of ownedGuns) { n.set(it.name, (n.get(it.name) || 0) + 1); const b = best.get(it.name); if (!b || (it.power || 0) > (b.power || 0)) best.set(it.name, it); }
+          return [...best.values()].map(it => ({ id: it.instanceId, name: it.name, icon: img(it.icon || ''), shot: it.screenshot ? img(it.screenshot) : '', slot: it.slot, type: it.type || '', exotic: it.tierType === 6,
+            power: it.power || 0, element: it.element || '', elIcon: it.elementIcon ? img(it.elementIcon) : '', tier: it.gearTier || 0, copies: n.get(it.name) })); })(),
+        // Mod da +10 pezzo per pezzo, con l'energia che resta dopo le mod da combattimento.
+        statMods: (() => { const ps = chosenPieces().list, v = statModSlots();
+          return ARMOR_SLOTS.map((sl, i) => { const p = ps.find(it => it.slot === sl), cap = Math.max(ARMOR_ENERGY, p?.energy?.capacity || 0), used = usedBy(sl);
+            return { stat: v[i] ?? null, cap, used, room: cap - used >= STAT_MOD_COST, cost: STAT_MOD_COST }; }); })(),
+        // Icone degli elementi (DestinyDamageTypeDefinition), per gli scudi dell'attività.
+        elements: { arco: img('/common/destiny2_content/icons/DestinyDamageTypeDefinition_092d066688b879c807c3b460afdd61e6.png'), solare: img('/common/destiny2_content/icons/DestinyDamageTypeDefinition_2a1773e10968f2d088b97c22b22bba9e.png'), vuoto: img('/common/destiny2_content/icons/DestinyDamageTypeDefinition_ceb2f6197dccf3958bb31cc783eb97a0.png'), stasi: img('/common/destiny2_content/icons/DestinyDamageTypeDefinition_530c4c3e7981dc2aefd24fd3293482bf.png'), telascura: img('/common/destiny2_content/icons/DestinyDamageTypeDefinition_b2fe51a94f3533f97079dfa0d27a4096.png') },
+        // Icone dei campioni (DestinyBreakerTypeDefinition): 1 barriera, 2 sovraccarichi, 3 inarrestabili.
+        champs: { 1: img('/common/destiny2_content/icons/DestinyBreakerTypeDefinition_07b9ba0194e85e46b258b04783e93d5d.png'), 2: img('/common/destiny2_content/icons/DestinyBreakerTypeDefinition_da558352b624d799cf50de14d7cb9565.png'), 3: img('/common/destiny2_content/icons/DestinyBreakerTypeDefinition_825a438c85404efd6472ff9e97fc7251.png') },
+        relic: relic && { name: relic.name, icon: img(relic.icon || ''), tiers: relic.tiers.map(t => ({ grade: t.grade, perks: t.perks.map(p => ({ name: p.name, icon: img(p.icon || ''), desc: p.description || '', on: art.has(p.hash) })) })) },
+      },
     });
     onSync = applyBuilderLook(look, { $app, summary, esc, actions, view: params.get('vista') }).refresh;
+    $app.classList.remove('gx-pending');
   }
 }
 
@@ -2255,13 +2405,15 @@ async function route() {
   const { parts, params } = parseHash();
   // Cambiando un filtro nella stessa sezione l'elenco resta a schermo, attenuato, finché arriva quello nuovo.
   const samePage = parts[0] === 's' && routePath === parts.join('/') && $app.querySelector('.b-main, .wl-out');
+  // Nelle schermate del gioco (#/b-idee/…) un cambio della build lascia a schermo quella attuale finché la nuova è pronta: niente pagina di caricamento.
+  const sameGame = parts[0] === 'b-idee' && routePath === parts.join('/') && $app.querySelector(':scope > .gx');
   routePath = parts.join('/');
   window.scrollTo(0, 0);
   document.body.classList.toggle('is-home', !parts.length || (parts[0] === 'w' && (parts[1] === 'home-prima' || isHomeIdea(parts[1]))));
   document.body.classList.toggle('is-search', parts[0] === 'search' && !isTableSearch(params));
   if (document.body.classList.contains('is-search')) setCompact(false);
   $app.classList.toggle('busy', !!samePage);
-  if (!samePage) $app.innerHTML = '<div class="loading">Caricamento…</div>';
+  if (!samePage && !sameGame) { $app.classList.remove('gx-pending'); $app.innerHTML = '<div class="loading">Caricamento…</div>'; }
   markNav();
   try {
     const slow = boot.el && ['download', 'extract', 'catalog'].includes(bootPhase)
@@ -2324,7 +2476,7 @@ async function dispatch(parts, params) {
   if (p0 === 'k') return p1 ? viewKeyword(p1) : viewKeywords();
   // Senza una build nell'indirizzo si parte dalla creazione guidata (builder-guida.js), che alla fine porta qui.
   if (p0 === 'b' && !params.size) return location.replace('#/b-guida');
-  if (p0 === 'b-guida') { const seq = routeSeq; return viewGuide(params, { $app, api, esc, img, ITEM_TBL, sockKey, pickable, profileOrNull, ownedArmorOf, optimizeArmor, ARMOR_SLOTS, ARMOR_STATS, BUILD_CLASSES, gradeBadge, stale: () => seq !== routeSeq }); }
+  if (p0 === 'b-guida' || p0 === 'b-banco') { const seq = routeSeq; return viewGuide(params, { $app, api, esc, img, ITEM_TBL, sockKey, pickable, profileOrNull, ownedArmorOf, optimizeArmor, ARMOR_SLOTS, ARMOR_STATS, BUILD_CLASSES, gradeBadge, look: p0 === 'b-banco' ? 'banco' : '', stale: () => seq !== routeSeq }); }
   if (p0 === 'b') return viewBuilder(params, 'guardiano', '#/b'); // il Builder usa la Schermata del Guardiano
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).

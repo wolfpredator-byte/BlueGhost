@@ -16,6 +16,7 @@ const ELEMENT = { Cinetico: 'cinetica', Arco: 'arco', Solare: 'solare', Vuoto: '
 const cache = new Map(); // i dati del gioco non cambiano tra un passo e l'altro
 
 export async function viewGuide(params, ctx) {
+  const BANCO = ctx.look === 'banco', ROUTE = BANCO ? '#/b-banco' : '#/b-guida'; // il banco: stessa guida, raccontata come una costruzione
   const { $app, esc, img, ITEM_TBL, ARMOR_SLOTS, BUILD_CLASSES } = ctx;
   const get = (p) => { if (!cache.has(p)) cache.set(p, ctx.api(p).catch(e => { cache.delete(p); throw e; })); return cache.get(p); };
   $app.innerHTML = '<div class="loading">Preparo la creazione guidata…</div>';
@@ -146,7 +147,7 @@ export async function viewGuide(params, ctx) {
     for (const [k, v] of rest) put(k, v);
     return q.toString();
   };
-  const address = () => `#/b-guida?passo=${step}&${query()}`;
+  const address = () => `${ROUTE}?passo=${step}&${query()}`;
   const go = (k) => { step = k; open = null; history.pushState(null, '', address()); draw(); window.scrollTo({ top: 0 }); root.querySelector('h1')?.focus({ preventScroll: true }); };
 
   // ---------- cosa sa la build in questo momento ----------
@@ -589,12 +590,247 @@ export async function viewGuide(params, ctx) {
     <div><small>Mod</small>${ARMOR_SLOTS.map(s => `<p><i>${PIECES[s]}</i>${S.mods[s].map(m => esc(m.name)).join(', ') || '–'}</p>`).join('')}</div>
     <div><small>Manufatto</small><b>${esc(S.relic?.name || '–')}</b><span>${S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => `<img src="${esc(img(p.icon))}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy">`).join('') : ''}</span></div></div>`;
 
+  // ---------- il banco (#/b-banco): stessa guida, raccontata come una costruzione ----------
+  // Niente liste di traguardi: a ogni passo tre scelte prese da quello che hai, con cosa ti danno e a cosa si legano;
+  // a destra la build si monta pezzo per pezzo, e ogni pezzo dice perché è lì. I dettagli completi restano a un clic.
+  const BHEAD = {
+    missione: ['Da dove parte la tua build?', 'Un\'attività, un\'esotica che vuoi far rendere, un\'arma o un modo di giocare. Tutto il resto si costruisce attorno a questo.'],
+    armi: ['Con cosa spari?', 'Tre posti, tre lavori. Qui sotto le tue armi che rendono di più in questa build, con il lavoro che fanno.'],
+    sotto: ['Da dove viene il tuo potere?', 'La sottoclasse riempie quello che le armi non coprono. Scegli l\'elemento, poi gli aspetti e i frammenti che lo fanno girare.'],
+    eso: ['Quale esotica moltiplica quello che hai?', 'Una sola. Tra le tue, quelle che si accendono davvero con i pezzi già sul banco.'],
+    mod: ['Cosa fa ogni pezzo di armatura?', 'Ogni pezzo ha un compito. Le mod lo rendono preciso.'],
+    manuf: ['Quale manufatto parla con le tue armi?', 'Sette caratteristiche: conta quante questa build ne usa davvero.'],
+    stat: ['Fin dove arrivano le tue armature?', 'Prima la statistica che conta di più per questa build, poi il miglior set tra i pezzi che possiedi.'],
+    verifica: ['Ecco la tua build', 'Rileggi come si tengono insieme i pezzi. Quello che resta da sistemare si sistema da qui.'],
+  };
+  const cap1 = (x) => x ? `${x[0].toLowerCase()}${x.slice(1)}` : '';
+  const firstWhy = (l = [], t = 'si') => (l.find(([k]) => k === t) || [])[1] || '';
+  // Una carta di scelta: cosa è, cosa ti dà (si), cosa costa (no), e il segno se è già sul banco.
+  const choice = (attr, val, on, icon, name, kind, why, extra = '', cls = '') => `<button type="button" class="gb-card ${on ? 'on' : ''} ${cls}" data-${attr}="${esc(val)}" aria-pressed="${!!on}">
+    <span class="gb-card-ic">${pic(icon)}</span><span class="gb-card-t"><small>${esc(kind)}</small><b>${esc(name)}</b>${extra}</span>
+    ${why.length ? `<ul class="gb-gain">${[...why].sort((a, b) => ORDER[a[0]] - ORDER[b[0]]).slice(0, 3).map(([t, x]) => `<li class="${t}">${esc(x)}</li>`).join('')}</ul>` : ''}
+    <em class="gb-pick">${on ? 'Sul banco' : 'Metti sul banco'}</em></button>`;
+  const topGuns = (slot) => { const others = S.guns.filter(x => x.slot !== slot), cur = S.guns.find(x => x.slot === slot), seen = new Set();
+    const l = pool.filter(g => g.slot === slot).map(g => ({ g, r: rateWeapon(g, others, S) })).sort((a, b) => (b.g.key === cur?.key) - (a.g.key === cur?.key) || b.r.score - a.r.score).filter(({ g }) => !seen.has(g.name) && seen.add(g.name));
+    return l.slice(0, 3); };
+  // L'arte delle esotiche: lo screenshot dell'oggetto, letto una volta e poi tenuto. Le carte la ricevono quando arriva.
+  const SHOT = new Map();
+  const shotStyle = (id) => SHOT.get(id) ? ` style="--pic:url('${img(SHOT.get(id))}')"` : '';
+  const loadShots = () => { const ids = [...root.querySelectorAll('[data-shot]')].map(b => b.dataset.shot).filter(id => !SHOT.has(id));
+    for (const id of new Set(ids)) { SHOT.set(id, ''); fetch(`/api/def/DestinyInventoryItemDefinition/${id}`).then(r => r.json()).then(d => { const u = d.def?.screenshot; if (!u) return; SHOT.set(id, u);
+      root.querySelectorAll(`[data-shot="${id}"]`).forEach(b => { b.style.setProperty('--pic', `url('${img(u)}')`); b.classList.add('shot'); }); }).catch(() => {}); } };
+  // Una carta d'esotica: l'arte dietro, il nome, il suo effetto per intero e cosa porta a questa build.
+  const exoCard = (e, r, on, attr = 'exo', val = e.id, note = '') => { const eff = (e.effect || [])[0];
+    const text = e.slot === 'classItem' ? 'L\'effetto dipende dai due Spiriti della copia.' : eff ? eff.text.split('\n').filter(Boolean).slice(0, 2).join(' ') : '';
+    return `<button type="button" class="gb-exo ${on ? 'on' : ''} ${SHOT.get(e.id) ? 'shot' : ''}" data-${attr}="${esc(val)}" data-shot="${e.id}" data-find="${esc(`${e.name} ${PIECES[e.slot]} ${text}`.toLowerCase())}" aria-pressed="${!!on}"${shotStyle(e.id)}>
+      <span class="gb-exo-top">${pic(e.icon)}<span><small>${esc(PIECES[e.slot])}${note ? ` · ${esc(note)}` : ''}</small><b>${esc(e.name)}</b></span></span>
+      ${text ? `<span class="gb-exo-eff">${eff && e.slot !== 'classItem' ? `<i>${esc(eff.name)}</i>` : ''}${esc(text)}</span>` : ''}
+      ${r?.why?.length ? `<ul class="gb-gain">${[...r.why].sort((a, b) => ORDER[a[0]] - ORDER[b[0]]).slice(0, 2).map(([t, x]) => `<li class="${t}">${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${exoTies(e, on && attr === 'exo')}
+      <em class="gb-pick">${on ? (attr === 'exo' ? 'Sul banco' : 'Si parte da qui') : (attr === 'exo' ? 'Metti sul banco' : 'Parti da questa')}</em></button>`; };
+  const exoStartGrid = () => { const l = data.exoticArmor.map(e => ({ e, own: !profile || ownedNames.has(e.name), r: rateExo(e) })).sort((a, b) => b.own - a.own || b.r.score - a.r.score || a.e.name.localeCompare(b.e.name));
+    return `<input type="search" data-filter placeholder="Cerca un'armatura esotica, anche per effetto" aria-label="Cerca un'armatura esotica"><div class="gb-exo-grid">${l.map(({ e, own, r }) => exoCard(e, own ? r : null, S.anchor?.id === e.id, 'start', `x:${e.id}`, own ? '' : 'non ce l\'hai')).join('')}</div>`; };
+  // Cosa cambia nei legami se metti questo pezzo: si prova lo scambio su una copia del momento e si confronta.
+  const bondMap = () => new Map(bondsOf().live.map(b => [b.id, b.label]));
+  const tryWith = (over, fn) => { const keep = {}; for (const k in over) keep[k] = S[k]; Object.assign(S, over); try { return fn(); } finally { Object.assign(S, keep); } };
+  const ties = (put, row, on) => { try {
+      if (on) { const live = bondsOf().live, mine = (l) => l.some(p => p.row === row), gives = live.filter(b => mine(b.gen)).map(b => b.label), takes = live.filter(b => !mine(b.gen) && mine(b.use)).map(b => b.label);
+        if (!gives.length && !takes.length) return `<span class="gb-ties"><em class="idle">Non lega con gli altri pezzi</em></span>`;
+        return `<span class="gb-ties">${gives.length ? `<em class="hold">Dà ${esc(gives.slice(0, 3).join(', '))}</em>` : ''}${takes.length ? `<em class="hold">Sfrutta ${esc(takes.slice(0, 3).join(', '))}</em>` : ''}</span>`; }
+      const now = bondMap();
+      const then = tryWith(put, bondMap), gain = [...then].filter(([id]) => !now.has(id)).map(x => x[1]), lose = [...now].filter(([id]) => !then.has(id)).map(x => x[1]);
+      if (!gain.length && !lose.length) return '';
+      return `<span class="gb-ties">${gain.length ? `<em class="up">Accende ${esc(gain.slice(0, 3).join(', '))}</em>` : ''}${lose.length ? `<em class="down">Spegne ${esc(lose.slice(0, 3).join(', '))}</em>` : ''}</span>`;
+    } catch { return ''; } };
+  const gunTies = (g, on) => ties({ guns: [...S.guns.filter(x => x.slot !== g.slot), g] }, `gun${SLOTS.indexOf(g.slot)}`, on);
+  const exoTies = (e, on) => ties({ exo: e, spirits: e.slot === 'classItem' ? (rateExo(e).spirits || []) : S.spirits }, 'eso', on);
+  const subTies = (x, on) => ties({ sub: x, sel: subFor(x).sel }, 'sotto', on);
+  // Una carta di sottoclasse: la sua arte a tutta carta, il colore dell'elemento, gli aspetti e i frammenti che userebbe.
+  const EL_HUE = { arco: '#7fd3ff', solare: '#ff9a3c', vuoto: '#b48cff', stasi: '#6f9bff', telascura: '#3fe0a6', prismatico: '#ff7ad9' };
+  const subCard = (x, r, on) => { const el = x.prism ? 'prismatico' : x.elements[0] || '', sel = on ? S.sel : subFor(x).sel;
+    const plugs = Object.values(sel || {}).flat().map(h => x.plugs.get(h)).filter(p => p && p.icon);
+    const style = ` style="--el:${EL_HUE[el] || '#c9a24a'};${x.image ? `--pic:url('${img(x.image)}')` : ''}"`;
+    return `<button type="button" class="gb-exo gb-sub ${x.image ? 'shot' : ''} ${on ? 'on' : ''}" data-sub="${x.id}" aria-pressed="${!!on}"${style}>
+      <span class="gb-exo-top">${pic(x.icon)}<span><small>${x.prism ? 'Prismatica' : `Elemento ${esc(el)}`}</small><b>${esc(x.name)}</b></span></span>
+      ${plugs.length ? `<span class="gb-sub-plugs" title="Aspetti e frammenti per questa build">${plugs.slice(0, 10).map(p => `<span title="${esc(p.name)}">${pic(p.icon)}</span>`).join('')}</span>` : ''}
+      ${subTies(x, on)}
+      ${r.why.length ? `<ul class="gb-gain">${[...r.why].sort((a, b) => ORDER[a[0]] - ORDER[b[0]]).slice(0, 2).map(([t, w]) => `<li class="${t}">${esc(w)}</li>`).join('')}</ul>` : ''}
+      <em class="gb-pick">${on ? 'Sul banco' : 'Metti sul banco'}</em></button>`; };
+  // Una carta d'arma: l'arte dell'arma dietro, i ruoli e i perk della copia in primo piano.
+  const gunCard = (g, r, on) => { const eff = g.exotic ? (g.effect || [])[0] : null, perks = traits(g).slice(0, 4);
+    return `<button type="button" class="gb-exo gb-gun ${g.exotic ? 'ex' : 'plain'} ${on ? 'on' : ''} ${SHOT.get(g.id) ? 'shot' : ''}" data-gun="${esc(g.key)}" data-shot="${g.id}" aria-pressed="${!!on}"${shotStyle(g.id)}>
+      ${r.roles.length ? `<span class="gb-gun-roles">${r.roles.map(x => `<em>${esc(x)}</em>`).join('')}</span>` : ''}
+      <span class="gb-exo-top">${pic(g.icon)}<span><small>${esc([g.type, g.element].filter(Boolean).join(' · '))}${g.tier ? ` · Grado ${g.tier}` : ''}</small><b>${esc(g.name)}</b></span></span>
+      ${eff ? `<span class="gb-exo-eff"><i>${esc(eff.name)}</i>${esc(eff.text.split('\n')[0])}</span>` : ''}
+      ${perks.length ? `<span class="gb-gun-perks">${perks.map(p => `<span>${p.icon ? pic(p.icon) : ''}${esc(p.name)}</span>`).join('')}</span>` : ''}
+      ${r.why.length ? `<ul class="gb-gain">${[...r.why].sort((a, b) => ORDER[a[0]] - ORDER[b[0]]).slice(0, 2).map(([t, x]) => `<li class="${t}">${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${gunTies(g, on)}
+      <em class="gb-pick">${on ? 'Sul banco' : 'Metti sul banco'}</em></button>`; };
+  // Primo passo del banco: da dove parte la build, a grandi carte. Ogni carta apre sotto di sé la scelta che le serve.
+  const START_CARDS = [
+    ['Un posto', [['act', 'Un\'attività', 'Una segreta o un\'incursione precisa: campioni e scudi li leggo io.', '⌖']]],
+    ['Un pezzo che vuoi usare', [['x', 'Un\'armatura esotica', 'Tutto il resto serve a farla rendere.', '◈'], ['w', 'Un\'arma', 'Resta lei, le altre due le stanno attorno.', '➶'],
+      ['s', 'Una sottoclasse', 'L\'elemento lo decidi tu.', '◆'], ['p', 'Una super o un\'abilità', 'Anche un aspetto che vuoi provare.', '✦']]],
+    ['Un modo di giocare', [['g', 'Tante granate', 'La build gira attorno alle granate, che tornano di continuo.', '✺'], ['pm', 'Corpo a corpo', 'Colpi potenziati che tornano di continuo.', '✠'],
+      ['d', 'Danni al boss', 'Solo la fase danni: arma, super e potenziamenti.', '☄'], ['k', 'Un effetto', 'Scossa, Bruciatura, Invisibilità…', '❋']]],
+  ];
+  const startCard = ([k, t, h, glyph]) => {
+    const kind = ['x', 'w', 's', 'p', 'k'].includes(k), use = { g: 'g', pm: 'p', d: 'd' }[k];
+    const attr = k === 'act' ? `data-open="act:1"` : kind ? `data-kind="${k}"` : `data-use="${use}"`;
+    const on = k === 'act' ? !!S.act || open?.kind === 'act' : kind ? startKind === k : S.use === use;
+    const got = k === 'act' ? S.act?.name : kind && S.anchor?.kind === k ? S.anchor.name : '';
+    const icon = k === 'act' ? '' : kind && S.anchor?.kind === k ? S.anchor.icon : '';
+    const bg = k === 'act' && S.act?.image ? ` style="--pic:url('${img(S.act.image)}')"` : '';
+    return `<button type="button" class="gb-start ${on ? 'on' : ''} ${bg ? 'pic' : ''}" ${attr} aria-pressed="${on}"${bg}>
+      <span class="gb-glyph" aria-hidden="true">${icon ? pic(icon) : glyph}</span><b>${t}</b><small>${got ? `Scelto: ${esc(got)}` : h}</small></button>`;
+  };
+  const missioneBanco = () => {
+    const kindOpen = startKind && ['x', 'w', 's', 'p', 'k'].includes(startKind);
+    const pickBox = !kindOpen ? '' : S.anchor && S.anchor.kind === startKind && open?.kind !== 'start'
+      ? `<div class="gd-anchor">${S.anchor.icon ? pic(S.anchor.icon) : ''}<span><small>Tutto si costruisce attorno a</small><b>${esc(S.anchor.name)}</b></span><button type="button" class="bx-ghost" data-open="start:1">Cambia</button></div>`
+      : `<div class="gd-open">${startKind === 'x' ? exoStartGrid() : startList()}</div>`;
+    return `<section class="gd-block gb-cls"><div class="gd-chips">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<button type="button" class="${Number(k) === cls ? 'on' : ''}" data-cls="${k}" aria-pressed="${Number(k) === cls}">${l}</button>`).join('')}</div></section>
+      ${START_CARDS.map(([g, list]) => `<section class="gb-starts"><h2 class="gb-lab">${g}</h2><div class="gb-start-grid n${list.length}">${list.map(startCard).join('')}</div></section>`).join('')}
+      ${pickBox ? `<section class="gd-block gb-follow">${pickBox}</section>` : ''}
+      ${S.act || open?.kind === 'act' ? activityView() : ''}
+      <section class="gd-block"><h2>Per quale momento</h2><div class="gd-uses">${Object.entries(USES).map(([k, x]) => `<button type="button" class="${S.use === k ? 'on' : ''}" data-use="${k}" aria-pressed="${S.use === k}"><b>${esc(x.label)}${suits(k) ? `<em class="gd-top">Adatto a ${esc(S.anchor.name)}</em>` : ''}</b><small>${esc(x.hint)}</small></button>`).join('')}</div></section>
+      ${S.use ? `<section class="gd-block"><h2>Cosa ti aspetta</h2>${chips(needsFor(S.use).map(k => [k, NEEDS[k]]), S.needs, 'data-need')}</section>
+      ${S.use !== 'd' ? `<section class="gd-block"><h2>Da cosa ti difendi <small>facoltativo</small></h2>${chips(Object.entries(THREATS).map(([k, x]) => [k, x[0]]), S.threats, 'data-threat')}</section>` : ''}` : ''}${S.use && S.needs ? ideasView() : ''}`;
+  };
+  const CHOICES = {
+    armi: () => SLOTS.map(slot => { const l = topGuns(slot);
+      return `<section class="gb-slot"><h2>${SLOT_NAME[slot]}</h2>${l.length ? `<div class="gb-exo-grid">${l.map(({ g, r }) => gunCard(g, r, S.guns.some(x => x.key === g.key))).join('')}</div>` : '<p class="gd-note">Nessuna tua arma per questo posto: cercala qui sotto, in tutte le opzioni.</p>'}</section>`; }).join(''),
+    sotto: () => { const l = subs.map(s => ({ s, r: rateSub(s) })).sort((a, b) => (b.s === S.sub) - (a.s === S.sub) || b.r.score - a.r.score).slice(0, 3);
+      return `<div class="gb-exo-grid">${l.map(({ s, r }) => subCard(s, r, s === S.sub)).join('')}</div>
+        ${S.sub ? `<h2 class="gd-h">Come la fai girare</h2><p class="gd-note">Aspetti e frammenti scelti per questa build. Apri un gruppo per vedere le alternative e il perché di ognuna.</p>${S.sub.sockets.map(x => socketView(x)).join('')}` : ''}`; },
+    eso: () => { const l = exoList(), cur = S.exo && l.find(x => x.e === S.exo), good = l.filter(x => !x.r.dead && x.e !== S.exo), top = [...(cur ? [cur] : []), ...good].slice(0, 3);
+      if (!top.length) return '<p class="gd-note">Non possiedi armature esotiche di questa classe.</p>';
+      return `<div class="gb-exo-grid">${top.map(({ e, r }) => exoCard(e, r, e === S.exo)).join('')}</div>
+        ${S.exo?.slot === 'classItem' ? spiritView() : ''}`; },
+    manuf: () => { const l = relicList().slice(0, 3);
+      return `<div class="gb-cards">${l.map(({ A, f }) => choice('relic', A.id, A === S.relic, A.icon, A.name, 'Manufatto', f.best.length ? [['si', `Rende con ${f.best.slice(0, 3).join(', ')}`]] : [['no', 'Nessuna caratteristica utile a questa build']])).join('')}</div>`; },
+  };
+  // Il banco: ogni pezzo con il suo perché. Cambia solo quello che si è appena mosso.
+  let lastBoard = {}, moreOpen = false;
+  const subsAll = () => { const ranked = subs.map(s => ({ s, r: rateSub(s) })).sort((a, b) => b.r.score - a.r.score);
+    return `<div class="gd-subs">${ranked.map(({ s, r }) => `<button type="button" class="${s === S.sub ? 'on' : ''}" data-sub="${s.id}" aria-pressed="${s === S.sub}">${pic(s.icon)}<span><b>${esc(s.name)}</b>${whys(r.why, 2)}</span></button>`).join('')}</div>`; };
+  const boardRows = () => {
+    const rows = [], guns = SLOTS.map(s => S.guns.find(g => g.slot === s));
+    const start = S.anchor ? `Parti da ${S.anchor.name}` : S.act ? `${S.act.name}${S.brief ? `, ${S.brief.label}` : ''}` : S.use ? USES[S.use].label : '';
+    rows.push({ k: 'missione', label: 'Partenza', icon: S.anchor?.icon || '', name: start || 'Da scegliere', note: S.use && (S.anchor || S.act) ? USES[S.use].label : S.needs ? [...S.needs].map(k => NEEDS[k]).slice(0, 2).join(' · ') : '' });
+    rows.push({ k: 'sotto', label: 'Sottoclasse', icon: S.sub?.icon, name: S.sub?.name, note: S.sub ? firstWhy(rateSub(S.sub).why) : '', icons: plugsOn().map(p => p.icon) });
+    guns.forEach((g, i) => rows.push({ k: 'armi', id: `gun${i}`, label: SLOT_NAME[SLOTS[i]], icon: g?.icon, name: g?.name, ex: g?.exotic, note: g ? (() => { const r = rateWeapon(g, S.guns.filter(x => x !== g), S); return firstWhy(r.why) || r.roles.join(' · '); })() : '' }));
+    rows.push({ k: 'eso', label: 'Esotica', icon: S.exo?.icon, name: S.exo?.name, ex: true, note: S.exo ? firstWhy(rateExo(S.exo).why) || firstWhy(rateExo(S.exo).why, 'info') : '' });
+    const nm = ARMOR_SLOTS.reduce((a, s) => a + S.mods[s].length, 0);
+    rows.push({ k: 'mod', label: 'Mod', name: nm ? `${nm} mod su 5 pezzi` : '', note: nm ? ARMOR_SLOTS.filter(s => S.mods[s].length).slice(0, 2).map(s => `${PIECES[s]}: ${S.mods[s].map(m => m.name).join(', ')}`).join(' · ') : '' });
+    rows.push({ k: 'manuf', label: 'Manufatto', icon: S.relic?.icon, name: S.relic?.name, note: S.relic ? (() => { const f = relicList().find(x => x.A === S.relic)?.f; return f?.best.length ? `Rende con ${f.best.slice(0, 3).join(', ')}` : ''; })() : '' });
+    const fin = S.armor.length === 5 ? finalStats() : null;
+    rows.push({ k: 'stat', label: 'Armature', name: fin ? 'Set scelto' : S.targets.some(Boolean) ? 'Obiettivi fissati' : '', note: (fin || S.targets).some(Boolean) ? (fin || S.targets).map((v, i) => v ? `${STAT_NAMES[i]} ${v}` : '').filter(Boolean).slice(0, 4).join(' · ') : '' });
+    return rows;
+  };
+  // I legami tra i pezzi sul banco: chi genera un effetto e chi lo sfrutta. Una riga per effetto, con i pezzi ai due capi.
+  let lastBonds = null;
+  const bondsOf = () => { const kit = kitOf(S.sub, plugsOn()), pieces = [
+      ...plugsOn().map(p => ({ row: 'sotto', name: p.name, icon: p.icon, kws: forSuper(p.kws, kit) })),
+      ...(S.exo ? [{ row: 'eso', name: S.exo.name, icon: S.exo.icon, kws: forSuper(exoKws(S.exo), kit) }] : []),
+      ...S.guns.map(g => ({ row: `gun${SLOTS.indexOf(g.slot)}`, name: g.name, icon: g.icon, kws: gunKws(g) })),
+      ...(S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ row: 'manuf', name: p.name, icon: p.icon, kws: p.kws || [] })) : [])];
+    const by = new Map();
+    for (const p of pieces) for (const k of p.kws || []) { if (k.id === 'trascendenza') continue;
+      const b = by.get(k.id) || by.set(k.id, { id: k.id, label: k.label, gen: [], use: [] }).get(k.id);
+      if (k.roles.includes('genera') && !b.gen.includes(p)) b.gen.push(p);
+      if (k.roles.includes('sfrutta') && !b.use.includes(p)) b.use.push(p); }
+    const all = [...by.values()];
+    const live = all.filter(b => b.gen.length && b.use.some(u => !b.gen.includes(u) || b.gen.length > 1)).sort((a, b) => (b.gen.length + b.use.length) - (a.gen.length + a.use.length));
+    const loose = all.filter(b => !b.gen.length && b.use.length && b.id !== 'sfere');
+    return { live, loose }; };
+  const bondView = () => { const { live, loose } = bondsOf(); if (!live.length && !loose.length) return '';
+    const keys = live.map(b => b.id), fresh = (id) => lastBonds && !lastBonds.includes(id);
+    const ends = (l) => `<span class="gb-bond-end">${l.slice(0, 4).map(p => `<span title="${esc(p.name)}">${pic(p.icon)}</span>`).join('')}${l.length > 4 ? `<em>+${l.length - 4}</em>` : ''}</span>`;
+    const names = (l) => [...new Set(l.map(p => p.name))].slice(0, 2).join(' e ') + (l.length === 3 ? ' e un altro' : l.length > 3 ? ` e altri ${l.length - 2}` : '');
+    const rows = (b) => [...new Set([...b.gen, ...b.use].map(p => p.row))].join(' ');
+    const html = `<div class="gb-bonds"><b>Come si parlano</b><small>${live.length ? `${live.length} ${live.length === 1 ? 'legame' : 'legami'} tra i pezzi. Passaci sopra per vedere chi c'entra.` : 'Nessun pezzo ne aiuta ancora un altro.'}</small>
+      ${live.slice(0, 6).map(b => { const use = b.use.filter(u => !b.gen.includes(u) || b.gen.length > 1);
+        return `<div class="gb-bond ${fresh(b.id) ? 'new' : ''}" data-rows="${rows(b)}" tabindex="0">${ends(b.gen)}<span class="gb-bond-k"><i></i><em>${esc(b.label)}</em><i></i></span>${ends(use)}
+          <p>${esc(names(b.gen))} ${b.gen.length > 1 ? 'generano' : 'genera'} <b>${esc(b.label)}</b>; ${esc(names(use))} ${use.length > 1 ? 'la sfruttano' : 'la sfrutta'}.</p></div>`; }).join('')}
+      ${live.length > 6 ? `<p class="gb-bond-more">e altri ${live.length - 6}</p>` : ''}
+      ${loose.slice(0, 2).map(b => `<div class="gb-bond loose" data-rows="${rows(b)}" tabindex="0">${ends(b.use)}<p><b>${esc(b.label)}</b> serve a ${esc(names(b.use))}, ma niente sul banco la genera.</p></div>`).join('')}</div>`;
+    lastBonds = keys;
+    return html; };
+  // L'ultimo passo racconta la build: chi è, come gira attraverso i suoi legami, dove è forte e cosa le manca.
+  const storyBanco = () => { const { goals } = status(), { live, loose } = bondsOf();
+    // Nel vantaggio solo quello che la build sa fare, non le caselle di montaggio (pezzo scelto, slot pieni…).
+    const SETUP = ['use', 'needs', 'threats', 'anchor', 'slots', 'double', 'sub', 'single', 'full', 'exo', 'exo-own', 'relic', 'seven', 'room', 'waste', 'targets'];
+    const ok = goals.filter(g => g.state === 'ok' && !SETUP.includes(g.id)), no = goals.filter(g => g.state === 'no'), warn = goals.filter(g => g.state === 'warn');
+    const names = (l) => { const u = [...new Set(l.map(p => p.name))]; return u.length > 2 ? `${u.slice(0, -1).join(', ')} e ${u.at(-1)}` : u.join(' e '); };
+    const heart = S.anchor?.name || S.exo?.name || S.guns.find(g => g.exotic)?.name || '';
+    const who = S.sub ? (S.sub.prism ? `${BUILD_CLASSES[cls]} prismatico` : S.sub.name) : '', art = /^(s[^aeiou]|z|gn|ps)/i.test(who) ? 'Uno' : 'Un';
+    const title = who ? `${art} ${who}${heart ? ` costruito attorno a ${heart}` : ''}` : 'La tua build';
+    const inBond = (row) => live.some(b => [...b.gen, ...b.use].some(p => p.row === row));
+    const idle = [...S.guns.map(g => ({ name: g.name, icon: g.icon, row: `gun${SLOTS.indexOf(g.slot)}`, step: 'armi' })), ...(S.exo ? [{ name: S.exo.name, icon: S.exo.icon, row: 'eso', step: 'eso' }] : [])].filter(p => !inBond(p.row));
+    const icons = [S.sub && S.sub.icon, ...SLOTS.map(sl => S.guns.find(g => g.slot === sl)?.icon), S.exo?.icon, S.relic?.icon].filter(Boolean);
+    const bits = [S.use && USES[S.use].label, S.act?.name].filter(Boolean).join(' · ');
+    const hero = `<section class="gb-story-hero"${S.sub?.image ? ` style="--pic:url('${img(S.sub.image)}')"` : ''}>
+      <small>${esc(BUILD_CLASSES[cls])}${bits ? ` · ${esc(bits)}` : ''}</small><h2>${esc(title)}</h2>
+      <p>${live.length ? `${live.length} ${live.length === 1 ? 'legame tiene' : 'legami tengono'} insieme i pezzi` : 'I pezzi non si aiutano ancora tra loro'}${ok.length ? `, ${ok.length} ${ok.length === 1 ? 'traguardo coperto' : 'traguardi coperti'}` : ''}${no.length ? `, ${no.length} da sistemare` : ''}.</p>
+      <span class="gb-story-kit">${icons.map(i => pic(i)).join('')}</span></section>`;
+    const loop = live.length ? `<ol class="gb-loop">${live.map(b => { const use = b.use.filter(u => !b.gen.includes(u) || b.gen.length > 1);
+        return `<li><span class="gb-loop-ic">${b.gen.slice(0, 3).map(p => pic(p.icon)).join('')}</span><span class="gb-loop-k">${esc(b.label)}</span><span class="gb-loop-ic">${use.slice(0, 4).map(p => pic(p.icon)).join('')}</span>
+          <p><b>${esc(names(b.gen))}</b> ${b.gen.length > 1 ? 'generano' : 'genera'} ${esc(b.label)}; <b>${esc(names(use))}</b> ${use.length > 1 ? 'la sfruttano' : 'la sfrutta'}.</p></li>`; }).join('')}</ol>`
+      : '<p class="gd-note">Nessun pezzo ne aiuta un altro. Torna alla Sottoclasse o all\'Esotica e guarda le carte che dicono «Accende».</p>';
+    const goto = (k) => `<button type="button" class="gd-goto" data-step="${k}">Vai a ${steps().find(x => x.k === k)?.t || k}</button>`;
+    const lacks = [
+      ...no.map(g => goalRow(g).replace('</span></li>', `${goto(g.step)}</span></li>`)),
+      ...loose.map(b => `<li class="warn"><i aria-hidden="true">${MARK.warn}</i><span><b>${esc(b.label)} senza fonte</b><small>Serve a ${esc(names(b.use))}, ma niente sul banco la genera.</small></span></li>`),
+      ...idle.map(p => `<li class="warn"><i aria-hidden="true">${MARK.warn}</i><span><b>${esc(p.name)} lavora da solo</b><small>Non entra in nessun legame: è il primo pezzo da ripensare.</small>${goto(p.step)}</span></li>`),
+      ...warn.map(g => goalRow(g).replace('</span></li>', `${goto(g.step)}</span></li>`))];
+    return `${hero}
+      <section class="gb-story-part"><h2 class="gb-lab">Come gira</h2>${loop}</section>
+      ${ok.length ? `<section class="gb-story-part"><h2 class="gb-lab">Il suo vantaggio</h2><ul class="gb-wins">${ok.map(g => `<li><b>${esc(g.label)}</b>${g.text ? `<small>${esc(g.text)}</small>` : ''}</li>`).join('')}</ul></section>` : ''}
+      <section class="gb-story-part"><h2 class="gb-lab">Cosa le manca</h2>${lacks.length ? `<ul class="gd-goals">${lacks.join('')}</ul>` : '<p class="gb-done">Niente di importante. Ora provala: dopo una sconfitta cambia un pezzo solo, quello che è mancato.</p>'}</section>
+      <div class="gd-end"><a class="bx-cta" href="#/b?${esc(query())}">Apri la build nel Builder</a>${['i', 'd'].includes(S.use) ? `<button type="button" class="bx-ghost" data-pair>${S.use === 'i' ? 'Crea anche la versione per il boss' : 'Crea anche la versione per l\'incontro'}</button>` : ''}</div>
+      <details class="gb-more"><summary>Tutti i controlli, uno per uno</summary>${VIEW.verifica()}</details>`; };
+  const boardView = (goals) => {
+    const rows = boardRows(), now = Object.fromEntries(rows.map(r => [r.id || r.k + r.label, `${r.name}|${r.icons?.join()}`])), filled = rows.filter(r => r.name).length;
+    const html = `<aside class="gb-board" aria-label="La tua build"><header><b>La tua build</b><small>${filled} pezzi su ${rows.length} sul banco</small></header>
+      ${rows.map(r => { const key = r.id || r.k + r.label, landed = lastBoard[key] !== undefined && lastBoard[key] !== now[key] && r.name;
+        return `<button type="button" data-row="${r.id || r.k}" class="gb-row ${r.name ? '' : 'empty'} ${r.ex && r.name ? 'ex' : ''} ${landed ? 'landed' : ''} ${r.k === step ? 'cur' : ''}" data-step="${r.k}">
+          <span class="gb-row-ic">${r.name ? pic(r.icon) : '<i></i>'}</span><span class="gb-row-t"><small>${r.label}</small><b>${esc(r.name || 'Da montare')}</b>
+          ${r.icons?.length ? `<span class="gb-row-icons">${r.icons.slice(0, 9).map(i => pic(i)).join('')}</span>` : ''}${r.note ? `<em>${esc(r.note)}</em>` : ''}</span></button>`; }).join('')}
+      ${bondView()}
+      ${(() => { const no = goals.filter(g => g.state === 'no').slice(0, 3); return no.length ? `<div class="gb-left"><b>Ancora da sistemare</b><ul class="gd-goals">${no.map(g => goalRow(g)).join('')}</ul></div>` : S.use ? '<p class="gb-done">Copre tutto quello che hai chiesto.</p>' : ''; })()}
+      <a class="gd-skip" href="#/b?${esc(query())}">Apri nel Builder</a></aside>`;
+    lastBoard = now;
+    return html;
+  };
+  function drawBanco() {
+    fixes = [];
+    setFit();
+    const STEPS = steps(), { goals } = status(), n = STEPS.findIndex(s => s.k === step), [q, lead] = BHEAD[step], locked = !S.use, prev = STEPS[n - 1], next = STEPS[n + 1];
+    root.style.setProperty('--art', S.sub?.image ? `url("${img(S.sub.image)}")` : 'none');
+    const railIcon = { missione: S.anchor?.icon, armi: S.guns[0]?.icon, sotto: S.sub?.icon, eso: S.exo?.icon, manuf: S.relic?.icon };
+    const filled = { missione: !!S.use, armi: S.guns.length === 3, sotto: !!S.sub, eso: !!S.exo, mod: ARMOR_SLOTS.some(s => S.mods[s].length), manuf: !!S.relic, stat: S.armor.length === 5, verifica: false };
+    const pick = CHOICES[step], detail = step === 'sotto' ? subsAll() : step === 'missione' ? missioneBanco() : step === 'verifica' ? storyBanco() : VIEW[step]();
+    root.innerHTML = `<nav class="gd-rail gb-rail" aria-label="Pezzi della build">${STEPS.map((s, i) => `<button type="button" data-step="${s.k}" class="${filled[s.k] ? 'set' : ''} ${s.k === step ? 'cur' : ''}" ${s.k === step ? 'aria-current="step"' : ''} ${locked && i ? 'disabled' : ''}><i>${filled[s.k] && railIcon[s.k] ? pic(railIcon[s.k]) : i + 1}</i><span>${s.t}</span></button>`).join('')}</nav>
+      <div class="gd-grid gb-grid"><div class="gd-main"><header class="gd-head"><small>Passo ${n + 1} di ${STEPS.length} · ${BUILD_CLASSES[cls]}${S.use ? ` · ${esc(USES[S.use].label)}` : ''}${S.act ? ` · ${esc(S.act.name)}` : ''}</small><h1 tabindex="-1">${q}</h1><p>${lead}</p></header>
+        ${pick ? `<section class="gb-choices"><h2 class="gb-lab">${profile ? 'Le tue scelte migliori' : 'Le scelte migliori'}<small>${profile ? 'tra quello che possiedi' : 'accedi per vedere le tue'}</small></h2>${pick()}</section>
+          <details class="gb-more" ${open || moreOpen ? 'open' : ''}><summary>Tutte le opzioni, una per una</summary>${detail}</details>` : detail}</div>
+        ${boardView(goals)}</div>
+      <footer class="gd-foot">${prev ? `<button type="button" class="bx-ghost" data-step="${prev.k}">← ${prev.t}</button>` : '<span></span>'}
+        <span class="gd-mini">${S.sub ? pic(S.sub.icon) : ''}${S.guns.map(g => pic(g.icon)).join('')}${S.exo ? pic(S.exo.icon) : ''}</span>
+        ${next ? `<button type="button" class="bx-cta" data-step="${next.k}" ${locked ? 'disabled' : ''}>${next.t} →</button>` : `<a class="bx-cta" href="#/b?${esc(query())}">Apri nel Builder</a>`}</footer>`;
+    root.querySelector('.gd-rail .cur')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    loadShots();
+  }
+
   const root = document.createElement('div');
-  root.className = 'bx gd';
+  root.className = BANCO ? 'bx gd gb' : 'bx gd';
+  root.addEventListener('toggle', (e) => { if (e.target.matches?.('.gb-more')) moreOpen = e.target.open; }, true);
   $app.replaceChildren(root);
 
   // ---------- disegno ----------
   function draw() {
+    if (BANCO) return drawBanco();
     fixes = [];
     setFit();
     const STEPS = steps(), { goals } = status(), n = STEPS.findIndex(s => s.k === step), of = (k) => goals.filter(g => g.step === k), miss = (k) => of(k).filter(g => g.state === 'no').length;
@@ -618,6 +854,13 @@ export async function viewGuide(params, ctx) {
 
   // Dopo un cambio il fuoco e lo scorrimento restano dov'erano.
   const act = async (sel, fn) => { fn(); await changed(); if (sel) root.querySelector(sel)?.focus({ preventScroll: true }); };
+  // Passando su un legame si accendono sul banco i pezzi che lo formano.
+  const lightBond = (e) => { const b = e.target.closest?.('.gb-bond'), board = root.querySelector('.gb-board'); if (!board) return;
+    const want = b ? b.dataset.rows.split(' ') : [];
+    board.classList.toggle('bonding', !!b);
+    board.querySelectorAll('.gb-row').forEach(r => r.classList.toggle('lit', want.includes(r.dataset.row))); };
+  root.addEventListener('mouseover', lightBond); root.addEventListener('focusin', lightBond);
+  root.addEventListener('mouseleave', () => lightBond({ target: root }));
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
@@ -634,7 +877,7 @@ export async function viewGuide(params, ctx) {
     if ('regoal' in d) return act('', () => { S.targets = [...S.goal]; dropArmor(); });
     if ('upgrade' in d) return act('', () => useSet(upgrade().set));
     if ('propose' in d) return act('[data-propose]', () => { open = null; PROPOSE[step](); });
-    if (d.cls) { if (Number(d.cls) !== cls) { const q = new URLSearchParams({ passo: 'missione', c: d.cls }); if (S.use) q.set('u', S.use); if (S.needs) q.set('q', S.needs); if (S.threats) q.set('v', S.threats); if (S.at) q.set('at', S.at); location.hash = `#/b-guida?${q}`; } return; }
+    if (d.cls) { if (Number(d.cls) !== cls) { const q = new URLSearchParams({ passo: 'missione', c: d.cls }); if (S.use) q.set('u', S.use); if (S.needs) q.set('q', S.needs); if (S.threats) q.set('v', S.threats); if (S.at) q.set('at', S.at); location.hash = `${ROUTE}?${q}`; } return; }
     if (d.use) return act(`[data-use="${d.use}"]`, () => { ideas = null; S.use = d.use; S.needs = letters(S.needs, needsFor(d.use)); if (S.targets.some(Boolean)) PROPOSE.stat(); });
     if (d.need) return act(`[data-need="${d.need}"]`, () => { ideas = null; flip('needs', d.need); });
     if (d.threat) return act(`[data-threat="${d.threat}"]`, () => flip('threats', d.threat));
@@ -657,7 +900,7 @@ export async function viewGuide(params, ctx) {
       const to = S.use === 'i' ? 'd' : 'i', q = new URLSearchParams(query());
       for (const k of ['q', 'v', 'd', 'z', 'r', 't', 'tg', 'o', 'b', 'm', 'k', 'l', 'n']) q.delete(k);
       q.set('u', to); q.set('a', S.guns.filter(g => g.it).map(g => g.key).join('.'));
-      location.hash = `#/b-guida?passo=missione&${q}`;
+      location.hash = `${ROUTE}?passo=missione&${q}`;
     }
   });
   // Ricerca di un'arma per nome, anche tra quelle che non si possiedono.
