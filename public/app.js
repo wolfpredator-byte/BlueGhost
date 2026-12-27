@@ -2405,8 +2405,8 @@ async function route() {
   const { parts, params } = parseHash();
   // Cambiando un filtro nella stessa sezione l'elenco resta a schermo, attenuato, finché arriva quello nuovo.
   const samePage = parts[0] === 's' && routePath === parts.join('/') && $app.querySelector('.b-main, .wl-out');
-  // Nelle schermate del gioco (#/b-idee/…) un cambio della build lascia a schermo quella attuale finché la nuova è pronta: niente pagina di caricamento.
-  const sameGame = parts[0] === 'b-idee' && routePath === parts.join('/') && $app.querySelector(':scope > .gx');
+  // Nelle schermate del gioco (#/b e #/b-idee/…) un cambio della build lascia a schermo quella attuale finché la nuova è pronta: niente pagina di caricamento.
+  const sameGame = (parts[0] === 'b-idee' || parts[0] === 'b') &&routePath === parts.join('/') && $app.querySelector(':scope > .gx');
   routePath = parts.join('/');
   window.scrollTo(0, 0);
   document.body.classList.toggle('is-home', !parts.length || (parts[0] === 'w' && (parts[1] === 'home-prima' || isHomeIdea(parts[1]))));
@@ -2477,7 +2477,7 @@ async function dispatch(parts, params) {
   // Senza una build nell'indirizzo si parte dalla creazione guidata (builder-guida.js), che alla fine porta qui.
   if (p0 === 'b' && !params.size) return location.replace('#/b-guida');
   if (p0 === 'b-guida' || p0 === 'b-banco') { const seq = routeSeq; return viewGuide(params, { $app, api, esc, img, ITEM_TBL, sockKey, pickable, profileOrNull, ownedArmorOf, optimizeArmor, ARMOR_SLOTS, ARMOR_STATS, BUILD_CLASSES, gradeBadge, look: p0 === 'b-banco' ? 'banco' : '', stale: () => seq !== routeSeq }); }
-  if (p0 === 'b') return viewBuilder(params, 'guardiano', '#/b'); // il Builder usa la Schermata del Guardiano
+  if (p0 === 'b') return viewBuilder(params, 'personaggio', '#/b'); // il Builder usa le schermate del gioco, a partire da Personaggio
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
   if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewDotazioni(params, { $app, api, esc, img, postJson, equipFlow, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), stale: () => seq !== routeSeq }); }

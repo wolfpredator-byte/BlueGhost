@@ -16,7 +16,9 @@ const ARMOR = { helmet: 'Elmo', arms: 'Guanti', chest: 'Corazza', legs: 'Gambali
 const GLYPH = { helmet: '◓', arms: '✋', chest: '◈', legs: '▮', classItem: '≋' };
 // Campioni (stops dal server): 1 barriera, 2 sovraccarichi, 3 inarrestabili; e la capacità che li ferma, col nome del gioco.
 const CHAMP = { 1: ['Perforazione', 'campioni barriera'], 2: ['Disturbo', 'campioni sovraccarichi'], 3: ['Stordimento', 'campioni inarrestabili'] };
-const goto = (s, look) => `#/b-idee/${look}${s.query ? `?${s.query}` : ''}`;
+// Personaggio è il Builder vero e proprio (#/b); le altre schermate e le varianti restano sul loro indirizzo.
+const route = (look) => look === 'personaggio' ? '#/b' : `#/b-idee/${look}`;
+const goto = (s, look) => `${route(look)}${s.query ? `?${s.query}` : ''}`;
 const ELEMENT = { solare: '#ff8a2a', arco: '#79d3ff', vuoto: '#b689ff', stasi: '#5c8cff', telascura: '#3fd6a2', prismatico: '#ff7ccf', cinetica: '#e6e6e6' };
 
 const parts = (s) => {
@@ -69,7 +71,7 @@ export function gameShell(look, s, { esc, actions, guide, hasEquip }) {
   return `<header class="gx-bar">
       <div class="gx-who">${ic(esc, s.sub?.icon, 'gx-emb')}<span><b>${esc(s.name || s.clsName)}</b><small>${esc(s.clsName)} · ${esc(s.use || 'Builder')}${s.relic ? ` · ${esc(s.relic)}` : ''}</small></span></div>
       <span class="gx-here">${NAMES[look]}</span>
-      <nav class="gx-cls" aria-label="Classe">${Object.entries(s.classes).map(([k, l]) => `<a href="#/b-idee/${look}?c=${k}" class="${Number(k) === s.cls ? 'on' : ''}">${l}</a>`).join('')}</nav>
+      <nav class="gx-cls" aria-label="Classe">${Object.entries(s.classes).map(([k, l]) => `<a href="${route(look)}?c=${k}" class="${Number(k) === s.cls ? 'on' : ''}">${l}</a>`).join('')}</nav>
     </header>
     ${actions ? `<footer class="gx-keys" role="toolbar" aria-label="Comandi della build">
       <a class="gx-guide" href="${esc(guide)}">✦ Guidami</a>
