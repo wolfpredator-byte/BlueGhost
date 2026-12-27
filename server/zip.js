@@ -1,29 +1,31 @@
+import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
 
-// Estrae il primo file da un archivio ZIP (il manifest Bungie contiene un solo file SQLite).
-export function extractFirstEntry(buf) {
-  // Cerca l'End Of Central Directory partendo dalla fine.
-  let eocd = -1;
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-  }
-  if (eocd < 0) throw new Error('ZIP non valido: EOCD non trovato');
-  const cdOffset = buf.readUInt32LE(eocd + 16);
-  if (buf.readUInt32LE(cdOffset) !== 0x02014b50) throw new Error('ZIP non valido: central directory');
-
-  const method = buf.readUInt16LE(cdOffset + 10);
-  const compSize = buf.readUInt32LE(cdOffset + 20);
-  const nameLen = buf.readUInt16LE(cdOffset + 28);
-  const localOffset = buf.readUInt32LE(cdOffset + 42);
-  const name = buf.toString('utf8', cdOffset + 46, cdOffset + 46 + nameLen);
-
-  if (buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('ZIP non valido: local header');
-  const lName = buf.readUInt16LE(localOffset + 26);
-  const lExtra = buf.readUInt16LE(localOffset + 28);
-  const start = localOffset + 30 + lName + lExtra;
-  const data = buf.subarray(start, start + compSize);
-
-  if (method === 0) return { name, data };
-  if (method === 8) return { name, data: zlib.inflateRawSync(data) };
-  throw new Error(`Metodo di compressione ZIP non supportato: ${method}`);
+// Estrae su disco il primo file di un archivio ZIP (il manifest Bungie contiene un solo file SQLite).
+// Si legge e si scrive a pezzi: il file scompattato pesa centinaia di MB e in memoria farebbe cadere un server piccolo.
+export async function extractFirstEntry(zipPath, outPath) {
+  const fd = fs.openSync(zipPath, 'r');
+  let start, compSize, size, method;
+  try {
+    const read = (pos, len) => { const b = Buffer.alloc(len); return b.subarray(0, fs.readSync(fd, b, 0, len, pos)); };
+    const total = fs.fstatSync(fd).size;
+    // Cerca l'End Of Central Directory partendo dalla fine.
+    const tail = read(Math.max(0, total - 65557), Math.min(total, 65557));
+    let eocd = -1;
+    for (let i = tail.length - 22; i >= 0; i--) if (tail.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('ZIP non valido: EOCD non trovato');
+    const cd = read(tail.readUInt32LE(eocd + 16), 46);
+    if (cd.length < 46 || cd.readUInt32LE(0) !== 0x02014b50) throw new Error('ZIP non valido: central directory');
+    method = cd.readUInt16LE(10);
+    compSize = cd.readUInt32LE(20);
+    size = cd.readUInt32LE(24);
+    const localOffset = cd.readUInt32LE(42), local = read(localOffset, 30);
+    if (local.length < 30 || local.readUInt32LE(0) !== 0x04034b50) throw new Error('ZIP non valido: local header');
+    start = localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+  } finally { fs.closeSync(fd); }
+  if (method !== 0 && method !== 8) throw new Error(`Metodo di compressione ZIP non supportato: ${method}`);
+  const from = fs.createReadStream(zipPath, { start, end: start + compSize - 1 }), to = fs.createWriteStream(outPath);
+  await (method === 8 ? pipeline(from, zlib.createInflateRaw({ chunkSize: 256 * 1024 }), to) : pipeline(from, to));
+  if (fs.statSync(outPath).size !== size) throw new Error('ZIP non valido: file estratto incompleto');
 }

@@ -674,6 +674,7 @@ firstUpdate();
 // Roll consigliati: servono i nomi dei perk, quindi dopo il manifest.
 const refreshRolls = async () => {
   if (!store) return setTimeout(refreshRolls, 20e3).unref();
+  await warmFor('collezione'); // dopo gli indici delle pagine: insieme occuperebbero troppa memoria
   const s = store;
   try { await updateRolls(s, s.meta().version); await warmRolls(s); } catch (e) { console.log(`Roll consigliati: ${e.message}`); } // manifest cambiato nel frattempo: al prossimo giro
 };

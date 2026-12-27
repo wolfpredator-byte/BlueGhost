@@ -67,6 +67,7 @@ export class Store {
       this.keyColumn[t] = cols.includes('id') ? 'id' : 'key';
     }
     this.defCache = new Map();
+    this.maxDefs = 5000;
     this.entryCache = new Map();
     this.hasRefs = !!this.cat.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'refs'`).get();
     if (this.hasRefs) {
@@ -152,7 +153,7 @@ export class Store {
     const key = col === 'id' ? (Number(id) | 0) : String(id);
     const row = this.world.prepare(`SELECT json FROM "${tbl}" WHERE ${col} = ?`).get(key);
     const def = row ? JSON.parse(typeof row.json === 'string' ? row.json : Buffer.from(row.json).toString('utf8')) : null;
-    if (this.defCache.size > 5000) this.defCache.clear();
+    if (this.defCache.size > this.maxDefs) this.defCache.clear();
     this.defCache.set(ck, def);
     return def;
   }

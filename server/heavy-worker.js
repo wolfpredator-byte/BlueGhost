@@ -7,11 +7,12 @@ import { Store } from './db.js';
 import { GROUPS, dump } from './heavy.js';
 
 // Scompatta il manifest appena scaricato (se c'è) e ne ricava il catalogo.
-function catalog({ zipped, worldPath, catalogPath, version, roots }) {
-  if (zipped) {
+async function catalog({ zipPath, worldPath, catalogPath, version, roots }) {
+  if (zipPath) {
     parentPort.postMessage({ phase: 'extract' });
-    fs.writeFileSync(worldPath + '.tmp', extractFirstEntry(Buffer.from(zipped)).data);
+    await extractFirstEntry(zipPath, worldPath + '.tmp');
     fs.renameSync(worldPath + '.tmp', worldPath);
+    fs.rmSync(zipPath);
   }
   parentPort.postMessage({ phase: 'catalog' });
   buildCatalog(worldPath, catalogPath + '.tmp', version, roots);
@@ -22,10 +23,12 @@ function catalog({ zipped, worldPath, catalogPath, version, roots }) {
 // Calcola gli indici delle pagine lente, un gruppo alla volta, e li consegna già pronti.
 async function warm({ pointer }) {
   const store = new Store(pointer);
+  store.maxDefs = 1500; // meno definizioni in memoria: qui conta il picco, non la velocità
   for (const [group, g] of Object.entries(GROUPS)) {
     try {
       await g.run(store);
       parentPort.postMessage({ group, data: dump(store, g.keys) });
+      for (const k of g.keys) delete store[k]; // consegnati: qui non servono più
     } catch (e) { parentPort.postMessage({ group, error: e.message }); }
   }
   store.close();

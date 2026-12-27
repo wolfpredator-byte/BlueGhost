@@ -45,8 +45,11 @@ export const GROUPS = {
 
 export const dump = (store, keys) => Object.fromEntries(keys.filter(k => store[k] !== undefined).map(k => [k, store[k]]));
 
-function start(workerData, { transfer, onMessage }) {
-  const worker = new Worker(new URL('./heavy-worker.js', import.meta.url), { workerData, transferList: transfer });
+// Tetto alla memoria di un thread: senza, V8 accumula centinaia di MB prima di ripulire e un server piccolo cade.
+const LIMITS = { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 16 };
+
+function start(workerData, onMessage) {
+  const worker = new Worker(new URL('./heavy-worker.js', import.meta.url), { workerData, resourceLimits: LIMITS });
   const end = new Promise((ok, no) => {
     let done = false;
     worker.on('message', (m) => { if (m.done) done = true; else onMessage(m); });
@@ -56,11 +59,7 @@ function start(workerData, { transfer, onMessage }) {
   return { worker, end };
 }
 
-export function catalogJob({ zipped, ...rest }, onPhase) {
-  // Il file scaricato passa al thread senza copie.
-  const z = zipped && new Uint8Array(zipped.buffer, zipped.byteOffset, zipped.length);
-  return start({ job: 'catalog', zipped: z, ...rest }, { transfer: z ? [z.buffer] : [], onMessage: (m) => onPhase(m.phase) }).end;
-}
+export const catalogJob = (work, onPhase) => start({ job: 'catalog', ...work }, (m) => onPhase(m.phase)).end;
 
 let current = null; // { store, worker, waits: gruppo → { promise, ok } }
 
@@ -69,11 +68,11 @@ export function warmStore(store, log = console.log) {
   current?.worker.terminate();
   const waits = {}, t0 = Date.now();
   for (const g of Object.keys(GROUPS)) { let ok; waits[g] = { promise: new Promise(r => { ok = r; }), ok }; }
-  const { worker, end } = start({ job: 'warm', pointer: store.pointer }, { onMessage: ({ group, data, error }) => {
+  const { worker, end } = start({ job: 'warm', pointer: store.pointer }, ({ group, data, error }) => {
     if (error) log(`Preparazione di ${group} non riuscita: ${error}`);
     else if (current?.store === store) for (const [k, v] of Object.entries(data)) store[k] ??= v;
     waits[group].ok();
-  } });
+  });
   current = { store, worker, waits };
   end.then(() => log(`Pagine pronte in ${((Date.now() - t0) / 1000).toFixed(1)} s`), (e) => { if (current?.worker === worker) log(`Preparazione delle pagine interrotta: ${e.message}`); })
     .finally(() => Object.values(waits).forEach(w => w.ok())); // se qualcosa va storto si calcola al momento, come prima

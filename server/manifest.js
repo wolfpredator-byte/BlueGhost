@@ -251,17 +251,19 @@ export function buildCatalog(worldPath, catalogPath, version, roots) {
  * della lingua configurata e ricostruisce il catalogo.
  * Restituisce il puntatore ai file correnti.
  */
-// Legge una risposta a pezzi, riferendo quanti byte sono arrivati su quanti attesi.
-async function readWithProgress(res, onProgress) {
+// Salva una risposta su disco a pezzi, riferendo quanti byte sono arrivati su quanti attesi.
+async function saveWithProgress(res, file, onProgress) {
   const total = Number(res.headers.get('content-length')) || 0;
-  const chunks = [];
+  const out = await fs.promises.open(file, 'w');
   let got = 0;
-  for await (const chunk of res.body) {
-    chunks.push(chunk);
-    got += chunk.length;
-    onProgress(got, total);
-  }
-  return Buffer.concat(chunks);
+  try {
+    for await (const chunk of res.body) {
+      await out.writeFile(chunk);
+      got += chunk.length;
+      onProgress(got, total);
+    }
+  } finally { await out.close(); }
+  return got;
 }
 
 // onPhase(fase, dettagli) racconta a che punto è l'aggiornamento: check, download, extract, catalog.
@@ -289,20 +291,21 @@ export async function ensureManifest({ force = false, rebuild = false, log = con
     : fs.existsSync(base('world')) ? base('world') : null;
   const catalogPath = fresh(base('catalog'));
 
-  let zipped = null;
+  let zipPath = null;
   if (force || !worldPath) {
     worldPath = fresh(base('world'));
     log(`Scarico il manifest ${remote.version} (${config.locale})…`);
     onPhase('download', { got: 0, total: 0 });
     const res = await bungieFetch(worldUrl);
-    zipped = await readWithProgress(res, (got, total) => onPhase('download', { got, total }));
-    log(`  scaricati ${(zipped.length / 1e6).toFixed(1)} MB, estraggo…`);
+    zipPath = worldPath + '.zip';
+    const size = await saveWithProgress(res, zipPath, (got, total) => onPhase('download', { got, total }));
+    log(`  scaricati ${(size / 1e6).toFixed(1)} MB, estraggo…`);
   }
 
   log('Costruisco il catalogo…');
   const t0 = Date.now();
   // In un thread a parte: dura parecchi secondi e il sito intanto deve rispondere.
-  await catalogJob({ zipped, worldPath, catalogPath, version: remote.version, roots: await getRoots() }, onPhase);
+  await catalogJob({ zipPath, worldPath, catalogPath, version: remote.version, roots: await getRoots() }, onPhase);
   log(`  catalogo pronto in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   const pointer = { version: remote.version, locale: config.locale, worldUrl, world: worldPath, catalog: catalogPath, updatedAt: new Date().toISOString() };
