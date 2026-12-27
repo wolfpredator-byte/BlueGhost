@@ -13,7 +13,7 @@ export function fromQuery(b) {
   return {
     cls: Number(q.get('c')), sub: q.get('s') || '', plugs, ids: b.items?.length ? b.items : (q.get('a') || '').split('.').filter(Boolean),
     request: {
-      mods: (q.get('m') || '').split('.').filter(Boolean).map(Number),
+      mods: (q.get('m') || '').split('.').filter(Boolean).map(Number).filter(n => n >= 0 && n < 6), // x = pezzo senza mod da +10
       armorMods: Object.fromEntries(Object.entries(perSlot('d', '-')).map(([s, v]) => [s, v.split('.').filter(Boolean)])),
       tuning: Object.fromEntries(Object.entries(perSlot('k', '.')).filter(([, v]) => v && v !== '0')),
       guns: parts('g').map(([hash, ps]) => ({ hash, perks: (ps || '').split('.').filter(Boolean) })),
