@@ -12,14 +12,15 @@ const rank = (g) => { const i = GRADES.indexOf(g); return i < 0 ? 99 : i; };
 const worth = (g) => rank(g) <= rank('A');
 
 // Le offerte dei venditori lette come se fossero oggetti nel deposito: così hanno voto, livello e statistiche come i pezzi veri.
-function offers(store, v) {
+// all: anche quello che questo account non può comprare (per le vetrine pubbliche).
+export function offers(store, v, all = false) {
   const items = [], parts = { instances: {}, sockets: {}, stats: {}, reusablePlugs: {} }, info = new Map();
   for (const [h, s] of Object.entries(v.sales?.data || {})) {
     if (!v.items[h]) continue;
     for (const [index, sale] of Object.entries(s.saleItems || {})) {
       const d = store.getDef(ITEM, sale.itemHash);
       // Oltre a "manca lo spazio" (1) e "mancano i materiali" (2), gli altri stati vogliono dire che non si può comprare.
-      if (![2, 3].includes(d?.itemType) || (sale.saleStatus & ~3) || !v.items[h].sockets?.data?.[index]) continue;
+      if (![2, 3].includes(d?.itemType) || (!all && sale.saleStatus & ~3) || !v.items[h].sockets?.data?.[index]) continue;
       const id = `${h}-${index}`;
       items.push({ itemHash: sale.itemHash, itemInstanceId: id, quantity: 1, bucketHash: BUCKETS.vault, state: 0 });
       for (const k of Object.keys(parts)) { const x = v.items[h][k]?.data?.[index]; if (x) parts[k][id] = x; }

@@ -124,6 +124,8 @@ Railway pubblica da solo ogni modifica che arriva in `main`.
   rientrare. In `/api/status` la voce `sessions` deve valere `volume`. Non montarlo in `/app/data`: il manifest occupa circa 500 MB (il doppio durante gli aggiornamenti) e si riscarica da solo.
 - **Variabili**: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `BUNGIE_CLIENT_SECRET`, `PUBLIC_URL` (solo con un dominio proprio) e `SESSION_SECRET` (un testo lungo a caso; cambiandolo tutti
   devono rientrare). `HTTPS` e `DEMO_PROFILE` non servono; `COMPENDIUM` va lasciato spento finché manca il permesso dell'autore.
+- **Negozi per tutti**: `SITE_OWNER` con il proprio nome Bungie (`Nome#1234`), poi si apre `/auth/negozi` una volta e si accede. È un accesso del sito,
+  separato da quello personale: sta cifrato in `shops.enc`, sul volume, e uscire dal sito non lo tocca. In locale `SITE_OWNER` non serve. Mai mettere token nei file del repository.
 - **App Bungie**: l'indirizzo di ritorno è `https://<dominio>/auth/callback`.
 
 ## Accesso con Bungie

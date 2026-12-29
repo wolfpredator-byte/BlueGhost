@@ -46,6 +46,24 @@ const itemOut = (store, h) => {
     watermark: it.iconWatermark || null, sunset: /perdut[oa] nel tempo/i.test(it.displayProperties.name) };
 };
 
+// What drops in an activity, by its name without the difficulty.
+export function activityLoot(store, base) {
+  // Loot: one entry per name, the current version over the sunset one; exotics first, then weapons, armour, the rest.
+  const byName = new Map();
+  const idx = lootIndex(store), low = base.toLowerCase(); // il manifest scrive anche "Trono Infranto" senza articolo
+  for (const h of idx.get(low) || idx.get(low.replace(/^(il|lo|la|i|gli|le) |^l['’]/, '')) || []) {
+    const it = itemOut(store, h);
+    if (!it) continue;
+    const key = it.name.replace(/\s*\(perdut[oa] nel tempo\)/i, '').toLowerCase();
+    const had = byName.get(key);
+    if (!had || (had.sunset && !it.sunset)) byName.set(key, it);
+  }
+  const loot = [...byName.values()];
+  const rank = (i) => (i.tier === 6 ? 0 : i.itemType === 3 ? 1 : i.itemType === 2 ? 2 : 3);
+  loot.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'it'));
+  return loot;
+}
+
 export function activityPage(store, hash) {
   const def = store.getDef(ACT, hash);
   if (!def?.displayProperties?.name) return null;
@@ -93,18 +111,7 @@ export function activityPage(store, hash) {
       rewards: (c.dummyRewards || []).map(r => itemOut(store, r.itemHash)).filter(Boolean) };
   }).filter(Boolean);
 
-  // Loot: one entry per name, the current version over the sunset one; exotics first, then weapons, armour, the rest.
-  const byName = new Map();
-  for (const h of lootIndex(store).get(base.toLowerCase()) || []) {
-    const it = itemOut(store, h);
-    if (!it) continue;
-    const key = it.name.replace(/\s*\(perdut[oa] nel tempo\)/i, '').toLowerCase();
-    const had = byName.get(key);
-    if (!had || (had.sunset && !it.sunset)) byName.set(key, it);
-  }
-  const loot = [...byName.values()];
-  const rank = (i) => (i.tier === 6 ? 0 : i.itemType === 3 ? 1 : i.itemType === 2 ? 2 : 3);
-  loot.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'it'));
+  const loot = activityLoot(store, base);
 
   const catHash = triumphCats(store).get(base.toLowerCase());
   const cat = catHash ? store.node(catHash) : null;
