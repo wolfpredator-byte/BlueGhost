@@ -74,6 +74,7 @@ small { font-size: .8em; }
 .search .search-key { flex: none; transition: opacity .2s; }
 .search:focus-within .search-key { opacity: 0; }
 @media (max-width: 1100px) { .topbar { gap: 18px; } .search .search-key { display: none; } }
+@media (min-width: 861px) and (max-width: 1100px) { .brand span { display: none; } .nav-t { padding: 0 9px; } } /* cinque gruppi: resta il solo simbolo */
 .tb-compact .search { position: absolute; top: 10px; left: 50%; translate: -50% 0; width: min(560px, calc(100vw - 32px));
   background: rgba(13, 20, 31, .9); backdrop-filter: blur(14px); border-color: rgba(111, 195, 255, .35);
   box-shadow: 0 16px 40px -10px rgba(0, 0, 0, .75), 0 0 24px -6px rgba(25, 155, 245, .35); }
@@ -579,6 +580,7 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 }
 @media (max-width: 420px) {
   .nav-t { gap: 5px; padding: 0 5px; font-size: 13px; }
+  .nav-chev { display: none; }
   .nav-t::after { left: 5px; right: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {

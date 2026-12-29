@@ -1,9 +1,9 @@
 import { fusione, wireFusion } from './home-fusion.js';
-// Proposte per la home, ognuna parte da una domanda diversa. L'hero è lo stesso della home attuale.
+// Dati e pezzi comuni della home, più le vecchie proposte tenute per confronto.
 //   #/w/home-palco      cosa gioco: le incursioni della settimana riempiono lo schermo
 //   #/w/home-direttore  cosa esploro: le sezioni sono pianeti, grandi quanto quello che contengono
 //   #/w/home-scadenze   cosa scade: tutto in ordine di urgenza
-//   #/ (home-fusione)   la home: le tre insieme, in una scena continua (home-fusion.js)
+//   #/ (home-fusione)   la home vera (home-fusion.js)
 const VIEWS = { 'home-fusione': fusione, 'home-palco': palco, 'home-direttore': direttore, 'home-scadenze': scadenze };
 export const isHomeIdea = (v) => v in VIEWS;
 
@@ -33,19 +33,21 @@ const EXTRA = { sfide: PGCR('raid_gateways'), builder: SHOT('2966741808'), siner
 export async function viewHomeIdea(id, ctx) {
   const { api, $app, stale } = ctx;
   let charId = '';
-  const [S, status, exo, t, logged] = await Promise.all([
+  const home = id === 'home-fusione';
+  const [S, status, exo, t, logged, news] = await Promise.all([
     ctx.sections(), api('status'),
-    api('section/armi?tab=armi&tier=6').catch(() => ({ total: 0, rows: [] })),
+    home ? null : api('section/armi?tab=armi&tier=6').catch(() => ({ total: 0, rows: [] })),
     api('today').catch(() => ({})), ctx.logged(),
+    home ? api('notizie').catch(() => []) : null,
   ]);
   const draw = async () => {
-    const mine = logged ? await api(`me/today${charId ? `?c=${encodeURIComponent(charId)}` : ''}`).catch(() => null) : null;
+    const mine = logged && id !== 'home-fusione' ? /* la home è uguale per tutti */ await api(`me/today${charId ? `?c=${encodeURIComponent(charId)}` : ''}`).catch(() => null) : null;
     if (stale()) return;
     const me = mine?.character ? mine : null, raids = t.raids || [];
-    const d = { ...ctx, S, status, exo, t, me, logged, main: raids.filter(r => r.featured), rest: raids.filter(r => !r.featured),
+    const d = { ...ctx, S, status, exo, t, me, logged, news, main: raids.filter(r => r.featured), rest: raids.filter(r => !r.featured),
       count: (p) => S.counts[p.id] ?? null, week: (r) => me?.weekly[r.milestone] };
     const y = window.scrollY;
-    $app.innerHTML = `${ctx.gradient}<div class="hi${id === 'home-fusione' ? ' hf' : ''}">${ctx.hero(status)}${VIEWS[id](d)}${ending(d)}</div>`;
+    $app.innerHTML = `${ctx.gradient}<div class="hi${id === 'home-fusione' ? ' hf' : ''}">${ctx.hero(status)}${VIEWS[id](d)}${id === 'home-fusione' ? '' : ending(d)}</div>`;
     window.scrollTo(0, y);
     $app.querySelectorAll('[data-char]').forEach(b => { b.onclick = () => { charId = b.dataset.char; draw(); }; });
     $app.querySelectorAll('[data-find]').forEach(b => { b.onclick = ctx.focusSearch; });

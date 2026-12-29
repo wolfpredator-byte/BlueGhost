@@ -18,6 +18,10 @@ import { liveState, decide } from './live.js';
 import { advice } from './advice.js';
 import { junkState, changeMarks, planLocks, runLocks } from './junk.js';
 import { publicToday, personalToday } from './today.js';
+import { eventsPage } from './events.js';
+import { news } from './news.js';
+import { vendorList } from './vendors.js';
+import { publicShops, refreshShops, linkShops, unlinkShops, isOwner } from './shops.js';
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { loadoutsView, loadoutsAction, adoptBuilds } from './loadouts.js';
 import { briefList, activityBrief } from './activity-brief.js';
@@ -34,7 +38,7 @@ import { loreArchive, loreEntry } from './lore-archive.js';
 import { loreCategories } from './lore-categories.js';
 import { triumphPage, triumphNode, triumphHome } from './triumph.js';
 import { collectionNode, unlockedSet } from './collections.js';
-import { activityPage } from './activity.js';
+import { activityPage, activityLoot } from './activity.js';
 import { activityHub, activityWeek, activityMode, activitySearch } from './activity-hub.js';
 import { loreTimeline } from './lore-timeline.js';
 
@@ -457,6 +461,29 @@ async function api(req, res, url) {
     case 'lookup': return send(res, 200, store.lookup(parts[1]));
     case 'sections': return send(res, 200, store.sections());
     case 'today': return send(res, 200, await publicToday(store));
+    case 'notizie': return send(res, 200, await news());
+    case 'eventi': return send(res, 200, eventsPage(store));
+    // Rotazioni: incursioni e segrete delle prossime settimane con quello che danno, più le attività di adesso lette dal sito.
+    case 'rotazioni': {
+      const t = await publicToday(store), names = new Set([...t.raids, ...t.rotation.flatMap(w => [...w.raids, ...w.dungeons])].map(a => a.name));
+      await refreshShops(store);
+      const { offer, demo } = publicShops(store, { demo: !!config.demoProfile && isLocal(req) });
+      return send(res, 200, { resets: t.resets, raids: t.raids, rotation: t.rotation, offer, demo, error: t.error,
+        loot: Object.fromEntries([...names].map(n => [n, activityLoot(store, n).filter(i => !i.sunset).map(({ id, name, icon, type, itemType, tier }) => ({ id, name, icon, type, itemType, tier }))])) });
+    }
+    // Negozi per tutti (shops.js). Lo stato del collegamento lo vede solo il proprietario.
+    case 'negozi': {
+      const session = sessionOf(req), owner = config.loginEnabled && isOwner(session, canEditMaps(req));
+      if (req.method === 'POST' && parts[1] === 'scollega') {
+        let origin = '';
+        try { origin = new URL(req.headers.origin).host; } catch { /* assente */ }
+        if (!owner || origin !== req.headers.host) return send(res, 403, { error: 'Solo il proprietario del sito può scollegare i negozi' });
+        unlinkShops();
+      }
+      await refreshShops(store);
+      const { offer, ...data } = publicShops(store, { owner, demo: !!config.demoProfile && isLocal(req) });
+      return send(res, 200, q.tutti ? { ...data, places: vendorList(store) } : { ...data, stock: undefined });
+    }
     case 'maps': {
       if (!parts[1]) return send(res, 200, mapList(store));
       if (parts[2] === 'points' && req.method === 'POST') {
@@ -628,7 +655,12 @@ async function handler(req, res) {
       if (!config.loginEnabled) return send(res, 503, { error: 'Accesso con Bungie non configurato (BUNGIE_API_KEY e BUNGIE_CLIENT_ID nel .env)' });
       return loginRedirect(req, res);
     }
-    if (url.pathname === '/auth/callback') return await loginCallback(req, res, url);
+    // Accesso del sito per i negozi: separato da quello delle persone. Chi non è il proprietario viene respinto al ritorno da Bungie.
+    if (url.pathname === '/auth/negozi') {
+      if (!config.loginEnabled || (!config.siteOwner && !canEditMaps(req))) return send(res, 403, { error: 'I negozi si collegano dal computer del sito, oppure impostando SITE_OWNER' });
+      return loginRedirect(req, res, '', true);
+    }
+    if (url.pathname === '/auth/callback') return await loginCallback(req, res, url, (s) => { const e = linkShops(s, canEditMaps(req)); if (!e) refreshShops(store); return e; });
     if (isRemotePath(url.pathname)) return await remote(req, res, url, callRemote);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (url.pathname.startsWith('/maps/')) serveMap(res, url.pathname);
@@ -649,6 +681,7 @@ server.listen(config.port, () => console.log(`BlueGhost su ${config.https ? 'htt
 ensureMcpKey();
 setInterval(() => { cleanSessions(); cleanGrants(); }, 3600e3).unref();
 setInterval(cleanRemote, 60e3).unref();
+setInterval(() => refreshShops(store), 60e3).unref(); // legge solo dopo un reset, o ogni sei ore
 const sessionStorage = checkStorage();
 
 // Descrizioni della community (Clarity): all'avvio e poi insieme ai controlli del manifest.

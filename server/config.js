@@ -34,6 +34,8 @@ export const config = {
   clientId: process.env.BUNGIE_CLIENT_ID || '',
   clientSecret: process.env.BUNGIE_CLIENT_SECRET || '',
   // Segreto con cui si cifrano le sessioni salvate. Se manca si usa BUNGIE_CLIENT_SECRET; cambiandolo tutti devono rientrare.
+  // Nome Bungie (Nome#1234) o numero dell'account Destiny di chi può collegare i negozi (server/shops.js). Vuoto: solo dal computer del sito.
+  siteOwner: (process.env.SITE_OWNER || '').trim(),
   sessionSecret: process.env.SESSION_SECRET || '',
   // HTTPS (HTTPS=1): Bungie accetta solo indirizzi di ritorno https. Il certificato si crea con npm run cert.
   httpsKey: process.env.HTTPS_KEY || path.join(root, 'data', 'certs', 'localhost-key.pem'),

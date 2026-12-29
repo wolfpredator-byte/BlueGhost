@@ -10,6 +10,7 @@ const TOKEN = 'https://www.bungie.net/platform/app/oauth/token/';
 const COOKIE = 'bg_sid';
 const STATE_COOKIE = 'bg_state';
 const NEXT_COOKIE = 'bg_next'; // dove tornare dopo l'accesso: solo la pagina di consenso per Claude
+const SITE_COOKIE = 'bg_site'; // questo accesso è quello del sito per i negozi (shops.js), non di una persona
 const SESSION_DAYS = 30;
 
 export function parseCookies(req) {
@@ -39,11 +40,11 @@ const nextOf = (req) => {
 export const sessionOfAccount = (id) => allSessions().filter(s => s.membership?.membershipId === id).at(-1) || null;
 
 // 1. Il browser va su Bungie con uno "state" casuale, che torna indietro e si confronta col cookie (contro le richieste false).
-export function loginRedirect(req, res, next = '') {
+export function loginRedirect(req, res, next = '', site = false) {
   const state = crypto.randomBytes(16).toString('hex');
   res.writeHead(302, {
     Location: `${AUTHORIZE}?client_id=${encodeURIComponent(config.clientId)}&response_type=code&state=${state}`,
-    'Set-Cookie': [cookie(req, STATE_COOKIE, state, 600), cookie(req, NEXT_COOKIE, Buffer.from(next).toString('base64url'), next ? 600 : 0)],
+    'Set-Cookie': [cookie(req, STATE_COOKIE, state, 600), cookie(req, NEXT_COOKIE, Buffer.from(next).toString('base64url'), next ? 600 : 0), cookie(req, SITE_COOKIE, site ? '1' : '', site ? 600 : 0)],
   });
   res.end();
 }
@@ -69,10 +70,10 @@ async function tokenRequest(params) {
 // Rinnovo del token: uno solo alla volta per sessione, perché Bungie può cambiare anche il token di rinnovo.
 function renew(session) {
   session.renewing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh })
-    .then(t => { Object.assign(session, t); saveSessions(); })
+    .then(t => { Object.assign(session, t); (session.save || saveSessions)(); })
     .catch(e => {
       if (!e.rejected) throw e;
-      endSession(session);
+      session.drop ? session.drop() : endSession(session);
       throw Object.assign(new Error('Sessione scaduta: accedi di nuovo'), { status: 401 });
     })
     .finally(() => { session.renewing = null; });
@@ -104,10 +105,12 @@ function pickMembership(r) {
 }
 
 // 2. Bungie torna con ?code&state: si scambia il codice con i token e si crea la sessione.
-export async function loginCallback(req, res, url) {
+// onSite: cosa fare con l'accesso del sito. Restituisce l'errore, o niente se è andato bene.
+export async function loginCallback(req, res, url, onSite) {
+  const site = parseCookies(req)[SITE_COOKIE] === '1';
   const state = parseCookies(req)[STATE_COOKIE];
   const fail = (msg) => {
-    res.writeHead(302, { Location: `/#/accesso?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': [cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
+    res.writeHead(302, { Location: `/#/${site ? 'negozi' : 'accesso'}?errore=${encodeURIComponent(msg)}`, 'Set-Cookie': [cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0), cookie(req, SITE_COOKIE, '', 0)] });
     res.end();
   };
   if (!state || state !== url.searchParams.get('state')) return fail('Richiesta di accesso non valida o scaduta: riprova.');
@@ -125,6 +128,13 @@ export async function loginCallback(req, res, url) {
     session.memberships = (r.destinyMemberships || []).map(m => ({ type: m.membershipType, id: m.membershipId, name: m.displayName }));
     session.membership = pickMembership(r);
     if (!session.membership) return fail('Nessun account Destiny 2 collegato a questo account Bungie.');
+    // L'accesso del sito non apre nessuna sessione: chi è già entrato resta com'era.
+    if (site) {
+      const error = onSite(session);
+      if (error) return fail(error);
+      res.writeHead(302, { Location: '/#/venditori', 'Set-Cookie': [cookie(req, STATE_COOKIE, '', 0), cookie(req, SITE_COOKIE, '', 0)] });
+      return res.end();
+    }
     const sid = addSession(session, SESSION_DAYS);
     res.writeHead(302, { Location: nextOf(req), 'Set-Cookie': [cookie(req, COOKIE, sid, SESSION_DAYS * 86400), cookie(req, STATE_COOKIE, '', 0), cookie(req, NEXT_COOKIE, '', 0)] });
     res.end();

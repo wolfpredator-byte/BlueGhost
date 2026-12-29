@@ -25,6 +25,8 @@ import { viewTriumph, viewTriumphHome, viewTriumphNode } from './triumph.js';
 import { viewActivity } from './activity.js';
 import { viewActivities } from './activities.js';
 import { gradeBadge } from './roll-grade.js';
+import { viewMarket } from './market.js';
+import { viewRotations, viewEvents } from './now-pages.js';
 import { USES, NEEDS, THREATS, SETS, SOURCE, ARTIFACT_USE, ART_SLOTS, needsFor, goals, reviewBuild, suggestMods, artFits, rolesOf, ROLE_LABEL, idlePerk } from './build-rules.js';
 import { ARMOR_SLOTS, STAT_MOD_COST, ARMOR_ENERGY, optimizeArmor } from './armor-optimizer.js';
 import { createUpgradeWatch } from './upgrade-watch.js';
@@ -2481,6 +2483,11 @@ async function dispatch(parts, params) {
   if (p0 === 'b-idee' && BUILDER_LOOKS.includes(p1)) return viewBuilder(params, p1);
   // Dotazioni: slot del gioco e dotazioni salvate sull'account (loadouts.js).
   if (p0 === 'dotazioni' || p0 === 'loadout') { const seq = routeSeq; return viewDotazioni(params, { $app, api, esc, img, postJson, equipFlow, localBuilds: savedBuilds, clearLocal: () => localStorage.removeItem(SAVED_KEY), stale: () => seq !== routeSeq }); }
+  // Adesso: rotazioni, eventi e venditori, aperti a tutti.
+  if (['rotazioni', 'eventi', 'venditori', 'negozi'].includes(p0)) {
+    const seq = routeSeq, ctx = { $app, api, esc, img, until, whenIt, priceOf, rollLink, defLink, ITEM_TBL, CLASSES, stale: () => seq !== routeSeq };
+    return p0 === 'rotazioni' ? viewRotations(ctx) : p0 === 'eventi' ? viewEvents(ctx) : viewMarket(params, ctx);
+  }
   if (p0 === 'sfide') return challenges.view(p1);
   if (p0 === 'mappe-idee') return maps.view(p2, p1);
   if (p0 === 'mappe') return maps.view(p1);

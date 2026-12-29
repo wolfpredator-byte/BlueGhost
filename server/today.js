@@ -4,6 +4,7 @@
 import { config } from './config.js';
 import { bungie } from './auth.js';
 import { buildPlayer, isPerkPlug } from './player.js';
+import { rotation } from './rotation.js';
 
 const ITEM = 'DestinyInventoryItemDefinition';
 const XUR = 2190858386;
@@ -29,7 +30,7 @@ export function resets(now = Date.now()) {
   };
 }
 
-async function publicGet(urlPath) {
+export async function publicGet(urlPath) {
   const res = await fetch(config.bungieBase + '/Platform' + urlPath, { headers: { 'X-API-Key': config.apiKey }, signal: AbortSignal.timeout(15e3) });
   const body = await res.json().catch(() => ({}));
   if (body.ErrorCode !== 1) throw new Error(body.ErrorCode === 5 ? 'API di Bungie in manutenzione' : body.Message || `Bungie HTTP ${res.status}`);
@@ -93,11 +94,12 @@ function xurStock(store, vendors) {
 
 export async function publicToday(store) {
   const r = resets();
-  const out = { resets: r, raids: [], xur: { here: r.xurHere, change: r.xurChange, items: [] }, error: null };
+  const out = { resets: r, raids: [], rotation: [], xur: { here: r.xurHere, change: r.xurChange, items: [] }, error: null };
   if (!config.apiKey) return { ...out, error: 'Le rotazioni richiedono una chiave API di Bungie (BUNGIE_API_KEY nel .env).' };
   try {
     const raw = await publicRaw();
     out.raids = raids(store, raw.milestones);
+    out.rotation = rotation(store, out.raids, r.weekly);
     if (r.xurHere) out.xur.items = xurStock(store, raw.vendors);
     out.updated = new Date(raw.at).toISOString();
   } catch (e) { out.error = `Rotazioni non disponibili: ${e.message}`; }
