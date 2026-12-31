@@ -722,3 +722,6 @@ button.plug { width: 100%; text-align: left; background: none; border: 1px solid
 .rg-S { --rg: #ffd35c; } .rg-A { --rg: #7fd6a2; } .rg-B { --rg: #74c0f5; } .rg-C { --rg: #b9c4d3; } .rg-D { --rg: #d9a66b; } .rg-E { --rg: #e08a6d; } .rg-F { --rg: #e56b6b; }
 
 .kw-when { display: block; color: var(--text, inherit); }
+.kw-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; max-width: 100%; }
+.kw-line .kw-when { font-size: 13px; line-height: 1.35; }
+.kw-line:has(.kw-when) { flex-basis: 100%; }

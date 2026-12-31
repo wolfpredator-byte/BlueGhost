@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { SECTIONS, TREES, sectionForItem } from './sections.js';
 import { KEYWORDS } from './keywords.js';
-import { MARKED } from '../public/keyword-marks.js';
+import { MARKED, sayWhen } from '../public/keyword-marks.js';
 import { buildMarks, keywordText } from './marks.js';
 import { clarityVersion } from './clarity.js';
 import { englishExact, englishPartial, englishName } from './english.js';
@@ -378,7 +378,7 @@ export class Store {
       by.get(k.id).roles.push(r.role);
     }
     const marks = this._markSet().byId.get(String(id)) || [];
-    const seen = new Map();
+    const seen = new Map(), said = new Map();
     if (full) for (const kw of MARKED) by.set(kw, { ...pick(kw), marked: true });
     for (const r of marks) {
       if (r.stato !== 'confermato') continue;
@@ -388,9 +388,10 @@ export class Store {
       if (!k.roles.includes(r.ruolo)) k.roles.push(r.ruolo);
       (k.proof ||= {})[r.ruolo] ||= { text: r.prova, src: r.fonte };
       // Se lo stesso ruolo viene da più perk, basta che uno sia senza condizioni.
-      const w = seen.get(r.parola + r.ruolo); seen.set(r.parola + r.ruolo, !w ? r.serve || [] : w.length && r.serve?.length ? w : []);
+      const w = seen.get(r.parola + r.ruolo), t = sayWhen(r.serve, r.condizione), was = said.get(r.parola + r.ruolo);
+      said.set(r.parola + r.ruolo, was === undefined || was === t ? t : w.length && r.serve?.length ? was : ''); seen.set(r.parola + r.ruolo, !w ? r.serve || [] : w.length && r.serve?.length ? w : []);
     }
-    for (const k of by.values()) for (const r of k.roles) { const need = seen.get(k.id + r); if (need?.length) (k.when ||= {})[r] = need; }
+    for (const k of by.values()) for (const r of k.roles) { const need = seen.get(k.id + r); if (need?.length) (k.when ||= {})[r] = need; const t = !full && said.get(k.id + r); if (t) (k.cond ||= {})[r] = t; }
     return [...by.values()];
   }
 
@@ -400,7 +401,7 @@ export class Store {
     for (const s of def.sockets?.socketEntries || []) for (const p of this.getDef('DestinyPlugSetDefinition', s.randomizedPlugSetHash)?.reusablePlugItems || []) for (const k of this.keywordsFor(p.plugItemHash >>> 0)) {
       if (!by.has(k.id)) by.set(k.id, { id: k.id, label: k.label, element: k.element, roles: [], possible: true, via: [] });
       const o = by.get(k.id), name = this.entry(ITEM_TBL, p.plugItemHash >>> 0)?.name;
-      for (const r of k.roles) if (!o.roles.includes(r)) o.roles.push(r);
+      for (const r of k.roles) { const t = k.cond?.[r] || ''; o.cond ||= {}; o.cond[r] = !o.roles.includes(r) || o.cond[r] === t ? t : ''; if (!o.roles.includes(r)) o.roles.push(r); } // la condizione resta solo se è la stessa per tutti i perk
       if (name && !o.via.includes(name)) o.via.push(name);
     }
     return [...by.values()];

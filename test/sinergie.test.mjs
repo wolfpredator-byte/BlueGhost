@@ -223,7 +223,7 @@ test('I ruoli si sommano: chi crea una parola può anche sfruttarla', { skip }, 
 });
 test('Nessuna correzione toglie un ruolo letto nel testo del gioco, tranne quelle decise a mano', { skip }, async () => {
   const { MANUAL } = await import('../server/marks.js'), { readGame } = await import('../public/keyword-marks.js');
-  const known = new Set(['Tempesta reboante (migliorata)', 'Lama dell\'Azione', 'Tempesta reboante', 'Fattore zero', 'Vedimi, sentimi', 'Evoluzione', 'Lampo d\'ispirazione', 'Un pizzico di Luce',
+  const known = new Set(['Telaio di supporto', 'Tempesta reboante (migliorata)', 'Lama dell\'Azione', 'Tempesta reboante', 'Fattore zero', 'Vedimi, sentimi', 'Evoluzione', 'Lampo d\'ispirazione', 'Un pizzico di Luce',
     'Decostruzione', 'Spaccatura', 'Armamenti d\'assedio Häkke', 'Colpo caricato', 'Pistola d\'oro - Tiratore', 'Pistola d\'oro - Colpo mortale']), lost = new Set();
   for (const m of MANUAL) for (const g of readGame(m.parola, store.keywordText(m.perk_id))) if (g.ruolo !== 'dubbio' && !roles(m.perk_id, m.parola).split('+').includes(g.ruolo)) lost.add(m.nome);
   assert.deepEqual([...lost].filter(n => !known.has(n)), []);
@@ -271,7 +271,7 @@ test('Versione base e migliorata: stessi ruoli e stesse condizioni, salvo differ
   const at = new Map(); for (const kw of MARKED) for (const m of store.marks(kw)) { const k = `${m.perk_id}|${kw}`; at.set(k, [...(at.get(k) || []), `${m.ruolo}/${m.stato} ${m.serve.map(n => JSON.stringify(n)).sort().join()}`].sort()); }
   for (const [name, l] of by) for (const plus of l.filter(r => / migliorat[ao]$/.test(r.t))) for (const base of l.filter(r => !/ migliorat[ao]$/.test(r.t))) { pairs++;
     for (const kw of MARKED) { const a = at.get(`${base.id}|${kw}`), b = at.get(`${plus.id}|${kw}`); if (!a && !b || JSON.stringify(a) === JSON.stringify(b)) continue;
-      const say = (r) => readGame(kw, store.keywordText(r.id)).map(g => g.ruolo).sort().join('+'); assert.notEqual(say(base), say(plus), `${name} (${kw}): base ${base.id} ${a} · migliorata ${plus.id} ${b}`); } }
+      const say = (r) => readGame(kw, store.getDef('DestinyInventoryItemDefinition', r.id)?.displayProperties?.description || '').map(g => g.ruolo).sort().join('+'); assert.notEqual(say(base), say(plus), `${name} (${kw}): base ${base.id} ${a} · migliorata ${plus.id} ${b}`); } }
   assert.ok(pairs > 100, String(pairs));
 });
 test('Decisioni definitive: Colpo rapido sfrutta Indebolimento, gli altri dubbi sono "niente"', { skip }, () => {
@@ -296,4 +296,34 @@ test('Duellante trascendente: genera e sfrutta Trascendenza, solo con la sottocl
 });
 test('"Shattering a Stasis Crystal": Rompighiaccio, Rubabrina e Raccolto in tributo sfruttano Frantumare e Cristallo di stasi', { skip }, () => {
   for (const id of [2848175214, 1955165503, 2617553311, 3782773412]) for (const kw of ['frantumare', 'cristallo']) { assert.equal(roles(id, kw), 'sfrutta', `${id} ${kw}`); assert.ok(rows(id, kw).every(m => m.stato === 'confermato')); }
+});
+
+const OWN = { ristoro: /Ristoro/, amplificazione: /Amplificazione/, 'protezione-aggiuntiva': /protezione aggiuntiva/, 'armatura-gelo': /Armatura di gelo/, sbrogliamento: /sbrogliant/ };
+test('Telaio di supporto: ogni versione ha solo le parole del proprio testo', { skip }, () => {
+  for (const id of named('Telaio di supporto')) { const text = store.getDef('DestinyInventoryItemDefinition', id).displayProperties.description;
+    for (const [kw, re] of Object.entries(OWN)) assert.equal(roles(id, kw), re.test(text) ? 'genera' : '', `${id} ${kw}`); }
+  assert.deepEqual(store.keywordsFor(2799967529).filter(k => k.roles.length).map(k => k.id).sort(), ['armatura-gelo', 'cura']);
+});
+test('Perk con lo stesso nome e testi diversi: nessuno prende la parola di un\'altra versione', { skip }, async () => {
+  const { readGame } = await import('../public/keyword-marks.js'), by = new Map(), bad = [];
+  for (const kw of MARKED) for (const m of store.marks(kw)) (by.get(m.nome) || by.set(m.nome, new Map()).get(m.nome)).set(`${m.perk_id}|${kw}`, m);
+  const said = (kw, id) => readGame(kw, store.keywordText(id)).some(g => g.ruolo !== 'dubbio');
+  for (const [nome, l] of by) for (const [k, m] of l) { const kw = k.split('|')[1]; if (said(kw, m.perk_id) || m.fonte === 'clarity') continue; // Clarity descrive proprio quella versione
+    if ([...l.values()].some(o => o.parola === kw && o.perk_id !== m.perk_id && said(kw, o.perk_id))) bad.push(`${nome} ${m.perk_id} ${kw}`); }
+  assert.deepEqual(bad, []);
+  assert.deepEqual([roles(1328115224, 'recisione'), roles(2596646301, 'recisione')], ['', 'genera']);
+  for (const kw of ['bruciatura', 'ristoro']) assert.deepEqual([roles(1444664836, kw), roles(2979486801, kw)], ['', 'genera']);
+});
+test('Le schede dicono la condizione accanto alla parola, nel sito e nel connettore', { skip }, async () => {
+  const { rolesWhen } = await import('../public/keyword-marks.js'), { runTool } = await import('../server/mcp-tools.js');
+  const at = (id, kw) => rolesWhen(store.item(id).keywords.find(k => k.id === kw));
+  assert.deepEqual(at(1321354573, 'innesco'), [{ roles: ['genera'], when: 'solo con Pistola d\'oro' }]);
+  assert.deepEqual(at(187655372, 'invisibilita'), [{ roles: ['genera'], when: 'solo con Schivata e fuga' }, { roles: ['sfrutta'], when: '' }]);
+  assert.deepEqual(at(187655372, 'indebolimento'), [{ roles: ['genera'], when: 'solo con Schivata e fuga' }]);
+  assert.deepEqual(at(2963428707, 'trascendenza'), [{ roles: ['genera', 'sfrutta'], when: 'solo con sottoclasse prismatica' }]);
+  const words = async (id) => JSON.parse((await runTool(store, 'scheda', { nome: String(id) })).content[0].text).parole_chiave;
+  assert.deepEqual(await words(1321354573), ['Innesco solare (genera; solo con Pistola d\'oro)']);
+  assert.deepEqual(await words(2963428707), ['Trascendenza (genera, sfrutta; solo con sottoclasse prismatica)']);
+  assert.ok((await words(187655372)).includes('Invisibilità (genera; solo con Schivata e fuga | sfrutta)'));
+  for (const kw of MARKED) for (const m of store.marks(kw)) if (m.serve.length && m.stato === 'confermato') { const k = store.keywordsFor(m.perk_id).find(x => x.id === kw); assert.ok(k.cond?.[m.ruolo]?.startsWith('solo con'), `${m.nome} ${kw}`); }
 });
