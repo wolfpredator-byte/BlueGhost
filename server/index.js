@@ -25,6 +25,9 @@ import { publicShops, refreshShops, linkShops, unlinkShops, isOwner } from './sh
 import { planEquip, runPlan, wornState, restoreRequest } from './equip.js';
 import { loadoutsView, loadoutsAction, adoptBuilds } from './loadouts.js';
 import { briefList, activityBrief } from './activity-brief.js';
+import { dimBuild } from './dim.js';
+import { creatorBuilds } from './creators.js';
+import { usage } from './usage.js';
 import { armorMods, armorSets, spirits, artifacts, tuning, perkTexts, builderWeapon, weaponInfo, exoticEffect, slotOf, MOD_CATEGORY } from './builder.js';
 import { challengePool } from './challenges.js';
 import { cosmetics } from './cosmetics.js';
@@ -517,7 +520,7 @@ async function api(req, res, url) {
         exoticArmor: exoticArmor.map(e => ({ ...e, slot: slotOf(store, e.id), effect: exoticEffect(store, e.id) })),
         sets: armorSets(store), spirits: spirits(store, exoticArmor),
         exoticWeapons: list({ sec: 'armi', tier: 6 }).map(e => ({ ...e, slot: slotOf(store, e.id), ...weaponInfo(store, e.id), effect: exoticEffect(store, e.id) })),
-        mods: armorMods(store), tuning: tuning(store), artifacts: artifacts(store),
+        mods: armorMods(store), tuning: tuning(store), artifacts: artifacts(store).map(A => ({ ...A, tiers: A.tiers.map(t => ({ ...t, perks: t.perks.map(p => ({ ...p, marks: store.keywordsFor(p.hash, true).filter(k => k.marked) })) })) })),
       });
     }
     case 'rolls': return send(res, 200, rollsFor(store, Number(parts[1]) || 0) || { combos: [] });
@@ -527,6 +530,10 @@ async function api(req, res, url) {
     }
     // Ruolo delle armi possedute (?ids=a,b,c), per la creazione guidata.
     case 'weapon-info': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(id => /^\d+$/.test(id)).slice(0, 200).map(id => [id, weaponInfo(store, id)])));
+    // Una build condivisa con DIM, tradotta: api/dim/<codice>.
+    case 'dim': try { return send(res, 200, await dimBuild(store, parts[1])); } catch (e) { if (!e.status) throw e; return send(res, e.status, { error: e.message }); }
+    case 'creators': return send(res, 200, await creatorBuilds(store)); // build dei creator: uscite nuove e rotazione settimanale
+    case 'usage': return send(res, 200, usage(store)); // armi più usate in incursioni e segrete, dai resoconti pubblici
     case 'perk-info': return send(res, 200, perkTexts(store, String(q.ids || '').split(',').filter(id => /^\d+$/.test(id)).slice(0, 200)));
     // Attività precise per la creazione guidata: senza hash l'elenco, con l'hash scudi e campioni di ogni difficoltà.
     case 'brief': {
@@ -535,7 +542,7 @@ async function api(req, res, url) {
       return data ? send(res, 200, data) : send(res, 404, { error: 'Attività non trovata' });
     }
     // Parole chiave di più oggetti insieme (?ids=a,b,c), per le sinergie del builder.
-    case 'kwfor': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(Boolean).slice(0, 80).map(id => [id, store.keywordsFor(id)])));
+    case 'kwfor': return send(res, 200, Object.fromEntries(String(q.ids || '').split(',').filter(Boolean).slice(0, 80).map(id => [id, store.keywordsFor(id, true)])));
     case 'keyword': {
       const data = store.keyword(parts[1]);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Parola chiave sconosciuta' });

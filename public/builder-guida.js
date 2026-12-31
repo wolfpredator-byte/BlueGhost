@@ -3,8 +3,10 @@
 // La build sta nell'indirizzo con le stesse chiavi del Builder (viewBuilder in app.js): si passa dall'uno all'altro senza perdere niente.
 // I voti e i traguardi sono in guide-rules.js, le regole di fondo in build-rules.js.
 import { USES, NEEDS, THREATS, SETS, SOURCE, needsFor, goals as goalStats, suggestMods, rolesOf, ROLE_LABEL } from './build-rules.js';
-import { stepsFor, SLOTS, STAT_NAMES, PIECES, pieceGoal, goalsOf, bestTrio, trioScore, rateWeapon, weaponFix, ratePiece, proposeSub, rateExotic, namesAbility, linksOf, suitsText, CHAMPIONS, modTrouble, rateArt, fillArt, artHint, honest } from './guide-rules.js';
+import { stepsFor, SLOTS, STAT_NAMES, PIECES, pieceGoal, goalsOf, bestTrio, trioScore, rateWeapon, weaponFix, ratePiece, proposeSub, rateExotic, namesAbility, linksOf, suitsText, CHAMPIONS, modTrouble, rateArt, rateBonus, lackCost, fillArt, artHint, honest } from './guide-rules.js';
 import { trueKws, forSuper } from './perk-needs.js';
+import { sceneOf, kwsIn } from './keyword-marks.js';
+import { flowsOf, rateFlows, distinct } from './perk-flows.js';
 import { closest } from './expert-builds.js';
 import { SET_MAX, pieceRoom, archetypeText, nextPiece } from './gear-rules.js';
 import { betterSet } from './armor-optimizer.js';
@@ -34,9 +36,10 @@ export async function viewGuide(params, ctx) {
   const armor = ctx.ownedArmorOf(profile, cls), ownedNames = new Set(mine.map(it => it.name));
   // Un'arma per la guida: quello che serve ai voti, più la copia (it) da cui arriva.
   const exoticByName = new Map(data.exoticWeapons.map(e => [e.name, e]));
+  const topPower = Math.max(0, ...ownedGuns.map(it => it.power || 0));
   const asGun = (it) => { const e = it.tierType === 6 && exoticByName.get(it.name);
     return { key: it.instanceId, id: e?.id || it.hash, name: it.name, icon: it.icon, slot: it.slot, type: it.type, ...info[it.hash], exotic: it.tierType === 6, effect: e?.effect,
-      element: info[it.hash]?.element || ELEMENT[it.element] || '', grade: it.grade?.g, tier: it.gearTier || 0, it, perks: it.perks || [] }; };
+      element: info[it.hash]?.element || ELEMENT[it.element] || '', grade: it.grade?.g, tier: it.gearTier || 0, power: it.power || 0, top: topPower, it, perks: it.perks || [] }; };
   const fromCatalog = (e) => ({ key: `c${e.id}`, id: e.id, name: e.name, icon: e.icon, slot: e.slot, type: e.type_name, sub: e.sub, ammo: e.ammo, element: e.element, frame: e.frame, stops: e.stops, exotic: true, effect: e.effect, perks: [] });
   // Senza accesso si ragiona sulle esotiche del gioco; le altre si cercano per nome.
   const pool = profile ? ownedGuns.map(asGun) : data.exoticWeapons.map(fromCatalog);
@@ -118,14 +121,18 @@ export async function viewGuide(params, ctx) {
   await loadActivity(/^\d+$/.test(P('at')) ? P('at') : '');
   S.anchor = anchorOf(P('j'));
   const texts = {}; // cosa fanno i perk delle armi scelte
-  const loadTexts = async (list) => { const need = [...new Set(list)].filter(h => h && !texts[h]); if (need.length) Object.assign(texts, await get(`perk-info?ids=${need.slice(0, 200).join(',')}`).catch(() => ({}))); };
+  let textN = 0; // cresce a ogni testo nuovo: i giri delle armi si rileggono solo allora
+  const loadTexts = async (list) => { const need = [...new Set(list)].filter(h => h && !texts[h]), parts = [];
+    for (let i = 0; i < need.length; i += 200) parts.push(get(`perk-info?ids=${need.slice(i, i + 200).join(',')}`).catch(() => ({})));
+    for (const r of await Promise.all(parts)) Object.assign(texts, r); if (need.length) textN++; };
   const gunPerks = () => S.guns.flatMap(g => [...g.perks, ...(g.it?.alt || [])].map(p => p.hash));
-  await loadTexts(gunPerks());
+  await loadTexts([...gunPerks(), ...pool.flatMap(g => g.perks.map(p => p.hash))]); // anche quelli delle altre tue armi: i consigli li leggono
   if (ctx.stale()) return;
 
   const steps = () => stepsFor(S.anchor?.kind);
   let step = steps().some(s => s.k === P('passo')) ? P('passo') : 'missione';
   let startKind = S.anchor?.kind || ''; // il punto di partenza che si sta scegliendo
+  let ask = '', picked = false, where = ''; // missione: la domanda riaperta, se il punto di partenza è deciso, e il tipo di attività che si sta scegliendo
   let ideas = null; // le tre strade proposte
   let open = null; // l'elenco aperto: { kind, key }
   let found = null, foundKey = ''; // ultimo risultato delle armature
@@ -148,7 +155,9 @@ export async function viewGuide(params, ctx) {
     return q.toString();
   };
   const address = () => `${ROUTE}?passo=${step}&${query()}`;
-  const go = (k) => { step = k; open = null; history.pushState(null, '', address()); draw(); window.scrollTo({ top: 0 }); root.querySelector('h1')?.focus({ preventScroll: true }); };
+  // Un po' ovunque: gruppi da ripulire e danni da reggere, senza chiedere altro.
+  const roam = () => { S.use = 'l'; S.needs = 'os'; S.threats = ''; };
+  const go = (k) => { if (k !== 'missione' && !S.use) roam(); step = k; open = null; ask = ''; history.pushState(null, '', address()); draw(); window.scrollTo({ top: 0 }); root.querySelector('h1')?.focus({ preventScroll: true }); };
 
   // ---------- cosa sa la build in questo momento ----------
   const plugsOn = () => S.sub ? Object.values(S.sel).flat().map(h => S.sub.plugs.get(h)).filter(Boolean) : [];
@@ -158,17 +167,22 @@ export async function viewGuide(params, ctx) {
   const exoKws = (e) => !e ? [] : [...honest(kw[e.id], (e.effect || []).map(x => x.text).join('\n')), ...(e.slot === 'classItem' && e === S.exo ? S.spirits.flatMap(h => honest(kw[h], spiritOf(h).description)) : [])];
   // Le parti che si parlano tra loro. skip: quelle da togliere per giudicarne una.
   const parts = (skip = []) => [
-    ...(!skip.includes('sotto') ? plugsOn().map(p => ({ id: p.hash, name: p.name, kws: forSuper(p.kws, kitOf(S.sub, plugsOn())), type: p.type })) : []),
-    ...(S.exo && !skip.includes('eso') ? [{ id: S.exo.id, name: S.exo.name, kws: forSuper(exoKws(S.exo), kitOf(S.sub, plugsOn())) }] : []),
-    ...S.guns.map(g => ({ id: g.id, name: g.name, kws: [...(kw[g.id] || []), ...g.perks.flatMap(p => kw[p.hash] || [])] })),
-    ...(!skip.includes('manuf') && S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ id: p.hash, name: p.name, kws: p.kws })) : []),
+    ...(!skip.includes('sotto') ? plugsOn().map(p => ({ id: p.hash, name: p.name, kws: forSuper(p.kws, kitOf(S.sub, plugsOn())), type: p.type, flows: flowsOf(p.description) })) : []),
+    ...(S.exo && !skip.includes('eso') ? [{ id: S.exo.id, name: S.exo.name, kws: forSuper(exoKws(S.exo), kitOf(S.sub, plugsOn())), flows: flowsOf(exoText()) }] : []),
+    ...S.guns.map(g => ({ id: g.id, name: g.name, kws: [...(kw[g.id] || []), ...g.perks.flatMap(p => kw[p.hash] || [])], flows: gunFlows(g) })),
+    ...(!skip.includes('set') && S.armor.length === 5 ? activeBonuses(wearing()).map(b => ({ id: `set${b.h}:${b.n}`, name: b.name, kws: honest([], b.description), flows: flowsOf(b.description) })) : []),
+    ...(!skip.includes('mod') ? [...new Map(ARMOR_SLOTS.flatMap(s => S.mods[s]).map(m => [m.name, { id: m.hash, name: m.name, flows: flowsOf(m.description) }])).values()] : []),
+    ...(!skip.includes('manuf') && S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ id: p.hash, name: p.name, kws: forSuper(p.kws, kitOf(S.sub, plugsOn())), flows: flowsOf(p.description) })) : []),
   ].filter(p => !skip.includes(p.id));
   const LIVE = ['ristoro', 'cura', 'divoramento', 'protezione-aggiuntiva', 'maglia-intessuta', 'armatura-gelo', 'invisibilita'];
   const aliveIn = (list) => S.guns.some(g => rolesOf(g).includes('live')) || list.some(p => p.kws?.some(k => LIVE.includes(k.id) && k.roles.includes('genera')));
   const elementsOn = () => !S.sub ? [] : S.sub.prism ? [...new Set(plugsOn().map(p => toEl(p.type)).filter(Boolean))] : S.sub.elements;
   const base = (skip) => { const others = parts(skip); return { subId: S.sub?.id, focus: S.anchor?.kind === 'k' ? S.anchor.id : '', use: S.use, needs: S.needs, weapons: S.guns, others, targets: wantedStats(), alive: aliveIn(others), elements: elementsOn(), prism: !!S.sub?.prism, kit: kitOf(S.sub, plugsOn()), brief: S.brief }; };
   // Di che elemento sono corpo a corpo, granata e super: con le sottoclassi prismatiche dipende da quali hai scelto.
-  const kitOf = (s, plugs) => !s ? {} : Object.fromEntries([['melee', /^corpo a corpo/i], ['grenade', /^granata/i], ['super', /^(super|abilità super)/i]].map(([k, re]) => [k, !s.prism ? s.elements : [...new Set(plugs.filter(p => re.test(p.type || '')).map(p => toEl(p.type)).filter(Boolean))]]));
+  const kitOf = (s, plugs) => ({ ...kitEls(s, plugs), scene: sceneOf([...plugs.map(p => ({ ...p, kws: kw[p.hash] || p.kws })), ...S.guns.map(g => ({ ...g, kws: [...(kw[g.id] || []), ...(g.perks || []).flatMap(p => kw[p.hash] || [])] })), ...sceneMore()], s) });
+  // Il resto della build, per le condizioni su altre parole chiave ("raccogliere una sfera di Potere"): mod, manufatto, bonus dei set.
+  const sceneMore = () => [...new Set(ARMOR_SLOTS.flatMap(s => S.mods[s]))].map(m => ({ name: m.name, kws: kwsIn(m.description) })).concat(S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ name: p.name, kws: p.kws || [] })) : [], S.armor.length === 5 ? activeBonuses(wearing()).map(b => ({ name: b.name, kws: kwsIn(b.description) })) : []);
+  const kitEls = (s, plugs) => !s ? {} : Object.fromEntries([['melee', /^corpo a corpo/i], ['grenade', /^granata/i], ['super', /^(super|abilità super)/i]].map(([k, re]) => [k, !s.prism ? s.elements : [...new Set(plugs.filter(p => re.test(p.type || '')).map(p => toEl(p.type)).filter(Boolean))]]));
   const wantedStats = () => S.targets.some(Boolean) ? S.targets : S.use ? goalStats(S.use, S.needs).t : [];
   const abilities = () => { const on = new Set(plugsOn().map(p => p.name)); const out = new Map();
     for (const s of subs) for (const x of s.sockets) if (x.limit !== 'cap') for (const p of x.plugs) { const e = out.get(p.name) || { name: p.name, here: false, on: on.has(p.name) }; if (s === S.sub) Object.assign(e, { here: true, k: x.k, hash: p.hash }); out.set(p.name, e); }
@@ -210,13 +224,17 @@ export async function viewGuide(params, ctx) {
   const withBuild = (patch, fn) => { const old = Object.fromEntries(Object.keys(patch).map(k => [k, S[k]])); Object.assign(S, patch); try { return fn(); } finally { Object.assign(S, old); } };
   const held = () => { const a = S.anchor; return !a || ({ x: () => S.exo?.id === a.id, w: () => S.guns.some(g => g.id === a.id), s: () => S.sub?.id === a.id, p: () => S.sub?.id === a.id && Object.values(S.sel).flat().includes(a.hash), k: () => true })[a.kind](); };
   // Quanto ogni arma parla con sottoclasse, esotica e manufatto già scelti: i suoi perk, il suo elemento, quello che chiede l'esotica.
+  const traits = (g) => g.perks.filter(p => !/barrel|magazine|scope|tube|blade|guard|batter|grip|stock|bowstring|arrow|haft|intrinsic/i.test(p.cat || ''));
+  const gunFlows = (g) => g.flows && g.flowN === textN ? g.flows : (g.flowN = textN, g.flows = [...new Map([...(g.exotic ? g.effect || [] : []).map(e => e.text), ...traits(g).map(p => texts[p.hash]?.text || '')].flatMap(t => flowsOf(t)).map(f => [`${f.from}>${f.to || f.gift}`, f])).values()]);
   const gunKws = (g) => [...(kw[g.id] || []), ...g.perks.flatMap(p => kw[p.hash] || [])];
   const setFit = (used = new Set()) => {
-    const others = parts(S.guns.map(g => g.id)), els = elementsOn(), text = exoText(), focus = S.anchor?.kind === 'k' ? S.anchor.id : '';
+    const others = parts(S.guns.map(g => g.id)), els = elementsOn(), text = exoText(), focus = S.anchor?.kind === 'k' ? S.anchor.id : '', ctxFlow = { use: S.use, targets: wantedStats() };
     for (const g of new Set([...pool, ...S.guns])) {
       const own = gunKws(g), l = others.length ? linksOf([...new Map(own.map(k => [k.id, k])).values()], others) : { score: 0, why: [] }, why = l.why.filter(([t]) => t === 'si').slice(0, 1);
       let fit = Math.max(-4, Math.min(14, l.score * 0.8));
       if (els.includes(g.element)) { fit += 5; why.push(['si', `Stesso elemento di ${S.sub.name}`]); }
+      const fl = rateFlows(gunFlows(g), { ...ctxFlow, others }); // anche senza sottoclasse: un perk che ridà granate conta già in una build di granate
+      if (fl.score) { fit += Math.max(-4, Math.min(11, fl.score * 0.9)); why.unshift(...fl.why.filter(([t]) => t === 'si').slice(0, 1)); }
       if (text && suitsText(text, g)) { fit += 16; why.unshift(['si', `È il tipo di arma che chiede ${S.exo.name}`]); }
       if (focus && own.some(k => k.id === focus)) { fit += 10; why.unshift(['si', `Parla di ${S.anchor.name}, l'effetto da cui sei partito`]); }
       if (used.has(g.name)) fit -= 9; // già in un'altra proposta: le tre strade devono essere diverse
@@ -256,10 +274,25 @@ export async function viewGuide(params, ctx) {
   const dropArmor = () => { S.armor = []; S.statMods = []; S.tuning = ''; };
   const setGun = (g) => { S.guns = [...S.guns.filter(o => o.slot !== g.slot && !(g.exotic && o.exotic)), g].sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)); };
   const trimFrags = () => { let cap = capOf(); for (const x of S.sub.sockets.filter(x => x.limit === 'cap')) { S.sel[x.k] = (S.sel[x.k] || []).slice(0, Math.min(cap, x.count)); cap -= S.sel[x.k].length; } };
-  const wantMods = () => suggestMods({ use: S.use, needs: S.needs, threats: S.threats, weapons: S.guns, cls, element: superEl() });
+  // Le mod di base della missione, più per ogni pezzo quella che alimenta un giro di questa build: si legge dal loro testo.
+  const modFlow = (m, others) => rateFlows(flowsOf(m.description).filter(f => !['finisher', 'champion'].includes(f.from)), { others, use: S.use, targets: wantedStats() });
+  const wantMods = () => {
+    const out = suggestMods({ use: S.use, needs: S.needs, threats: S.threats, weapons: S.guns, cls, element: superEl() });
+    if (S.use === 'd') return out;
+    const others = parts(['mod']), b = build();
+    for (const s of ['helmet', 'arms', 'legs', 'classItem']) {
+      const best = data.mods[s].filter(m => !out[s].includes(m.name) && !modTrouble(s, m.name, b)).map(m => ({ m, r: modFlow(m, others) })).sort((a, c) => c.r.score - a.r.score || a.m.cost - c.m.cost)[0];
+      if (!best || best.r.score < 7) continue;
+      out[s] = [out[s][0], best.m.name, ...out[s].slice(1)]; others.push({ name: best.m.name, flows: flowsOf(best.m.description) });
+    }
+    return out;
+  };
   // L'elemento a cui rispondono le mod armoniche: quello della super.
   const superEl = () => S.sub ? kitOf(S.sub, plugsOn()).super?.[0] || '' : '';
-  const fillMods = (slots) => { const want = wantMods(); for (const s of slots) { S.mods[s] = []; for (const n of want[s]) { const m = data.mods[s].find(m => m.name === n), e = S.mods[s].reduce((a, x) => a + x.cost, 0); if (m && S.mods[s].length < 3 && e + m.cost <= ENERGY) S.mods[s].push(m); } } };
+  // Le armature si scelgono prima: le mod da +10 su cui contano le statistiche del set hanno il posto riservato.
+  const limitOf = (s) => { const en = energy(), full = ARMOR_SLOTS.filter(o => o !== s && ENERGY - en[o] < STAT_MOD).length; return full < 5 - S.statMods.length ? ENERGY : ENERGY - STAT_MOD; };
+  const fillMods = (slots) => { const want = wantMods(); for (const s of slots) S.mods[s] = [];
+    for (const s of slots) { const max = limitOf(s); for (const n of want[s]) { const m = data.mods[s].find(m => m.name === n), e = S.mods[s].reduce((a, x) => a + x.cost, 0); if (m && S.mods[s].length < 3 && e + m.cost <= max) S.mods[s].push(m); } } };
   // Quello da cui sei partito e l'abilità che l'esotica nomina entrano per primi: il resto si costruisce attorno.
   const subFor = (s, keep = {}) => {
     const c = base(['sotto']), text = exoText(), first = { ...keep }; Object.assign(c, { subId: s.id, elements: s.elements, prism: s.prism, kit: s.prism ? {} : kitOf(s, []) });
@@ -293,6 +326,8 @@ export async function viewGuide(params, ctx) {
   };
   const useSet = (r) => { S.armor = r.pieces.map(p => p.instanceId); S.statMods = r.modList; S.tuning = r.tuning.some(Boolean) ? r.tuning.map(h => h || 0).join('.') : ''; };
 
+  // Le sottoclassi dalla più adatta: in fondo quelle dove il pezzo di partenza non farebbe niente.
+  const rankedSubs = () => subs.map(s => ({ s, r: rateSub(s) })).sort((a, b) => !!a.r.lost - !!b.r.lost || b.r.score - a.r.score);
   // La proposta di ogni passo: una mossa sola che porta al traguardo, poi si cambia quello che non convince.
   const PROPOSE = {
     armi: () => {
@@ -304,7 +339,7 @@ export async function viewGuide(params, ctx) {
       const best = pool.map(g => ({ g, v: trioScore([...S.guns.filter(o => o.slot !== g.slot && !(g.exotic && o.exotic)), g], S) })).sort((a, b) => b.v - a.v)[0];
       if (best) setGun(best.g);
     },
-    sotto: () => { const own = ['s', 'p'].includes(S.anchor?.kind) && subs.find(x => x.id === S.anchor.id), s = own || [...subs].sort((a, b) => rateSub(b).score - rateSub(a).score)[0]; freshSub(s); },
+    sotto: () => { const own = ['s', 'p'].includes(S.anchor?.kind) && subs.find(x => x.id === S.anchor.id), s = own || rankedSubs()[0].s; freshSub(s); },
     eso: () => { const e = S.anchor?.kind === 'x' ? data.exoticArmor.find(x => x.id === S.anchor.id) : exoList()[0]?.e; if (e) { setExo(e); pairAbility(); } },
     mod: () => fillMods(ARMOR_SLOTS),
     manuf: () => { const best = relicList()[0]; if (best) { S.relic = best.A; S.art = best.f.perks.map(p => p.hash); } },
@@ -411,42 +446,42 @@ export async function viewGuide(params, ctx) {
   const goalRow = (g, withFix = true) => { const f = withFix ? fixFor(g) : null; if (f) fixes.push(f);
     return `<li class="${g.state}"><i aria-hidden="true">${MARK[g.state]}</i><span><b>${esc(g.label)}</b><span class="gd-sr">: ${SAY[g.state]}</span>${g.text ? `<small>${esc(g.text)}</small>` : ''}${f ? `<button type="button" class="gd-fix" data-fix="${fixes.length - 1}">${esc(f.text)}</button>` : ''}</span></li>`; };
   const chips = (list, on, attr) => `<div class="gd-chips">${list.map(([k, l]) => `<button type="button" class="${on.includes(k) ? 'on' : ''}" ${attr}="${k}" aria-pressed="${on.includes(k)}">${esc(l)}</button>`).join('')}</div>`;
-  const proposeBtn = (text, note = '') => `<div class="gd-propose"><button type="button" class="bx-cta" data-propose>${esc(text)}</button>${note ? `<small>${note}</small>` : ''}</div>`;
+  // Cosa fare in questo passo, in una frase e con un pulsante solo in evidenza. A passo finito il pulsante forte diventa "Avanti".
+  const filled = (k) => ({ armi: S.guns.length === 3 || (!profile && S.guns.length > 0), sotto: !!S.sub, eso: !!S.exo, mod: ARMOR_SLOTS.some(s => S.mods[s].length), manuf: !!S.relic, stat: S.armor.length === 5 || (!profile && S.targets.some(Boolean)) })[k];
+  const DO = { armi: 'Premi il pulsante: scelgo le armi tra le tue e ti dico perché. Oppure tocca «Scegli» su un posto e fai da te.', sotto: 'Premi il pulsante: metto super, abilità, aspetti e frammenti. Oppure tocca una sottoclasse qui sotto.',
+    eso: 'Premi il pulsante, oppure tocca un\'armatura della lista.', mod: 'Premi il pulsante: riempio i cinque pezzi. Poi cambi solo quello che non ti convince.', manuf: 'Premi il pulsante, oppure tocca un manufatto della lista.', stat: 'Premi il pulsante: fisso quanto serve di ogni statistica, poi cerco le armature.' };
+  const proposeBtn = (text, note = '') => { const done = filled(step), nx = steps()[steps().findIndex(s => s.k === step) + 1];
+    return `<div class="gd-do ${done ? 'done' : ''}"><p>${done ? '<b>Questo passo è fatto.</b> Puoi andare avanti, o cambiare un pezzo qui sotto.' : `<b>Cosa fare qui.</b> ${DO[step]}`}</p><div>${done && nx ? `<button type="button" class="bx-cta" data-step="${nx.k}">Avanti: ${nx.t} →</button>` : ''}${text ? `<button type="button" class="${done ? 'bx-ghost' : 'bx-cta'}" data-propose>${esc(text)}</button>` : ''}</div>${note ? `<small>${note}</small>` : ''}</div>`; };
 
   const HEAD = {
     missione: ['Che build vuoi fare?', 'Parti da dove vuoi: un\'attività, un pezzo che ti piace o quello che ti serve. Il resto si costruisce attorno.'],
     armi: ['Quali armi rispondono alla missione?', 'Ogni arma ha un lavoro. Tre armi, tre lavori diversi: così non resta scoperto niente.'],
     sotto: ['Chi ti tiene in piedi mentre spari?', 'La sottoclasse copre quello che le armi non fanno. Un pezzo entra solo se in gioco lo noteresti.'],
     eso: ['Quale esotica rende di più quello che hai già?', 'Una sola. Deve potenziare qualcosa che la build fa davvero, altrimenti è un posto perso.'],
-    mod: ['Cosa fa ogni pezzo di armatura?', 'Un compito per pezzo. Se una mod non serve a quel compito, lascia il posto a un\'altra.'],
+    mod: ['Che mod metti su ogni pezzo?', 'Un compito per pezzo. Se una mod non serve a quel compito, lascia il posto a un\'altra.'],
     manuf: ['Quale manufatto parla delle tue armi?', 'Sette posti. Quello giusto è quello con più caratteristiche che questa build usa davvero.'],
-    stat: ['Quanto lontano arrivano le tue armature?', 'Prima la statistica che conta di più. Poi si guarda fin dove arrivano i pezzi che possiedi.'],
+    stat: ['Quali armature indossi?', 'Contano due cose: le statistiche che questa build usa e il bonus che si accende con 2 o 4 pezzi dello stesso set.'],
     verifica: ['La build risponde alla missione?', 'Tutti i traguardi in un posto solo. Quello che manca si sistema da qui.'],
   };
 
   const VIEW = {
-    missione: () => `
-      <section class="gd-block"><h2>Classe</h2><div class="gd-chips">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<button type="button" class="${Number(k) === cls ? 'on' : ''}" data-cls="${k}" aria-pressed="${Number(k) === cls}">${l}</button>`).join('')}</div></section>
-      ${startView()}${activityView()}
-      <section class="gd-block"><h2>Momento</h2><div class="gd-uses">${Object.entries(USES).map(([k, x]) => `<button type="button" class="${S.use === k ? 'on' : ''}" data-use="${k}" aria-pressed="${S.use === k}"><b>${esc(x.label)}${suits(k) ? `<em class="gd-top">Adatto a ${esc(S.anchor.name)}</em>` : ''}</b><small>${esc(x.hint)}</small></button>`).join('')}</div></section>
-      ${S.use ? `<section class="gd-block"><h2>Cosa ti aspetta</h2>${chips(needsFor(S.use).map(k => [k, NEEDS[k]]), S.needs, 'data-need')}</section>
-      ${S.use !== 'd' ? `<section class="gd-block"><h2>Da cosa ti difendi <small>facoltativo</small></h2>${chips(Object.entries(THREATS).map(([k, x]) => [k, x[0]]), S.threats, 'data-threat')}</section>` : ''}` : ''}${S.use && S.needs ? ideasView() : ''}`,
+    missione: () => missionView(),
 
-    armi: () => `${proposeBtn(!profile ? 'Proponi l\'arma esotica più adatta' : S.guns.length ? 'Riproponi le tre armi migliori' : 'Proponi le tre armi migliori', profile ? `Scelte tra le ${ownedGuns.length} che possiedi.` : 'Le altre due cercale per nome. Con l\'accesso le propongo tra le tue.')}
+    armi: () => `${proposeBtn(!profile ? 'Proponi l\'arma esotica più adatta' : S.guns.length === 3 ? 'Riproponi le tre armi migliori' : S.guns.length ? `Scegli tu ${S.guns.length === 2 ? 'l\'altra' : 'le altre due'}` : 'Proponi le tre armi migliori', profile ? `Scelte tra le ${ownedGuns.length} che possiedi.` : 'Le altre due cercale per nome. Con l\'accesso le propongo tra le tue.')}
       ${SLOTS.map(slot => { const g = S.guns.find(x => x.slot === slot), others = S.guns.filter(x => x.slot !== slot), r = g && rateWeapon(g, others, S), on = open?.kind === 'gun' && open.key === slot;
-        return `<section class="gd-pick ${g ? '' : 'empty'} ${g?.exotic ? 'ex' : ''}" data-slot="${slot}"><div class="gd-now">${pic(g?.icon, 'gd-ic')}<div><small>${SLOT_NAME[slot]}${g ? ` · ${esc(g.type || '')}${g.element ? ` · ${g.element}` : ''}` : ''}</small><b>${esc(g?.name || 'Da scegliere')}${g?.it ? ctx.gradeBadge(g.it.grade, esc) : ''}${tierTag(g?.tier)}</b>
+        return `<section class="gd-pick ${g ? '' : 'empty'} ${g?.exotic ? 'ex' : ''}" data-slot="${slot}"><div class="gd-now">${pic(g?.icon, 'gd-ic')}<div><small>${SLOT_NAME[slot]}${g ? ` · ${esc(g.type || '')}${g.element ? ` · ${g.element}` : ''}` : ''}</small><b>${esc(g?.name || 'Da scegliere')}${g?.it ? ctx.gradeBadge(g.it.grade, esc) : ''}${tierTag(g?.tier, g?.power)}</b>
           ${r?.roles.length ? `<span class="gd-roles">${r.roles.map(x => `<em>${esc(x)}</em>`).join('')}</span>` : ''}${r ? whys(r.why, 3) : ''}${g ? perksView(g) : ''}</div><button type="button" class="bx-ghost" data-open="gun:${slot}" aria-expanded="${on}">${on ? 'Chiudi' : g ? 'Cambia' : 'Scegli'}</button></div>
           ${on ? gunList(slot, others) : ''}</section>`; }).join('')}`,
 
-    sotto: () => { const ranked = subs.map(s => ({ s, r: rateSub(s) })).sort((a, b) => b.r.score - a.r.score), top = ranked[0];
+    sotto: () => { const ranked = rankedSubs(), top = ranked[0];
       return `${proposeBtn(S.sub ? 'Riproponi sottoclasse, aspetti e frammenti' : 'Proponi sottoclasse, aspetti e frammenti', `In base a ${S.guns.length ? 'armi e missione' : 'missione: con le armi scelte sarebbe più precisa'}.`)}
       <div class="gd-subs">${ranked.map(({ s, r }) => `<button type="button" class="${s === S.sub ? 'on' : ''}" data-sub="${s.id}" aria-pressed="${s === S.sub}">${pic(s.icon)}<span><b>${esc(s.name)}</b>${s === top.s ? '<em class="gd-top">Più adatta</em>' : ''}${whys(r.why, 2)}</span></button>`).join('')}</div>
       ${S.sub ? S.sub.sockets.map(x => socketView(x)).join('') : ''}`; },
 
     eso: () => { const list = exoList(), cur = S.exo && { e: S.exo, r: rateExo(S.exo) }, others = list.filter(x => x.e !== S.exo), good = others.filter(x => !x.r.dead), dead = others.filter(x => x.r.dead), more = open?.kind === 'exo';
-      return `${S.anchor?.kind === 'x' && S.exo ? '<p class="gd-note">È il pezzo da cui sei partito: qui controlli che cosa chiede, i passi dopo glielo danno.</p>' : list.length ? proposeBtn(S.exo ? 'Riproponi la più adatta' : 'Proponi la più adatta', profile ? `Tra le ${list.length} che possiedi.` : `Tra tutte le ${list.length} della tua classe.`) : '<p class="gd-note">Non possiedi armature esotiche di questa classe.</p>'}
+      return `${S.anchor?.kind === 'x' && S.exo ? proposeBtn('', 'È il pezzo da cui parti: qui vedi che cosa chiede, i passi dopo glielo danno.') : list.length ? proposeBtn(S.exo ? 'Riproponi la più adatta' : 'Proponi la più adatta', profile ? `Tra le ${list.length} che possiedi.` : `Tra tutte le ${list.length} della tua classe.`) : '<p class="gd-note">Non possiedi armature esotiche di questa classe.</p>'}
       ${cur ? `<section class="gd-pick ex"><div class="gd-now">${pic(cur.e.icon, 'gd-ic')}<div><small>Scelta · ${PIECES[cur.e.slot]}</small><b>${esc(cur.e.name)}</b>${cur.e.slot === 'classItem' && S.spirits.length ? '' : effect(cur.e)}${whys(cur.r.why, 4)}</div><button type="button" class="bx-ghost" data-exo="">Togli</button></div>${cur.e.slot === 'classItem' ? spiritView() : ''}${S.paired?.exo === cur.e.id ? `<p class="gd-note">Nella sottoclasse ho messo <b>${esc(S.paired.name)}</b>${S.paired.old ? ` al posto di ${esc(S.paired.old)}` : ''}: è quello che questa esotica potenzia.</p><button type="button" class="bx-ghost" data-unpair>Rimetti ${S.paired.old ? esc(S.paired.old) : 'com\'era'}</button>` : ''}</section>` : ''}
-      ${good.length ? `<h2 class="gd-h">Che si attivano in questa build</h2><div class="gd-list">${good.slice(0, more ? 99 : 5).map(exoRow).join('')}</div>${good.length > 5 && !more ? `<button type="button" class="gd-more" data-open="exo:1">Mostra le altre ${good.length - 5}</button>` : ''}` : ''}
+      ${good.length ? `<h2 class="gd-h">Che si attivano in questa build</h2><div class="gd-list">${varied(good).slice(0, more ? 99 : 5).map(exoRow).join('')}</div>${good.length > 5 && !more ? `<button type="button" class="gd-more" data-open="exo:1">Mostra le altre ${good.length - 5}</button>` : ''}` : ''}
       ${dead.length ? `<details class="gd-dead"><summary>${dead.length} qui sarebbero sprecate</summary><div class="gd-list">${dead.map(exoRow).join('')}</div></details>` : ''}`; },
 
     mod: () => { const en = energy(), any = ARMOR_SLOTS.some(s => S.mods[s].length);
@@ -455,7 +490,7 @@ export async function viewGuide(params, ctx) {
         return `<section class="gd-pick gd-mod" data-slot="${s}"><div class="gd-modh"><div><small>${PIECES[s]}</small><b>${esc(pieceGoal(s, S.use, S.needs))}</b></div>
           <div class="gd-en" title="${en[s]} punti di energia usati su ${ENERGY}"><span>${Array.from({ length: ENERGY }, (_, i) => `<i class="${i < en[s] ? 'on' : i >= ENERGY - STAT_MOD ? 'res' : ''}"></i>`).join('')}</span><small>${left >= STAT_MOD ? 'Resta posto per una mod da +10' : 'Niente posto per una mod da +10'}</small></div>
           <button type="button" class="bx-ghost" data-open="mod:${s}" aria-expanded="${on}">${on ? 'Chiudi' : 'Cambia'}</button></div>
-          <div class="gd-mods">${[0, 1, 2].map(i => { const m = S.mods[s][i]; return m ? `<div>${pic(m.icon)}<span><b>${esc(m.name)}</b><small>${esc(m.description.split('\n')[0])}</small></span>${on ? `<button type="button" class="gd-del" data-mod-del="${s}:${i}" aria-label="Togli ${esc(m.name)}">×</button>` : ''}</div>` : '<div class="empty"><span><small>Posto libero</small></span></div>'; }).join('')}</div>
+          <div class="gd-mods">${[0, 1, 2].map(i => { const m = S.mods[s][i]; return m ? `<div>${pic(m.icon)}<span><b>${esc(m.name)}</b><small>${esc(m.description.split('\n')[0])}</small>${S.mods[s].indexOf(m) === i ? modWhy(m) : ''}</span>${on ? `<button type="button" class="gd-del" data-mod-del="${s}:${i}" aria-label="Togli ${esc(m.name)}">×</button>` : ''}</div>` : '<div class="empty"><span><small>Posto libero</small></span></div>'; }).join('')}</div>
           ${on ? modList(s, left) : ''}</section>`; }).join('')}`; },
 
     manuf: () => { const ranked = relicList(), worn = profile?.characters.find(c => c.classType === cls)?.artifactId, c = base(['manuf']);
@@ -466,14 +501,15 @@ export async function viewGuide(params, ctx) {
 
     stat: () => { const g = goalStats(S.use, S.needs), order = S.order ? [...S.order].map(Number) : [0, 1, 2, 3, 4, 5];
       if (!S.targets.some(Boolean)) return proposeBtn('Imposta gli obiettivi di questa missione', esc(g.t.map((v, i) => v ? `${STAT_NAMES[i]} ${v}` : '').filter(Boolean).join(' · ')));
-      const shown = armor.filter(p => S.armor.includes(p.instanceId)).sort((a, b) => ARMOR_SLOTS.indexOf(a.slot) - ARMOR_SLOTS.indexOf(b.slot)), fin = S.armor.length === 5 ? finalStats() : null, best = !profile ? null : findSets(), v = fin || best?.results?.[0]?.final;
+      const shown = armor.filter(p => S.armor.includes(p.instanceId)).sort((a, b) => ARMOR_SLOTS.indexOf(a.slot) - ARMOR_SLOTS.indexOf(b.slot)), fin = S.armor.length === 5 ? finalStats() : null, best = !profile ? null : kits(), v = fin || best?.results?.[0]?.final;
       const kit = fin ? shown : best?.results?.[0]?.pieces;
-      return `${upgradeView()}<section class="gd-stats"><div class="gd-sth"><span>In ordine di importanza</span><span>${fin ? 'Set scelto' : v ? 'Miglior set' : ''}</span><span>Obiettivo</span></div>
+      const nx = steps()[steps().findIndex(s => s.k === 'stat') + 1], box = `<div class="gd-do ${fin ? 'done' : ''}"><p>${fin ? '<b>Questo passo è fatto.</b> Ora le mod da mettere su questi pezzi.' : profile ? '<b>Cosa fare qui.</b> Scegli uno dei set qui sotto: il primo è quello che ti consiglio, contando statistiche e bonus dei pezzi.' : '<b>Obiettivi fissati.</b> Per cercare tra le tue armature serve l\'accesso, ma puoi andare avanti.'}</p>${fin || !profile ? `<div><button type="button" class="bx-cta" data-step="${nx.k}">Avanti: ${nx.t} →</button></div>` : ''}</div>`;
+      return `${box}${upgradeView()}${profile ? setsView(best) : ''}<section class="gd-stats"><div class="gd-sth"><span>In ordine di importanza</span><span>${fin ? 'Set scelto' : v ? 'Miglior set' : ''}</span><span>Obiettivo</span></div>
         ${order.map((i, n) => `<div class="gd-st ${S.targets[i] ? '' : 'off'} ${v && S.targets[i] && v[i] < S.targets[i] ? 'low' : ''}"><button type="button" data-up="${n}" ${n ? '' : 'disabled'} aria-label="${STAT_NAMES[i]}: più importante">↑</button><b>${STAT_NAMES[i]}</b>
           <i class="gd-bar">${v ? `<u style="width:${Math.min(100, Math.max(0, v[i]) / 2)}%"></u>` : ''}${S.targets[i] ? `<s style="left:${S.targets[i] / 2}%"></s>` : ''}</i><span class="gd-got">${v ? v[i] : '–'}</span>
           <span class="gd-num"><button type="button" data-t="${i}:-10" aria-label="${STAT_NAMES[i]} meno 10">−</button><output>${S.targets[i] || '–'}</output><button type="button" data-t="${i}:10" aria-label="${STAT_NAMES[i]} più 10">+</button></span></div>`).join('')}
         <p class="gd-note">La somma dei tuoi obiettivi è ${S.targets.reduce((a, x) => a + x, 0)}. ${v ? `I tuoi pezzi ne danno ${v.reduce((a, x) => a + x, 0)} in tutto, contando frammenti e mod da +10: quello che non basta si perde dal fondo della lista.` : ''}</p>${goalNote()}</section>
-      ${!profile ? '<p class="gd-note">Per cercare tra le tue armature <a href="#/me">accedi con Bungie</a>. Puoi comunque finire la build e salvarla.</p>' : setsView(best) + (kit ? roomView(kit, v) : '')}`; },
+      ${!profile ? '<p class="gd-note">Per cercare tra le tue armature <a href="#/me">accedi con Bungie</a>. Puoi comunque finire la build e salvarla.</p>' : bonusView() + (kit ? roomView(kit, v) : '')}`; },
 
     verifica: () => { const { goals, review } = status(), open = goals.filter(g => g.state !== 'ok'), no = open.filter(g => g.state === 'no'), warn = open.filter(g => g.state === 'warn');
       const tips = review.checks.filter(c => c.level === 'tip' && c.area === 'mod' || c.area === 'stat');
@@ -488,17 +524,17 @@ export async function viewGuide(params, ctx) {
 
   const effect = (e) => (e.effect || []).map(x => `<p class="gd-eff">${esc(x.text.split('\n')[0])}</p>`).slice(0, 1).join('');
   const exoRow = ({ e, r }) => `<button type="button" class="gd-row" data-exo="${e.id}">${pic(e.icon)}<span><b>${esc(e.name)}</b><em>${PIECES[e.slot]}</em>${r.spirits ? `<small>La tua copia migliore: ${esc(r.spirits.map(h => spiritOf(h).name).join(' e '))}</small>` : ''}${effect(e)}${whys(r.why, 3)}</span></button>`;
-  const gunRow = (g, r) => `<button type="button" class="gd-row ${g.exotic ? 'ex' : ''}" data-gun="${g.key}">${pic(g.icon)}<span><b>${esc(g.name)}${g.it ? ctx.gradeBadge(g.it.grade, esc) : ''}${tierTag(g.tier)}</b><em>${esc(g.type || '')}${g.element ? ` · ${g.element}` : ''}</em>${r.roles.length ? `<span class="gd-roles">${r.roles.map(x => `<em>${esc(x)}</em>`).join('')}</span>` : ''}${g.it && traits(g).length ? `<small>${esc(traits(g).map(p => p.name).join(' · '))}</small>` : ''}${whys(r.why, 3)}</span></button>`;
+  const gunRow = (g, r) => `<button type="button" class="gd-row ${g.exotic ? 'ex' : ''}" data-gun="${g.key}">${pic(g.icon)}<span><b>${esc(g.name)}${g.it ? ctx.gradeBadge(g.it.grade, esc) : ''}${tierTag(g.tier, g.power)}</b><em>${esc(g.type || '')}${g.element ? ` · ${g.element}` : ''}</em>${r.roles.length ? `<span class="gd-roles">${r.roles.map(x => `<em>${esc(x)}</em>`).join('')}</span>` : ''}${g.it && traits(g).length ? `<small>${esc(traits(g).map(p => p.name).join(' · '))}</small>` : ''}${whys(r.why, 3)}</span></button>`;
   const gunList = (slot, others) => { const seen = new Set(), cur = S.guns.find(x => x.slot === slot);
     const list = pool.filter(g => g.slot === slot && g.name !== cur?.name).map(g => ({ g, r: rateWeapon(g, others, S) })).sort((a, b) => b.r.score - a.r.score).filter(({ g }) => !seen.has(g.name) && seen.add(g.name));
     const twins = cur ? pool.filter(g => g.it && g.name === cur.name && g.key !== cur.key).map(g => ({ g, r: rateWeapon(g, others, S) })).sort((a, b) => b.r.score - a.r.score) : [];
-    return `<div class="gd-open">${twins.length ? `<h2 class="gd-h">Altre tue copie di ${esc(cur.name)}</h2><div class="gd-list">${twins.map(({ g, r }) => gunRow(g, r)).join('')}</div><h2 class="gd-h">Altre armi</h2>` : ''}<input type="search" data-q="${slot}" placeholder="Cerca per nome, anche un'arma che non hai" aria-label="Cerca un'arma"><div class="gd-list" data-found hidden></div><div class="gd-list" data-ranked>${list.slice(0, 8).map(({ g, r }) => gunRow(g, r)).join('') || '<p class="gd-note">Non ne possiedi: cercala per nome.</p>'}</div></div>`; };
+    return `<div class="gd-open">${twins.length ? `<h2 class="gd-h">Altre tue copie di ${esc(cur.name)}</h2><div class="gd-list">${twins.map(({ g, r }) => gunRow(g, r)).join('')}</div><h2 class="gd-h">Altre armi</h2>` : ''}<input type="search" data-q="${slot}" placeholder="Cerca per nome, anche un'arma che non hai" aria-label="Cerca un'arma"><div class="gd-list" data-found hidden></div><div class="gd-list" data-ranked>${varied(list.slice(0, 8)).map(({ g, r }) => gunRow(g, r)).join('') || '<p class="gd-note">Non ne possiedi: cercala per nome.</p>'}</div></div>`; };
   const socketTitle = (x) => x.limit === 'cap' ? 'Frammenti' : x.count > 1 ? 'Aspetti' : /super/i.test(x.plugs[0]?.type) ? 'Super' : (x.plugs[0]?.type || '').split(' | ')[0].replace(/ (ad arco|solare|da vuoto|da stasi|da telascura).*$/i, '');
   const socketView = (x) => {
     const max = x.limit === 'cap' ? Math.min(x.count, capOf()) : x.count, sel = S.sel[x.k] || [], on = open?.kind === 'sock' && open.key === x.k;
     if (x.plugs.length < 2) return '';
     const rate = (p) => ratePiece(p, base([p.hash])), row = (p, r) => { const is = sel.includes(p.hash), full = !is && max !== 1 && sel.length >= max; return `<button type="button" class="${is ? 'on' : ''} ${r.score < -5 ? 'dead' : ''}" data-plug="${x.k}:${p.hash}" aria-pressed="${is}" ${full ? 'disabled title="Posti finiti: togline uno"' : ''}>${pic(p.icon)}<span><b>${esc(p.name)}</b>${p.cap ? `<em>${p.cap} posti per frammenti</em>` : ''}<small>${esc(p.description)}</small>${whys(r.why, 3)}</span></button>`; };
-    const list = x.plugs.map(p => ({ p, r: rate(p) })).sort((a, b) => sel.includes(b.p.hash) - sel.includes(a.p.hash) || b.r.score - a.r.score);
+    const list = varied(x.plugs.map(p => ({ p, r: rate(p) }))).sort((a, b) => sel.includes(b.p.hash) - sel.includes(a.p.hash) || b.r.score - a.r.score);
     return `<section class="gd-pick"><div class="gd-sockh"><b>${esc(socketTitle(x))}</b><small>${max > 1 || x.limit === 'cap' ? `${sel.length} di ${max}${x.limit === 'cap' && !max ? ': li danno gli aspetti' : ''}` : ''}</small><button type="button" class="bx-ghost" data-open="sock:${x.k}" aria-expanded="${on}">${on ? 'Chiudi' : sel.length ? 'Cambia' : 'Scegli'}</button></div>
       <div class="gd-plugs">${list.filter(({ p }) => on || sel.includes(p.hash)).map(({ p, r }) => row(p, r)).join('')}</div></section>`; };
   // Ogni copia di un oggetto di classe esotico ha due Spiriti suoi: sono quelli a decidere se vale il posto.
@@ -506,8 +542,12 @@ export async function viewGuide(params, ctx) {
     if (!list.length) return '<p class="gd-note">I due Spiriti cambiano da copia a copia. Con l\'accesso leggo quelli delle tue.</p>';
     return `<div class="gd-open"><h2 class="gd-h">${list.length === 1 ? 'La tua copia' : 'Le tue copie, dalla più adatta'}</h2><div class="gd-pairs">${list.map((c, n) => { const v = c.spirits.join('.'), on = S.spirits.join('.') === v;
       return `<button type="button" class="${on ? 'on' : ''}" data-spirits="${v}" aria-pressed="${on}">${n || list.length === 1 ? '' : '<em class="gd-top">Più adatta</em>'}${c.parts.map(({ s, r }) => `<span>${pic(s.icon)}<span><b>${esc(s.name)}</b><small>${esc(s.description)}</small>${whys(r.why, 2)}</span></span>`).join('')}</button>`; }).join('')}</div></div>`; };
-  const tierTag = (n) => n ? `<em class="gd-tier" title="Grado ${n} su 5">Grado ${n}</em>` : '';
-  const traits = (g) => g.perks.filter(p => !/barrel|magazine|scope|tube|blade|guard|batter|grip|stock|bowstring|arrow|haft|intrinsic/i.test(p.cat || ''));
+  const tierTag = (n, power = 0) => `${power ? `<em class="gd-power" title="Potere ${power}">◆ ${power}</em>` : ''}${n ? `<em class="gd-tier t${n}" title="Grado ${n} su 5">Grado ${n}</em>` : ''}`;
+  // Calibrare davvero (+5 a una statistica, -5 a un'altra) si può solo dove il gioco offre più di quella bilanciata: grado 5.
+  const tunes = (p) => (p.tuning?.options || []).some(h => data.tuning[h] && !data.tuning[h].empty && !data.tuning[h].low);
+  const powerOf = (list) => Math.floor(list.reduce((a, p) => a + (p.power || 0), 0) / (list.length || 1));
+  // Le ragioni uguali su tutta la lista vanno in fondo: davanti resta quello che distingue ogni pezzo.
+  const varied = (list) => { const d = distinct(list.map(x => x.r.why)); return list.map((x, i) => ({ ...x, r: { ...x.r, why: d[i] } })); };
   // I perk della copia scelta, con quello che fanno. "Attivabili" sono gli altri che quella copia ha già e si possono mettere.
   const perksView = (g) => { const own = traits(g), alt = traits({ perks: g.it?.alt || [] }).filter(p => !own.some(o => o.hash === p.hash)), eff = g.exotic ? g.effect || [] : [];
     if (!own.length && !eff.length) return '';
@@ -543,15 +583,41 @@ export async function viewGuide(params, ctx) {
   const EL_NAME = { arco: 'arco', solare: 'solare', vuoto: 'vuoto', stasi: 'stasi', telascura: 'telascura' };
   let actList = null, actFail = false;
   const loadActs = async () => { actFail = false; draw(); actList = await get('brief').catch(() => null); if (ctx.stale()) return false; actFail = !actList?.length; if (actFail) actList = null; return true; };
-  const activityView = () => { const on = open?.kind === 'act', b = S.brief;
+  const activityView = (part = '') => { const on = open?.kind === 'act', b = S.brief;
     const facts = !b ? '' : `${S.act.levels.length > 1 ? `<div class="gd-chips">${S.act.levels.map(l => `<button type="button" class="${l === b ? 'on' : ''}" data-level="${l.hash}" aria-pressed="${l === b}">${esc(l.label)}</button>`).join('')}</div>` : ''}
       <ul class="gd-facts">${b.shields.length ? `<li><b>Scudi:</b> ${b.shields.map(e => EL_NAME[e]).join(', ')}. Si rompono prima con un'arma o un'abilità dello stesso elemento.</li>` : ''}${b.champions.map(c => `<li><b>${CHAMPIONS[c][0].toUpperCase()}${CHAMPIONS[c].slice(1)}:</b> li fermano le armi con ${FRAMES[c]}, e alcune esotiche.</li>`).join('')}
       ${b.rules.filter(r => /combinazioni|bloccato/i.test(r.name)).map(r => `<li><b>${esc(r.name)}:</b> ${esc(r.text)}</li>`).join('')}${!b.shields.length && !b.champions.length ? '<li>Per questa difficoltà Bungie non dichiara né scudi né campioni.</li>' : ''}
       ${(S.act.notes?.lines || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
       <p class="gd-note">${S.act.notes ? `Gli incontri li raccontano ${S.act.notes.sources.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join(' e ')}. ` : 'Bungie non pubblica quali boss ci sono. '}Il picco elementale attivo si vede solo in gioco, prima di partire.</p>`;
-    return `<section class="gd-block"><h2>Dove la usi</h2>${S.act ? `<div class="gd-anchor gd-act" style="--pic:url('${img(S.act.image)}')"><span><small>${S.act.type === 'Segrete' ? 'Segreta' : 'Incursione'}</small><b>${esc(S.act.name)}</b></span><button type="button" class="bx-ghost" data-open="act:1" aria-expanded="${on}">${on ? 'Chiudi' : 'Cambia'}</button><button type="button" class="bx-ghost" data-level="">Togli</button></div>${facts}`
-      : `<div class="gd-chips"><button type="button" class="${on ? '' : 'on'}" data-level="" aria-pressed="${!on}">Un po' ovunque</button><button type="button" class="${on ? 'on' : ''}" data-open="act:1" aria-expanded="${on}">In una segreta o incursione precisa</button></div>`}
+    if (part === 'facts') return `<section class="gd-block"><h2>${esc(S.act.name)}: cosa ti aspetta</h2>${facts}</section>`;
+    return `<section class="gd-block">${part ? '' : `<h2>Dove la usi</h2>${S.act ? `<div class="gd-anchor gd-act" style="--pic:url('${img(S.act.image)}')"><span><small>${S.act.type === 'Segrete' ? 'Segreta' : 'Incursione'}</small><b>${esc(S.act.name)}</b></span><button type="button" class="bx-ghost" data-open="act:1" aria-expanded="${on}">${on ? 'Chiudi' : 'Cambia'}</button><button type="button" class="bx-ghost" data-level="">Togli</button></div>${facts}`
+      : `<div class="gd-chips"><button type="button" class="${on ? '' : 'on'}" data-level="" aria-pressed="${!on}">Un po' ovunque</button><button type="button" class="${on ? 'on' : ''}" data-open="act:1" aria-expanded="${on}">In una segreta o incursione precisa</button></div>`}`}
       ${on ? `<div class="gd-open">${actList ? actList.map(g => `<h2 class="gd-h">${g.type}</h2><div class="gd-acts">${g.list.map(a => `<button type="button" data-level="${a.hash}" style="--pic:url('${img(a.image)}')"><b>${esc(a.name)}</b></button>`).join('')}</div>`).join('') : actFail ? '<p class="gd-note">L\'elenco di segrete e incursioni non arriva dal server. Se il sito gira sul tuo computer, chiudilo e riavvialo: probabilmente è partito prima dell\'ultimo aggiornamento.</p><button type="button" class="bx-ghost" data-acts>Riprova</button>' : '<p class="gd-note">Carico le attività…</p>'}</div>` : ''}</section>`; };
+
+  // Cosa c'è già nella build, passo per passo: una riga ciascuno.
+  const tale = (k) => { const n = ARMOR_SLOTS.reduce((a, s) => a + S.mods[s].length, 0);
+    return { missione: { name: [S.anchor?.name, S.act?.name || (S.use ? USES[S.use].label : '')].filter(Boolean).join(' · '), icon: S.anchor?.icon }, armi: { name: S.guns.map(g => g.name).join(', ') }, sotto: { name: S.sub?.name, icon: S.sub?.icon }, eso: { name: S.exo?.name, icon: S.exo?.icon },
+      mod: { name: n ? `${n} mod` : '' }, manuf: { name: S.relic?.name, icon: S.relic?.icon }, stat: { name: S.armor.length === 5 ? 'Set scelto' : S.targets.some(Boolean) ? 'Obiettivi fissati' : '' } }[k] || {}; };
+  // ---------- la missione, una domanda alla volta ----------
+  // Ogni risposta si riduce a una riga con «Cambia» e lascia il posto alla domanda dopo.
+  const missionView = () => {
+    const q = [];
+    const startDone = S.anchor || picked || S.use, whereKind = S.act ? 'act' : where || (S.use === 'l' ? 'l' : S.use ? 'x' : ''), whereDone = whereKind === 'l' || (whereKind === 'act' ? S.act : whereKind);
+    const kind = STARTS.find(([k]) => k === startKind);
+    q.push({ k: 'start', t: 'Da cosa parti?', done: startDone, icon: S.anchor?.icon, a: S.anchor ? S.anchor.name : kind[1],
+      body: () => startKind ? `<div class="gd-chips">${STARTS.map(([k, t]) => `<button type="button" class="${startKind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div><h2 class="gd-h">${{ x: 'Quale armatura?', w: 'Quale arma?', p: 'Quale super o abilità?', s: 'Quale sottoclasse?', k: 'Quale effetto?' }[startKind]}</h2><div class="gd-open">${startList()}</div>` : `<div class="gd-uses gd-starts">${STARTS.map(([k, t, h]) => `<button type="button" class="${startKind === k && (k || picked) ? 'on' : ''}" data-kind="${k}" aria-pressed="${startKind === k}"><b>${t}</b><small>${h}</small></button>`).join('')}</div>` });
+    const what = S.anchor ? S.anchor.name : 'la build';
+    q.push({ k: 'where', t: S.anchor ? `Dove usi ${esc(what)}?` : 'Dove la usi?', done: whereDone, icon: '', a: whereKind === 'l' ? 'Un po\' ovunque' : whereKind === 'act' ? `${S.act?.name || ''}${S.brief && S.act.levels.length > 1 ? `, ${S.brief.label}` : ''}` : 'In contenuti difficili',
+      body: () => `<div class="gd-uses gd-where">${[['l', 'Un po\' ovunque', 'Esplorare, pattuglie, attività tranquille. Non ti chiedo altro.'], ['x', 'In contenuti difficili', 'Scegli tu per quale momento.'], ['act', 'In una segreta o incursione precisa', 'Leggo scudi e campioni di quella attività.']].map(([k, t, h]) => `<button type="button" class="${whereKind === k || (k === 'act' && open?.kind === 'act') ? 'on' : ''}" data-where="${k}"><b>${t}</b><small>${h}</small></button>`).join('')}</div>${open?.kind === 'act' ? activityView('list') : ''}` });
+    if (whereDone && whereKind !== 'l') q.push({ k: 'use', t: 'In quale momento?', done: S.use && S.use !== 'l', a: USES[S.use]?.label,
+      body: () => `<div class="gd-uses">${Object.entries(USES).filter(([k]) => k !== 'l').map(([k, x]) => `<button type="button" class="${S.use === k ? 'on' : ''}" data-use="${k}" aria-pressed="${S.use === k}"><b>${esc(x.label)}${suits(k) ? `<em class="gd-top">Adatto a ${esc(S.anchor.name)}</em>` : ''}</b><small>${esc(x.hint)}</small></button>`).join('')}</div>` });
+    const cur = q.find(x => x.k === ask) || q.find(x => !x.done), shown = q.filter((x, i) => x.done || x === cur || q.slice(0, i).every(y => y.done));
+    const next = steps()[1];
+    return `<div class="gd-cls"><span>Classe</span><div class="gd-chips">${Object.entries(BUILD_CLASSES).map(([k, l]) => `<button type="button" class="${Number(k) === cls ? 'on' : ''}" data-cls="${k}" aria-pressed="${Number(k) === cls}">${l}</button>`).join('')}</div></div>
+      ${shown.map(x => x === cur ? `<section class="gd-block gd-q"><h2>${x.t}</h2>${x.body()}</section>` : `<div class="gd-answer">${x.icon ? pic(x.icon) : '<i aria-hidden="true">✓</i>'}<span><small>${x.t}</small><b>${esc(x.a || '')}</b></span><button type="button" class="bx-ghost" data-ask="${x.k}">Cambia</button></div>`).join('')}
+      ${cur ? '' : `${S.act ? activityView('facts') : ''}${S.use !== 'l' ? `<details class="gd-extra"><summary>Dimmi di più, se vuoi: cosa ti aspetta e da cosa ti difendi</summary>${chips(needsFor(S.use).map(k => [k, NEEDS[k]]), S.needs, 'data-need')}${S.use !== 'd' ? `<h2 class="gd-h">Da cosa ti difendi</h2>${chips(Object.entries(THREATS).map(([k, x]) => [k, x[0]]), S.threats, 'data-threat')}` : ''}</details>` : ''}
+        <div class="gd-do"><p><b>So quello che mi serve.</b> ${S.anchor ? `Tutto il resto lo scelgo attorno a ${esc(S.anchor.name)}.` : 'Ora scegliamo i pezzi, uno alla volta.'}</p><div><button type="button" class="bx-cta" data-step="${next.k}">Avanti: ${next.t} →</button>${ideas ? '' : '<button type="button" class="bx-ghost" data-ideas>Mostrami tre build già pronte</button>'}</div></div>${ideas ? ideasView() : ''}`}`;
+  };
 
   // ---------- tre strade ----------
   const ideasView = () => `<section class="gd-block"><h2>Tre strade diverse</h2>${ideas ? `<div class="gd-ideas">${ideas.map((i, n) => `<article><header>${pic(i.sub.icon)}<b>${esc(i.sub.name)}</b></header>
@@ -562,7 +628,7 @@ export async function viewGuide(params, ctx) {
   // ---------- armature pezzo per pezzo ----------
   const roomView = (pieces, final) => {
     const order = S.order ? [...S.order].map(Number) : [0, 1, 2, 3, 4, 5], goal = S.goal.some(Boolean) ? S.goal : S.targets, next = nextPiece(pieces, final, goal, order);
-    return `<h2 class="gd-h">Quanto può dare ogni pezzo</h2><div class="gd-room">${pieces.map(p => { const r = pieceRoom(p), max = r.top || 90; return `<div>${pic(p.icon)}<span><b>${esc(p.name)}</b>${tierTag(p.tierType === 6 ? 0 : r.tier)}${p.tierType === 6 ? '<em class="gd-tier ex">Esotica</em>' : ''}<small>${PIECES[p.slot]}${p.model ? ` · ${esc(p.model)}: ${archetypeText(p.model)}` : ''}</small></span>
+    return `<h2 class="gd-h">Quanto può dare ogni pezzo</h2><div class="gd-room">${pieces.map(p => { const r = pieceRoom(p), max = r.top || 90; return `<div>${pic(p.icon)}<span><b>${esc(p.name)}</b>${tierTag(p.tierType === 6 ? 0 : r.tier, p.power)}${p.tierType === 6 ? '<em class="gd-tier ex">Esotica</em>' : ''}<small>${PIECES[p.slot]}${p.model ? ` · ${esc(p.model)}: ${archetypeText(p.model)}` : ''}</small></span>
       <i class="gd-bar"><u class="next" style="width:${Math.min(100, r.full / max * 100)}%"></u><u style="width:${Math.min(100, r.now / max * 100)}%"></u></i><span class="gd-rn"><b>${r.now}</b><small>${[r.full > r.now ? `${r.full} al capolavoro` : '', r.top ? `tetto ${r.top}` : '', r.tier || p.tierType === 6 ? '' : 'senza grado'].filter(Boolean).join(' · ')}</small></span></div>`; }).join('')}</div>
       <p class="gd-note">Il tetto è il massimo di quel grado, capolavoro compreso; le armature vecchie un grado non ce l'hanno. Le armature esotiche con un archetipo hanno le statistiche di grado 5, qualunque sia la loro età.</p>
       ${next ? `<div class="gd-seek"><b>Cosa cercare</b><p>${PIECES[next.slot]} di grado 5, archetipo ${next.model} (${archetypeText(next.model)}). Quel pezzo oggi ti dà ${next.now} in ${STAT_NAMES[next.stat]}, il posto dove si guadagna di più.</p></div>` : ''}`; };
@@ -570,19 +636,53 @@ export async function viewGuide(params, ctx) {
     return `${sum > max ? `<p class="gd-note">Il traguardo chiede ${sum} punti. Cinque pezzi di grado 5 al capolavoro, con cinque mod da +10 e i tuoi frammenti, ne danno circa ${max}: qualcosa resta indietro comunque, e tocca all'ultima della lista.</p>` : ''}
       ${low ? `<div class="gd-seek"><b>Traguardo iniziale: ${S.goal.map((v, i) => v ? `${STAT_NAMES[i]} ${v}` : '').filter(Boolean).join(', ')}</b><p>L'hai abbassato a quello che hai oggi. Lo tengo da parte: quando un'armatura nuova ti ci avvicina, te lo dico.</p><button type="button" class="bx-ghost" data-regoal>Torna al traguardo iniziale</button></div>` : ''}`; };
   const upgradeView = () => { const u = S.armor.length === 5 && upgrade(); return !u ? '' : `<section class="gd-up"><b>Puoi fare meglio con quello che hai</b><p>${esc(u.gains.map(g => `${STAT_NAMES[g.i]} da ${g.from} a ${g.to}${g.to >= g.target ? ', traguardo raggiunto' : ` su ${g.target}`}`).join('. '))}.${u.losses.length ? ` In cambio scendono ${esc(u.losses.map(g => `${STAT_NAMES[g.i]} da ${g.from} a ${g.to}`).join(', '))}: sono più in basso nella tua lista.` : ''}</p>
-      <ul>${u.swaps.map(s => `<li><small>${PIECES[s.slot]}</small>${pic(s.out.icon)}<span>${esc(s.out.name)}</span><i aria-label="diventa">→</i>${pic(s.in.icon)}<span>${esc(s.in.name)}${tierTag(s.in.gearTier)}</span></li>`).join('')}</ul><button type="button" class="bx-cta" data-upgrade>Cambia questi pezzi</button></section>`; };
+      <ul>${u.swaps.map(s => `<li><small>${PIECES[s.slot]}</small>${pic(s.out.icon)}<span>${esc(s.out.name)}</span><i aria-label="diventa">→</i>${pic(s.in.icon)}<span>${esc(s.in.name)}${tierTag(s.in.gearTier, s.in.power)}</span></li>`).join('')}</ul><button type="button" class="bx-ghost" data-upgrade>Cambia questi pezzi</button></section>`; };
   const modList = (s, left) => { const want = wantMods()[s], b = build();
-    const list = data.mods[s].map(m => ({ m, top: want.includes(m.name), bad: modTrouble(s, m.name, b) })).sort((a, c) => c.top - a.top || !!a.bad - !!c.bad || a.m.name.localeCompare(c.m.name));
-    return `<div class="gd-open gd-plugs">${list.map(({ m, top, bad }) => { const why = S.mods[s].length >= 3 ? 'Hai già tre mod: togline una' : m.cost > left ? 'Energia insufficiente' : ''; return `<button type="button" class="${bad ? 'dead' : ''}" data-mod="${s}:${m.hash}" ${why ? `disabled title="${why}"` : ''}>${pic(m.icon)}<span><b>${esc(m.name)}</b><em>${m.cost} energia</em>${top ? '<em class="gd-top">Consigliata</em>' : ''}<small>${esc(m.description)}</small>${bad ? whys([['no', bad.replace(`${m.name}: `, '')]]) : ''}</span></button>`; }).join('')}</div>`; };
+    const others = parts(['mod']), list = data.mods[s].map(m => ({ m, top: want.includes(m.name), bad: modTrouble(s, m.name, b), fl: modFlow(m, others).why.filter(([t]) => t === 'si') })).sort((a, c) => c.top - a.top || !!a.bad - !!c.bad || c.fl.length - a.fl.length || a.m.name.localeCompare(c.m.name));
+    return `<div class="gd-open gd-plugs">${list.map(({ m, top, bad, fl }) => { const why = S.mods[s].length >= 3 ? 'Hai già tre mod: togline una' : m.cost > left ? 'Energia insufficiente' : ENERGY - left + m.cost > limitOf(s) ? 'Qui serve posto per la mod da +10 su cui conta il tuo set' : ''; return `<button type="button" class="${bad ? 'dead' : ''}" data-mod="${s}:${m.hash}" ${why ? `disabled title="${why}"` : ''}>${pic(m.icon)}<span><b>${esc(m.name)}</b><em>${m.cost} energia</em>${top ? '<em class="gd-top">Consigliata</em>' : ''}<small>${esc(m.description)}</small>${bad ? whys([['no', bad.replace(`${m.name}: `, '')]]) : whys(fl, 1)}</span></button>`; }).join('')}</div>`; };
+  const modWhy = (m) => whys(modFlow(m, parts(['mod'])).why.filter(([t]) => t === 'si'), 1);
   const findSets = () => { const k = statKey(); if (foundKey !== k) { found = search(); foundKey = k; } return found; };
+  const setNote = (l) => { const n = l.filter(tunes).length, low = l.filter(p => p.power && p.power < topArmor - 100);
+    return `Potere medio ${powerOf(l)}. ${n === 5 ? 'Tutti i pezzi si possono calibrare.' : n ? `${n} su 5 si ${n === 1 ? 'può' : 'possono'} calibrare: serve il grado 5.` : 'Nessun pezzo si può calibrare: serve il grado 5.'}${low.length ? ` Da infondere: ${esc(low.map(p => `${p.name} (${p.power})`).join(', '))}.` : ''}`; };
+  const topArmor = Math.max(0, ...armor.map(p => p.power || 0));
+  // ---------- bonus dei set: 2 pezzi ne danno uno, 4 un altro ----------
+  const wearing = () => armor.filter(p => S.armor.includes(p.instanceId));
+  const activeBonuses = (list) => { const n = new Map(); for (const p of list) if (p.set && data.sets[p.set.hash]) n.set(String(p.set.hash), (n.get(String(p.set.hash)) || 0) + 1);
+    return [...n].flatMap(([h, k]) => data.sets[h].perks.filter(b => b.n <= k).map(b => ({ h, set: data.sets[h].name, ...b }))); };
+  const rateSetBonus = (b, c = base(['set'])) => rateBonus(b, c, (SETS[S.use] || []).find(([h, n]) => h === b.h && n === b.n)?.[2]);
+  // Quello che puoi mettere insieme con i tuoi pezzi, dal più utile a questa build. Il posto dell'esotica non conta: non fa parte di nessun set.
+  const bonusOptions = () => { const have = new Map(), c = base(['set']), exoSlot = S.exo?.slot;
+    for (const p of armor) if (p.set && p.slot !== exoSlot && data.sets[p.set.hash]) have.set(String(p.set.hash), (have.get(String(p.set.hash)) || new Set()).add(p.slot));
+    return [...have].flatMap(([h, slots]) => { let sum = 0; return [...data.sets[h].perks].sort((a, b) => a.n - b.n).filter(b => slots.size >= b.n).map(b => { const r = rateSetBonus({ h, ...b }, c); sum += Math.max(0, r.score); return { h, n: b.n, slots, b, r, score: r.score, sum }; }); }).sort((a, b) => b.sum - a.sum); };
+  const wantSets = () => Object.fromEntries(S.sets.split(',').filter(Boolean).map(x => x.split(':')).map(([h, n]) => [h, Number(n)]));
+  const toText = (o) => Object.entries(o).map(([h, n]) => `${h}:${n}`).join(',');
+  let kitList = null, kitKey = '';
+  // I set tra cui scegliere: i migliori con i bonus più utili e quello che guarda solo le statistiche. Vince chi ci perde meno di quanto guadagna.
+  const kits = () => {
+    const k = JSON.stringify([statKey(), S.use, S.needs, S.sel, S.art, S.guns.map(g => g.key)]); if (kitKey === k) return kitList;
+    const plain = findSets(), c = base(['set']);
+    const dress = (r, sets) => { const bonus = activeBonuses(r.pieces).map(b => ({ ...b, r: rateSetBonus(b, c) })), lack = lackCost(r.final, S.targets); return { ...r, sets, bonus, lack, worth: bonus.reduce((a, b) => a + Math.max(0, Math.min(24, b.r.score)), 0) - lack }; };
+    let results = plain.results.slice(0, 3).map(r => dress(r, S.sets));
+    if (!S.sets && plain.results.length) {
+      const o = bonusOptions().filter(x => x.score > 0), two = o.filter(x => x.n === 2).slice(0, 3), combos = [...o.slice(0, 3).map(x => ({ s: { [x.h]: x.n }, v: x.sum })), ...two.flatMap((a, i) => two.slice(i + 1).map(b => ({ s: { [a.h]: 2, [b.h]: 2 }, v: a.sum + b.sum })))].sort((a, b) => b.v - a.v).slice(0, 3);
+      const made = combos.map(({ s }) => { const r = ctx.optimizeArmor(armor, { ...searchOpts(S.targets), sets: s }).results[0]; return r && dress(r, toText(s)); }).filter(Boolean);
+      const seen = new Set(), id = (r) => r.pieces.map(p => p.instanceId).join();
+      const pure = { ...results[0], sets: '', pure: true };
+      results = [...made, pure].sort((a, b) => b.worth - a.worth).concat(results.slice(1).map(r => ({ ...r, sets: '' }))).filter(r => !seen.has(id(r)) && seen.add(id(r)));
+      if (!results.slice(0, 3).some(r => id(r) === id(pure))) results = [...results.slice(0, 2), pure];
+    }
+    kitKey = k; return kitList = { ...plain, results: results.slice(0, 3) };
+  };
+  const bonusLine = (b) => `<li><b>${b.n} pezzi · ${esc(b.set)}: ${esc(b.name)}</b><small>${esc(b.description.replace(/\n+/g, ' '))}</small>${whys(b.r.why.filter(([t]) => t !== 'info'), 2)}</li>`;
+  // Per chi vuole decidere da sé: ogni bonus che i tuoi pezzi possono accendere.
+  const bonusView = () => { const l = bonusOptions(), on = wantSets(); if (!l.length) return '';
+    return `<details class="gd-dead gd-bon" ${S.sets ? 'open' : ''}><summary>Scegli tu il bonus: ${l.length} che i tuoi pezzi possono accendere</summary><div class="gd-list">${l.map(x => `<button type="button" class="gd-row ${on[x.h] === x.n ? 'on' : ''}" data-bset="${x.h}:${x.n}" aria-pressed="${on[x.h] === x.n}"><span><b>${esc(data.sets[x.h].name)}</b><em>${x.n} pezzi: ${esc(x.b.name)}</em><small>${esc(x.b.description.replace(/\n+/g, ' '))}</small>${whys(x.r.why, 2)}</span></button>`).join('')}</div></details>`; };
   const setsView = (f) => {
-    const have = new Map(); for (const p of armor) if (p.set) have.set(p.set.hash, (have.get(p.set.hash) || new Set()).add(p.slot));
-    const fit = (SETS[S.use] || []).filter(([h, n]) => (have.get(h)?.size || 0) >= n && data.sets[h]);
-    const head = fit.length ? `<h2 class="gd-h">Bonus dei set adatti alla missione</h2>${chips(fit.map(([h, n, why]) => [`${h}:${n}`, `${data.sets[h].name}, ${n} pezzi: ${why}`]), S.sets, 'data-bset')}` : '';
+    const head = '';
     if (f.missing?.length) return `${head}<p class="gd-note">Ti mancano armature per: ${f.missing.map(s => PIECES[s]).join(', ')}.</p>`;
     if (!f.results.length) return `${head}<p class="gd-note">Con questo bonus del set non esiste nessuna combinazione: toglilo.</p>`;
-    return `${head}<h2 class="gd-h">I set migliori tra le tue ${armor.length} armature</h2><div class="gd-sets">${f.results.slice(0, 3).map((r, n) => { const on = S.armor.length === 5 && r.pieces.every(p => S.armor.includes(p.instanceId)); return `<div class="${on ? 'on' : ''}"><div class="gd-seth"><b>${n ? `Alternativa ${n}` : 'Il più vicino'}</b><small>${r.feasible ? 'Arriva a tutti gli obiettivi' : `Mancano ${r.final.map((v, i) => v < S.targets[i] ? `${STAT_NAMES[i]} ${S.targets[i] - v}` : '').filter(Boolean).join(', ')}`}</small></div>
-      <div class="gd-pieces">${r.pieces.map(p => `<span class="${p.tierType === 6 ? 'ex' : ''}" title="${esc(p.name)}">${pic(p.icon)}</span>`).join('')}</div><div class="gd-fin">${r.final.map((v, i) => `<span class="${v < S.targets[i] ? 'low' : ''}"><small>${STAT_NAMES[i]}</small><b>${v}</b></span>`).join('')}</div><button type="button" class="${on ? 'bx-ghost' : 'bx-cta'}" data-set="${n}" ${on ? 'disabled' : ''}>${on ? 'Scelto' : 'Usa questo set'}</button></div>`; }).join('')}</div>`; };
+    return `${head}<h2 class="gd-h">I set migliori tra le tue ${armor.length} armature</h2><div class="gd-sets">${f.results.slice(0, 3).map((r, n) => { const on = S.armor.length === 5 && r.pieces.every(p => S.armor.includes(p.instanceId)); return `<div class="${on ? 'on' : ''}"><div class="gd-seth"><b>${r.pure && n ? 'Solo statistiche' : n ? `Alternativa ${n}` : 'Consigliato'}</b><small>${r.feasible ? 'Arriva a tutti gli obiettivi' : `Mancano ${r.final.map((v, i) => v < S.targets[i] ? `${STAT_NAMES[i]} ${S.targets[i] - v}` : '').filter(Boolean).join(', ')}`}</small></div>
+      <div class="gd-pieces">${r.pieces.map(p => `<span class="${p.tierType === 6 ? 'ex' : ''}" title="${esc(`${p.name}${p.power ? `, potere ${p.power}` : ''}${p.gearTier ? `, grado ${p.gearTier}` : ''}`)}">${pic(p.icon)}<small>${p.power || ''}${p.gearTier ? `<i>G${p.gearTier}</i>` : ''}</small></span>`).join('')}</div><p class="gd-note">${setNote(r.pieces)}</p>${r.bonus?.length ? `<ul class="gd-bonus">${r.bonus.map(bonusLine).join('')}</ul>` : '<p class="gd-note">Nessun bonus di set acceso.</p>'}<div class="gd-fin">${r.final.map((v, i) => `<span class="${v < S.targets[i] ? 'low' : ''}"><small>${STAT_NAMES[i]}</small><b>${v}</b></span>`).join('')}</div><button type="button" class="${on || n || S.armor.length === 5 ? 'bx-ghost' : 'bx-cta'}" data-set="${n}" ${on ? 'disabled' : ''}>${on ? 'Scelto' : 'Usa questo set'}</button></div>`; }).join('')}</div>`; };
   const recap = () => `<div class="gd-recap">
     <div><small>Sottoclasse</small><b>${esc(S.sub?.name || '–')}</b><span>${plugsOn().map(p => `<img src="${esc(img(p.icon))}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy">`).join('')}</span></div>
     <div><small>Armi</small>${S.guns.map(g => `<b>${pic(g.icon)}${esc(g.name)}</b>`).join('') || '<b>–</b>'}</div>
@@ -725,7 +825,7 @@ export async function viewGuide(params, ctx) {
     rows.push({ k: 'mod', label: 'Mod', name: nm ? `${nm} mod su 5 pezzi` : '', note: nm ? ARMOR_SLOTS.filter(s => S.mods[s].length).slice(0, 2).map(s => `${PIECES[s]}: ${S.mods[s].map(m => m.name).join(', ')}`).join(' · ') : '' });
     rows.push({ k: 'manuf', label: 'Manufatto', icon: S.relic?.icon, name: S.relic?.name, note: S.relic ? (() => { const f = relicList().find(x => x.A === S.relic)?.f; return f?.best.length ? `Rende con ${f.best.slice(0, 3).join(', ')}` : ''; })() : '' });
     const fin = S.armor.length === 5 ? finalStats() : null;
-    rows.push({ k: 'stat', label: 'Armature', name: fin ? 'Set scelto' : S.targets.some(Boolean) ? 'Obiettivi fissati' : '', note: (fin || S.targets).some(Boolean) ? (fin || S.targets).map((v, i) => v ? `${STAT_NAMES[i]} ${v}` : '').filter(Boolean).slice(0, 4).join(' · ') : '' });
+    rows.push({ k: 'stat', label: 'Armature', name: fin ? 'Set scelto' : S.targets.some(Boolean) ? 'Obiettivi fissati' : '', note: fin && activeBonuses(wearing()).length ? activeBonuses(wearing()).map(b => `${b.set}, ${b.n} pezzi: ${b.name}`).join(' · ') : (fin || S.targets).some(Boolean) ? (fin || S.targets).map((v, i) => v ? `${STAT_NAMES[i]} ${v}` : '').filter(Boolean).slice(0, 4).join(' · ') : '' });
     return rows;
   };
   // I legami tra i pezzi sul banco: chi genera un effetto e chi lo sfrutta. Una riga per effetto, con i pezzi ai due capi.
@@ -734,7 +834,7 @@ export async function viewGuide(params, ctx) {
       ...plugsOn().map(p => ({ row: 'sotto', name: p.name, icon: p.icon, kws: forSuper(p.kws, kit) })),
       ...(S.exo ? [{ row: 'eso', name: S.exo.name, icon: S.exo.icon, kws: forSuper(exoKws(S.exo), kit) }] : []),
       ...S.guns.map(g => ({ row: `gun${SLOTS.indexOf(g.slot)}`, name: g.name, icon: g.icon, kws: gunKws(g) })),
-      ...(S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ row: 'manuf', name: p.name, icon: p.icon, kws: p.kws || [] })) : [])];
+      ...(S.relic ? perksOf(S.relic).filter(p => S.art.includes(p.hash)).map(p => ({ row: 'manuf', name: p.name, icon: p.icon, kws: forSuper(p.kws || [], kit) })) : [])];
     const by = new Map();
     for (const p of pieces) for (const k of p.kws || []) { if (k.id === 'trascendenza') continue;
       const b = by.get(k.id) || by.set(k.id, { id: k.id, label: k.label, gen: [], use: [] }).get(k.id);
@@ -833,22 +933,24 @@ export async function viewGuide(params, ctx) {
     if (BANCO) return drawBanco();
     fixes = [];
     setFit();
-    const STEPS = steps(), { goals } = status(), n = STEPS.findIndex(s => s.k === step), of = (k) => goals.filter(g => g.step === k), miss = (k) => of(k).filter(g => g.state === 'no').length;
-    const real = goals.length, ok = goals.filter(g => g.state === 'ok').length, [q, lead] = HEAD[step], locked = !S.use;
-    const prev = STEPS[n - 1], next = STEPS[n + 1], here = of(step), left = miss(step);
+    const STEPS = steps(), { goals } = status(), n = STEPS.findIndex(s => s.k === step), of = (k) => goals.filter(g => g.step === k);
+    const real = goals.length, ok = goals.filter(g => g.state === 'ok').length, [q, lead] = HEAD[step];
+    const prev = STEPS[n - 1], next = STEPS[n + 1], here = of(step);
     root.style.setProperty('--art', S.sub?.image ? `url("${img(S.sub.image)}")` : 'none');
     const state = (k) => { if (k === 'verifica') return ''; const l = of(k); return !l.length ? '' : l.every(g => g.state === 'ok') ? 'ok' : l.some(g => g.state === 'no') ? (l.some(g => g.state === 'ok') ? 'part' : '') : 'warn'; };
     const body = VIEW[step]();
-    root.innerHTML = `<nav class="gd-rail" aria-label="Passi">${STEPS.map((s, i) => `<button type="button" data-step="${s.k}" class="${state(s.k)} ${s.k === step ? 'cur' : ''}" ${s.k === step ? 'aria-current="step"' : ''} ${locked && i ? 'disabled' : ''}><i>${state(s.k) === 'ok' ? '✓' : i + 1}</i><span>${s.t}</span></button>`).join('')}</nav>
+    const todo = here.filter(g => g.state !== 'ok'), mission = step === 'missione', ready = mission ? !!S.use : filled(step);
+    root.innerHTML = `<nav class="gd-rail" aria-label="Passi">${STEPS.map((s, i) => `<button type="button" data-step="${s.k}" class="${state(s.k)} ${s.k === step ? 'cur' : ''}" ${s.k === step ? 'aria-current="step"' : ''}><i>${state(s.k) === 'ok' ? '✓' : i + 1}</i><span>${s.t}</span></button>`).join('')}</nav>
       <div class="gd-grid"><div class="gd-main"><header class="gd-head"><small>Passo ${n + 1} di ${STEPS.length} · ${BUILD_CLASSES[cls]}${S.use ? ` · ${esc(USES[S.use].label)}` : ''}${S.act ? ` · ${esc(S.act.name)}${S.act.levels.length > 1 && S.brief ? `, ${esc(S.brief.label)}` : ''}` : ''}</small><h1 tabindex="-1">${q}</h1><p>${lead}</p></header>
-        ${here.length ? `<section class="gd-target"><h2>Traguardo di questo passo</h2><ul class="gd-goals">${here.map(g => goalRow(g)).join('')}</ul></section>` : ''}
-        ${body}</div>
-        <aside class="gd-side"><h2>Traguardo della build</h2>${S.use ? `<p class="gd-count"><b>${ok}</b> di ${real} raggiunti</p><div class="gd-meter"><i style="width:${(ok / real) * 100}%"></i></div>` : '<p class="gd-note">Prende forma quando scegli la missione.</p>'}
-          ${STEPS.filter(s => of(s.k).length).map(s => `<button type="button" class="gd-sg ${s.k === step ? 'cur' : ''}" data-step="${s.k}"><b>${s.t}</b>${of(s.k).map(g => `<span class="${g.state}"><i aria-hidden="true">${MARK[g.state]}</i>${esc(g.label)}</span>`).join('')}</button>`).join('')}
-          <a class="gd-skip" href="#/b?${esc(query())}">Salta la guida e apri il Builder</a></aside></div>
+        ${body}
+        ${!mission && step !== 'verifica' && ready && todo.length ? `<section class="gd-target"><h2>Si può migliorare</h2><ul class="gd-goals">${todo.map(g => goalRow(g)).join('')}</ul></section>` : ''}</div>
+        <aside class="gd-side"><h2>La tua build</h2>
+          ${STEPS.filter(s => s.k !== 'verifica').map(s => { const x = tale(s.k), no = S.use ? of(s.k).filter(g => g.state === 'no').length : 0, set = s.k === 'missione' ? !!S.use : filled(s.k);
+            return `<button type="button" class="gd-sg ${s.k === step ? 'cur' : ''} ${x.name ? '' : 'empty'}" data-step="${s.k}"><small>${s.t}</small><b>${x.icon ? pic(x.icon) : ''}${esc(x.name || 'Da scegliere')}</b>${set && no && s.k !== 'missione' ? `<span class="no">${no === 1 ? 'Una cosa da migliorare' : `${no} cose da migliorare`}</span>` : ''}</button>`; }).join('')}
+          <a class="gd-skip" href="#/b?${esc(S.sub || S.exo || S.guns.length ? query() : `indosso=1&c=${cls}`)}">Salta la guida e apri il Builder</a></aside></div>
       <footer class="gd-foot">${prev ? `<button type="button" class="bx-ghost" data-step="${prev.k}">← ${prev.t}</button>` : '<span></span>'}
         <span class="gd-mini">${S.sub ? pic(S.sub.icon) : ''}${S.guns.map(g => pic(g.icon)).join('')}${S.exo ? pic(S.exo.icon) : ''}<em>${S.use ? `${ok} di ${real} traguardi` : ''}</em></span>
-        ${next ? `<button type="button" class="${left ? 'bx-ghost' : 'bx-cta'}" data-step="${next.k}" ${locked ? 'disabled' : ''}>${left ? `Avanti lo stesso (${left === 1 ? 'manca 1' : `mancano ${left}`})` : `${next.t} →`}</button>` : `<a class="bx-cta" href="#/b?${esc(query())}">Apri nel Builder</a>`}</footer>`;
+        ${next ? `<button type="button" class="bx-ghost" data-step="${next.k}">${ready ? '' : 'Salta e vai avanti: '}${next.t} →</button>` : `<a class="bx-cta" href="#/b?${esc(query())}">Apri nel Builder</a>`}</footer>`;
     root.querySelector('.gd-rail .cur')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
@@ -867,9 +969,14 @@ export async function viewGuide(params, ctx) {
     const d = b.dataset, flip = (key, k) => { S[key] = S[key].includes(k) ? S[key].replace(k, '') : S[key] + k; };
     if (d.step) return go(d.step);
     if (d.fix != null) return act('', fixes[Number(d.fix)].run);
-    if (d.kind != null) { startKind = d.kind; open = null; if (!d.kind || S.anchor?.kind !== d.kind) return act(`[data-kind="${d.kind}"]`, () => { S.anchor = null; ideas = null; }); draw(); return; }
-    if (d.start) return act('.gd-anchor button, [data-start].on', () => { const g = d.start.startsWith('w:') && extra.get(`c${d.start.slice(2)}`); if (g && !pool.some(x => x.id === g.id)) setGun(g); applyAnchor(anchorOf(d.start)); open = null; });
-    if (d.level != null) { await loadActivity(d.level); open = null; ideas = null;
+    if (d.ask) { ask = d.ask; if (ask === 'start') picked = false; draw(); return; }
+    if (d.where) { ask = ''; picked = true; open = null; ideas = null;
+      if (d.where === 'act') { where = 'act'; ask = 'where'; open = { kind: 'act', key: '1' }; if (!actList && !await loadActs()) return; draw(); return; }
+      where = d.where; if (S.act) await loadActivity('');
+      return act('.gd-do .bx-cta, [data-use]', () => { if (d.where === 'l') roam(); else if (S.use === 'l') { S.use = ''; S.needs = ''; } }); }
+    if (d.kind != null) { startKind = d.kind; picked = !d.kind; ask = d.kind ? 'start' : ''; open = null; if (!d.kind || S.anchor?.kind !== d.kind) return act(`[data-kind="${d.kind}"]`, () => { S.anchor = null; ideas = null; }); draw(); return; }
+    if (d.start) return act('.gd-anchor button, [data-start].on', () => { const g = d.start.startsWith('w:') && extra.get(`c${d.start.slice(2)}`); if (g && !pool.some(x => x.id === g.id)) setGun(g); applyAnchor(anchorOf(d.start)); open = null; ask = ''; });
+    if (d.level != null) { await loadActivity(d.level); open = null; ideas = null; ask = ''; picked = true; where = d.level ? '' : 'x'; if (d.level && S.use === 'l') S.use = '';
       return act('.gd-act button', () => { if (!S.brief) return; S.use ||= 'i'; const want = `osm${S.brief.champions.length ? 'e' : ''}`; if (S.use === 'i') S.needs = letters(S.needs + (S.needs ? (S.brief.champions.length ? 'e' : '') : want), needsFor('i')); }); }
     if ('acts' in d) { if (await loadActs()) draw(); return; }
     if ('ideas' in d) { ideas = findIdeas(); draw(); root.querySelector('[data-idea]')?.focus({ preventScroll: true }); return; }
@@ -878,7 +985,7 @@ export async function viewGuide(params, ctx) {
     if ('upgrade' in d) return act('', () => useSet(upgrade().set));
     if ('propose' in d) return act('[data-propose]', () => { open = null; PROPOSE[step](); });
     if (d.cls) { if (Number(d.cls) !== cls) { const q = new URLSearchParams({ passo: 'missione', c: d.cls }); if (S.use) q.set('u', S.use); if (S.needs) q.set('q', S.needs); if (S.threats) q.set('v', S.threats); if (S.at) q.set('at', S.at); location.hash = `${ROUTE}?${q}`; } return; }
-    if (d.use) return act(`[data-use="${d.use}"]`, () => { ideas = null; S.use = d.use; S.needs = letters(S.needs, needsFor(d.use)); if (S.targets.some(Boolean)) PROPOSE.stat(); });
+    if (d.use) return act(`[data-use="${d.use}"]`, () => { ideas = null; ask = ''; S.use = d.use; S.needs = letters(S.needs || 'os', needsFor(d.use)); if (d.use === 'l') roam(); if (S.targets.some(Boolean)) PROPOSE.stat(); });
     if (d.need) return act(`[data-need="${d.need}"]`, () => { ideas = null; flip('needs', d.need); });
     if (d.threat) return act(`[data-threat="${d.threat}"]`, () => flip('threats', d.threat));
     if (d.open) { const [kind, key] = d.open.split(':'); open = open?.kind === kind && open.key === key ? null : { kind, key }; if (kind === 'act' && open && !actList && !await loadActs()) return; draw(); root.querySelector(`[data-open="${d.open}"]`)?.focus({ preventScroll: true }); return; }
@@ -894,8 +1001,10 @@ export async function viewGuide(params, ctx) {
     if (d.art) return act(`[data-art="${d.art}"]`, () => { S.art = S.art.includes(d.art) ? S.art.filter(h => h !== d.art) : [...S.art, d.art]; });
     if (d.up) return act(`[data-up="${Number(d.up) - 1}"]`, () => { const o = [...(S.order || '012345')], n = Number(d.up); [o[n - 1], o[n]] = [o[n], o[n - 1]]; S.order = o.join(''); dropArmor(); });
     if (d.t) return act(`[data-t="${d.t}"]`, () => { const [i, v] = d.t.split(':').map(Number); S.targets = S.targets.map((x, k) => k === i ? Math.max(0, Math.min(200, Math.round((x + v) / 10) * 10)) : x); S.goal = [...S.targets]; dropArmor(); });
-    if (d.bset) return act(`[data-bset="${d.bset}"]`, () => { S.sets = S.sets === d.bset ? '' : d.bset; dropArmor(); });
-    if (d.set) return act('', () => useSet(findSets().results[Number(d.set)]));
+    if (d.bset) return act(`[data-bset="${d.bset}"]`, () => { const [h, n] = d.bset.split(':'), now = wantSets(), was = now[h] === Number(n); delete now[h];
+      // In quattro posti ci stanno un bonus da 4, o due da 2.
+      S.sets = was ? toText(now) : Number(n) > 2 ? d.bset : toText(Object.fromEntries([...Object.entries(now).filter(([, k]) => k === 2).slice(-1), [h, 2]])); dropArmor(); });
+    if (d.set) return act('', () => { const r = kits().results[Number(d.set)]; S.sets = r.sets; useSet(r); });
     if ('pair' in d) { // stessa sottoclasse, esotica e armi; il resto si rifà per l'altro momento
       const to = S.use === 'i' ? 'd' : 'i', q = new URLSearchParams(query());
       for (const k of ['q', 'v', 'd', 'z', 'r', 't', 'tg', 'o', 'b', 'm', 'k', 'l', 'n']) q.delete(k);
@@ -905,19 +1014,19 @@ export async function viewGuide(params, ctx) {
   });
   // Ricerca di un'arma per nome, anche tra quelle che non si possiedono.
   const extra = new Map();
-  let timer, ask = 0;
+  let timer, asked = 0;
   root.addEventListener('input', (e) => {
     if (e.target.matches('[data-filter]')) { const q = e.target.value.trim().toLowerCase(); e.target.nextElementSibling.querySelectorAll('[data-find]').forEach(b => { b.hidden = !!q && !b.dataset.find.includes(q); }); return; }
     const inp = e.target.closest('[data-q]');
     if (!inp) return;
     clearTimeout(timer);
-    const q = inp.value.trim(), slot = inp.dataset.q, n = ++ask, box = inp.parentElement.querySelector('[data-found]'), ranked = inp.parentElement.querySelector('[data-ranked]');
+    const q = inp.value.trim(), slot = inp.dataset.q, n = ++asked, box = inp.parentElement.querySelector('[data-found]'), ranked = inp.parentElement.querySelector('[data-ranked]');
     if (q.length < 2) { box.hidden = true; ranked.hidden = false; return; }
     timer = setTimeout(async () => {
       const others = S.guns.filter(x => x.slot !== slot), any = slot === '*', own = pool.filter((g, i, l) => (any ? l.findIndex(x => x.name === g.name) === i : g.slot === slot) && g.name.toLowerCase().includes(q.toLowerCase())), names = new Set(own.map(g => g.name));
       const rows = (await ctx.api(`search?sec=armi&dedupe=1&limit=12&q=${encodeURIComponent(q)}`)).rows.filter(r => !names.has(r.name));
       const far = (await Promise.all(rows.map(r => get(`builder-weapon/${r.id}`).catch(() => null)))).filter(d => d && (any || d.slot === slot)).map(d => catalogGun(d));
-      if (n !== ask || !document.contains(box)) return;
+      if (n !== asked || !document.contains(box)) return;
       far.forEach(g => extra.set(g.key, g));
       if (any) box.innerHTML = [...own, ...far].map(g => pickRow('start', `w:${g.id}`, g.icon, g.name, [g.type, g.element, !g.it && profile ? 'non ce l\'hai' : ''].filter(Boolean).join(' · '), '', false)).join('') || '<p class="gd-note">Nessuna arma con questo nome.</p>';
       else box.innerHTML = [...own, ...far].map(g => { const r = rateWeapon(g, others, S); if (!g.it && profile) r.why.unshift(['no', 'Non ce l\'hai']); return gunRow(g, r); }).join('') || '<p class="gd-note">Nessuna arma con questo nome in questo slot.</p>';

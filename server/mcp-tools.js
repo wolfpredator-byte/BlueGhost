@@ -15,6 +15,7 @@ import { mapList, mapData, foundOf } from './maps.js';
 import { SECTIONS } from './sections.js';
 import { armorMods, artifacts, builderWeapon, weaponInfo } from './builder.js';
 import { USES, NEEDS, THREATS, SOURCE, needsFor, goals as startGoals, reviewBuild, artFits } from '../public/build-rules.js';
+import { hold, sceneOf } from '../public/keyword-marks.js';
 
 const ITEM = 'DestinyInventoryItemDefinition', ACTIVITY = 'DestinyActivityDefinition';
 const RECORD = 'DestinyRecordDefinition', NODE = 'DestinyPresentationNodeDefinition';
@@ -156,7 +157,7 @@ function itemCard(store, id) {
     })),
     perk_intrinseci: sockets.length ? null : it.perks.map(p => compact({ nome: p.name, descrizione: p.description })),
     set: it.set ? { nome: it.set.name, bonus: it.set.perks.map(p => `${p.count} pezzi: ${p.name}. ${p.description}`), dettagli_community: it.set.compendium?.map(c => c.text) } : null,
-    parole_chiave: it.keywords.map(k => `${k.label} (${k.roles.join(', ')})`),
+    parole_chiave: it.keywords.map(k => `${k.label} (${k.roles.join(', ')}${k.possible ? `; solo con ${k.via.slice(0, 4).join(', ')}` : ''})`),
     come_si_ottiene: it.collectible?.source, stagione: it.season?.name, link: link(ITEM, id),
   });
 }
@@ -172,7 +173,7 @@ function activityCard(store, id) {
 
 // ---------- builder ----------
 
-const USE_NAMES = { i: 'incontro', d: 'danni_al_boss', g: 'granate', p: 'corpo_a_corpo' };
+const USE_NAMES = { l: 'ovunque', i: 'incontro', d: 'danni_al_boss', g: 'granate', p: 'corpo_a_corpo' };
 const NEED_NAMES = { o: 'molti_nemici', s: 'sopravvivenza', e: 'nemici_potenti', h: 'molti_colpi', m: 'munizioni_pesanti', b: 'equipaggiamento_bloccato', c: 'super_da_danni' };
 const THREAT_NAMES = { v: 'vuoto', l: 'solare', a: 'arco', g: 'stasi', t: 'telascura', f: 'da_lontano', n: 'da_vicino' };
 const oneOf = (values) => ({ type: 'array', maxItems: values.length, items: { type: 'string', enum: values } });
@@ -293,9 +294,10 @@ function buildLink(store, a) {
   if (use && !a.statistiche) { const g = startGoals(use, needs); targets = g.t; q.set('t', g.t.join('.')); q.set('o', g.order); chosen.statistiche = Object.fromEntries(STAT_NAMES.map((n, i) => [n, g.t[i]]).filter(([, v]) => v)); }
   const parts = [...(chosen.plugs || []), ...(x ? [x] : []), ...(w ? [w] : []), ...guns.flatMap(g => [{ id: g.id, name: g.nome }, ...g.perk]), ...art];
   delete chosen.plugs;
+  const scene = sceneOf([...parts.map(p => ({ name: p.name, type: store.entry(ITEM, p.id || p.hash)?.type_name })), ...(w ? [{ name: w.name, ...weaponInfo(store, w.id), type: w.type_name }] : []), ...guns.map(g => ({ ...g.info, name: g.nome, type: store.entry(ITEM, g.id)?.type_name })), ...[...parts, ...Object.values(picked).flat()].map(p => ({ name: p.name, kws: store.keywordsFor(p.id || p.hash) }))]);
   const review = reviewBuild({ use, needs, threats, mods: picked, art, targets,
     weapons: [...(w ? [{ name: w.name, ...weaponInfo(store, w.id) }] : []), ...guns.map(g => ({ ...g.info, exotic: false }))],
-    parts: parts.map(p => ({ name: p.name, produces: store.keywordsFor(p.id || p.hash).filter(k => k.roles.includes('genera')).map(k => k.id) })) });
+    parts: parts.map(p => ({ name: p.name, produces: hold({ kws: store.keywordsFor(p.id || p.hash) }, scene).kws.filter(k => k.roles.includes('genera')).map(k => k.id) })) });
   const check = compact({ esigenze: review.cover.map(c => compact({ esigenza: c.label, coperta: c.ok ? 'sì' : 'no', da: c.by.slice(0, 6), consiglio: c.text })),
     da_cambiare: review.checks.filter(c => c.level === 'bad').map(c => c.text), da_valutare: review.checks.filter(c => c.level === 'tip').map(c => c.text) });
   if (a.nome) q.set('n', String(a.nome).slice(0, 60));
@@ -343,7 +345,7 @@ export const TOOLS = [
     if (!a.parola) return all.map(k => ({ id: k.id, nome: k.label, elemento: k.element, oggetti: k.count }));
     const n = norm(a.parola), k = all.find(x => x.id === n || norm(x.label) === n) || all.find(x => norm(x.label).includes(n));
     if (!k) throw fail(`Parola chiave "${a.parola}" sconosciuta. Quelle disponibili: ${all.map(x => x.label).join(', ')}.`);
-    const d = store.keyword(k.id), groups = (list) => Object.fromEntries(list.map(g => [g.label, g.rows.map(r => r.name)]));
+    const d = store.keyword(k.id), groups = (list) => Object.fromEntries(list.map(g => [g.label, g.rows.map(r => r.prova ? `${r.name}: ${r.prova}${r.condizione ? ` (condizione: ${r.condizione})` : ''}` : r.name)]));
     return { nome: d.label, elemento: d.element, la_generano: groups(d.genera), ne_approfittano: groups(d.sfrutta), link: siteUrl(`#/k/${d.id}`) };
   }),
 

@@ -56,6 +56,8 @@ export async function updateClarity(log = console.log) {
 }
 
 export const clarityFor = (hash) => data.get(String(hash)) || null;
+/** Le voci il cui testo contiene una di queste espressioni. */
+export const clarityIdsWith = (re) => [...data].filter(([, e]) => e.blocks.some(b => re.test(b.map(l => l.text).join('')))).map(([id]) => id);
 export const clarityVersion = () => version;
 
 // Aggiunge le descrizioni della community all'oggetto e ai suoi plug (anche alla versione migliorata).

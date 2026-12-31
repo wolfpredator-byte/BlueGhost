@@ -17,7 +17,7 @@ const MAX_AGE = 24 * 3600e3;
 
 let byHash = new Map(), bySet = new Map(), meta = null;
 
-const norm = (s) => String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[↑*]/g, '').replace(/\s+/g, ' ').trim();
+export const norm = (s) => String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[↑*]/g, '').replace(/\s+/g, ' ').trim();
 
 function load() {
   try {
@@ -28,7 +28,7 @@ function load() {
   } catch { /* nessuna copia locale */ }
 }
 
-function parseCsv(t) {
+export function parseCsv(t) {
   const rows = [];
   let row = [], f = '', q = false;
   for (let i = 0; i < t.length; i++) {
@@ -46,24 +46,26 @@ function parseCsv(t) {
 
 // Coppie "nome → testo" da un foglio. Il nome è la prima riga di una cella breve; il testo è la cella piena
 // successiva sulla stessa riga. Una riga con solo testo continua la voce sopra nella stessa colonna
-// (es. "4 Piece | …" sotto "2 Piece | …" nei bonus dei set).
-// Il foglio dell'artefatto ha invece una riga di nomi e sotto una riga di testi, spostati di una colonna a sinistra.
-function extract(rows, nameRows = false) {
+// (es. "4 Piece | …" sotto "2 Piece | …" nei bonus dei set). Solo quelle: le altre celle sotto sono note generali o tabelle di un'altra cosa.
+// Il foglio dell'artefatto ha invece una riga di nomi e sotto una riga di testi, spostati di una colonna a sinistra: lì una riga è tutta di nomi
+// o tutta di testi. Guardare le celle una per una non basta: "Conductive Cosmic Crystal" è lungo quanto una descrizione breve.
+export function extract(rows, nameRows = false) {
+  if (nameRows) {
+    const out = [];
+    rows.forEach((row, r) => {
+      const names = row.map((c, i) => [i, c.trim()]).filter(([, c]) => c), below = rows[r + 1] || [];
+      if (!names.length || !names.every(([, c]) => c.length < 60 && !c.includes('\n'))) return;
+      const texts = below.map((c, i) => [i, c.trim()]).filter(([, c]) => c);
+      if (!texts.some(([, c]) => c.includes('\n') || c.length >= 60)) return; // sotto c'è un'altra riga di nomi
+      for (const [i, name] of names) { const text = (below[i - 1] || '').trim(); if (text.length >= 25) out.push({ name, text }); }
+    });
+    return out;
+  }
   const entries = [], lastByCol = new Map();
-  let names = new Map();
   for (const row of rows) {
-    const before = entries.length, shorts = new Map();
     for (let i = 0; i < row.length; i++) {
       const cell = row[i].trim();
       if (!cell) continue;
-      if (cell.length < 60 && !cell.includes('\n')) shorts.set(i, cell);
-      const above = nameRows && (names.get(i + 1) || names.get(i));
-      if (above && cell.length >= 25) {
-        const e = { name: above, text: cell };
-        entries.push(e);
-        lastByCol.set(i, e);
-        continue;
-      }
       const name = cell.split('\n')[0].trim();
       let j = i + 1;
       while (j < row.length && j <= i + 3 && !row[j].trim()) j++;
@@ -74,13 +76,27 @@ function extract(rows, nameRows = false) {
         entries.push(e);
         lastByCol.set(j, e);
         i = j + (e.text !== text ? 1 : 0);
-      } else if (cell.length >= 25 && lastByCol.has(i) && (cell.includes('\n') || /^\d+ piece/i.test(cell))) {
+      } else if (cell.length >= 25 && lastByCol.has(i) && /^\d+ piece/i.test(cell)) {
         lastByCol.get(i).text += `\n\n${cell}`;
       }
     }
-    names = entries.length === before ? shorts : new Map();
   }
   return entries;
+}
+
+/** Le voci dei fogli unite agli oggetti: il nome inglese della riga deve essere lo stesso dell'oggetto, lettera per lettera. sheets: [[scheda, righe]]. */
+export function join(sheets, names) {
+  const items = {}, sets = {};
+  let matched = 0, unmatched = 0;
+  for (const [tab, rows] of sheets) for (const e of extract(rows, tab === 'Artifact Perks')) {
+    const n = norm(e.name), entry = { tab, name: e.name, text: e.text };
+    if (tab === 'Armor Perks' && names.sets[n]) { (sets[names.sets[n]] ||= []).push(entry); matched++; continue; }
+    const hashes = names.items[n];
+    if (!hashes) { unmatched++; continue; }
+    matched++;
+    for (const h of hashes) if (!(items[h] ||= []).some(x => x.tab === tab && x.name === e.name)) items[h].push(entry);
+  }
+  return { items, sets, matched, unmatched };
 }
 
 export async function updateCompendium(log = console.log) {
@@ -90,21 +106,13 @@ export async function updateCompendium(log = console.log) {
   try {
     const names = await updateEnglish(log) && englishForSheet(norm);
     if (!names) throw new Error('mancano i nomi inglesi');
-    const items = {}, sets = {};
-    let matched = 0, unmatched = 0;
+    const sheets = [];
     for (const tab of TABS) {
       const res = await fetch(`${COMPENDIUM_URL}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`);
       if (!res.ok) throw new Error(`${tab}: HTTP ${res.status}`);
-      for (const e of extract(parseCsv(await res.text()), tab === 'Artifact Perks')) {
-        const n = norm(e.name);
-        const entry = { tab, name: e.name, text: e.text };
-        if (tab === 'Armor Perks' && names.sets[n]) { (sets[names.sets[n]] ||= []).push(entry); matched++; continue; }
-        const hashes = names.items[n];
-        if (!hashes) { unmatched++; continue; }
-        matched++;
-        for (const h of hashes) if (!(items[h] ||= []).some(x => x.tab === tab && x.name === e.name)) items[h].push(entry);
-      }
+      sheets.push([tab, parseCsv(await res.text())]);
     }
+    const { items, sets, matched, unmatched } = join(sheets, names);
     const fetchedAt = new Date().toISOString();
     fs.writeFileSync(FILE, JSON.stringify({ fetchedAt, matched, unmatched, items, sets }));
     byHash = new Map(Object.entries(items));

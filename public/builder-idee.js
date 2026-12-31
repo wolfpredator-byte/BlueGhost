@@ -5,6 +5,7 @@
 //  passi:     un passo a schermo intero alla volta, con avanti e indietro.
 //  personaggio, sottoclasse, modifiche: le tre schermate del gioco (builder-gioco.js), stesso cassetto della Schermata del Guardiano.
 import { GAME_LOOKS, drawGame, gameShell, gameTips, armorPicker, armeria, statSheet, activitySheet, loadActs, fineSheet, watchEquip, modSheet, embers, SUBSW_KEY } from './builder-gioco.js';
+import { slotMenu, menuTitle, placeMenu } from './builder-menu.js';
 export const BUILDER_LOOKS = ['guardiano', 'banco', 'passi', ...GAME_LOOKS];
 
 const SECTIONS = [['piano', /^1 ·/], ['classe', /^2 ·/], ['sotto', /^3 ·/], ['exoA', /^4 ·/], ['exoW', /^5 ·/], ['armi', /^6 ·/], ['mod', /^7 ·/],
@@ -40,6 +41,8 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
   const memo = `bx-${look}`;
   const drawer = look === 'guardiano' || GAME_LOOKS.includes(look); // le scelte si aprono in un cassetto laterale
   // vista=stat (da "Ottimizza armatura" nelle Dotazioni) apre subito quel pannello.
+  // Un menu resta aperto se la schermata si ridisegna, non se ci si torna da un'altra pagina (app.js toglie bx-last uscendo dal Builder).
+  if (GAME_LOOKS.includes(look) && sessionStorage.getItem('bx-last') !== look) { sessionStorage.removeItem(memo); sessionStorage.setItem('bx-last', look); }
   let open = (view && steps.some(st => st.k === view) ? view : '') || sessionStorage.getItem(memo) || (drawer ? '' : steps[0].k);
   if (open && !steps.some(s => s.k === open)) open = steps[0].k;
 
@@ -79,7 +82,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
 
   // La guida (builder-guida.js) usa le stesse chiavi nell'indirizzo: ci si passa con la build dentro, al passo del cassetto aperto.
   const GUIDE_STEP = { sotto: 'sotto', exoA: 'eso', exoW: 'eso', armi: 'armi', arma: 'armi', armatura: 'eso', mod: 'mod', manuf: 'manuf', stat: 'stat', sin: 'verifica', fine: 'verifica' };
-  const guideLink = (s, k) => `#/b-guida?passo=${GUIDE_STEP[k] || (s.sub ? 'verifica' : 'missione')}&${s.query}`;
+  const guideLink = (s, k) => `#/b-guida?passo=${s.use && GUIDE_STEP[k] || 'missione'}&${s.link || s.query}`; // si comincia sempre da cosa vuoi fare
 
   // ---------- Schermata del Guardiano ----------
   const drawGuardiano = (s) => {
@@ -158,29 +161,43 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
 
   // Le schermate del gioco: la composizione è in builder-gioco.js, il cassetto e i comandi restano questi.
   const drawGx = (s) => {
-    root.querySelector('.gx-view').innerHTML = gameShell(look, s, { esc, actions, guide: guideLink(s, open), hasEquip: !!secs.equip }) + drawGame(look, s, { esc, sub: gxSub });
+    root.querySelector('.gx-view').innerHTML = gameShell(look, s, { esc, actions, guide: guideLink(s, ''), hasEquip: !!secs.equip }) + drawGame(look, s, { esc, sub: gxSub });
     const st = steps.find(x => x.k === open);
     if (fx) { const el = s.more?.sub?.element || 'solare'; fx.set(el); root.dataset.el = el; }
-    root.querySelector('.bx-drawer-t').textContent = st?.t || '';
-    root.querySelector('.bx-clear').hidden = !actions || !CLEARABLE.has(open);
-    const gs = root.querySelector('.bx-guide-step');
-    if (gs) { gs.hidden = !actions || !GUIDE_STEP[open]; gs.href = guideLink(s, open); }
-    root.querySelectorAll('[data-open]').forEach(b => b.classList.toggle('cur', b.dataset.open === open && (!b.dataset.slot || b.dataset.slot === pickSlot)));
+    const at = { gun: gunSlot, armor: pickSlot, mod: modSlot, n: modN, ...sock }, own = open && !armAll ? slotMenu(open, s, at, esc) : null;
+    root.querySelector('.bx-drawer-t').textContent = menuTitle(open, s, at) || st?.t || '';
+    root.querySelector('.bx-clear').hidden = !actions || !!own || !CLEARABLE.has(open);
+    root.querySelector('.bx-guide-step').hidden = true;
+    const from = anchor(); root.querySelectorAll('.gx-view [data-open]').forEach(b => b.classList.toggle('cur', b === from));
     // Armature: sopra i pannelli del Builder, la lista delle tue per lo slot premuto.
     let pk = root.querySelector('.bx-drawer > .gx-pk-host');
     if (!pk) { pk = document.createElement('div'); pk.className = 'gx-pk-host'; root.querySelector('.bx-drawer > .bx-body').before(pk); }
     // Mentre si scrive il nome o le note, la schermata "Equipaggia e salva" non si ridisegna (si perderebbe il cursore).
     const typing = open === 'fine' && pk.contains(document.activeElement) && document.activeElement.matches('input, textarea');
-    if (!typing) pk.innerHTML = open === 'mod' ? modSheet(s, modSlot, { esc }) : open === 'fine' ? fineSheet(s, { esc, char: fineChar, msg: root.querySelector('#bSaveMsg')?.dataset.said ? root.querySelector('#bSaveMsg').innerHTML : '' }) : open === 'armatura' ? armorPicker(s, pickSlot, { esc }) : open === 'arma' ? armeria(s, gunSlot, { esc }) : open === 'stat' ? statSheet(s, { esc }) : open === 'piano' ? activitySheet(s, { esc, picking: actPick, enc: +(sessionStorage.getItem(`${memo}-enc-${s.more?.activity?.name || ''}`) ?? -1) }) : '';
-    root.querySelector('.bx-drawer')?.classList.toggle('arm-all', armAll);
+    if (!typing) pk.innerHTML = own ? own : open === 'mod' ? modSheet(s, modSlot, { esc }) : open === 'fine' ? fineSheet(s, { esc, char: fineChar, msg: root.querySelector('#bSaveMsg')?.dataset.said ? root.querySelector('#bSaveMsg').innerHTML : '' }) : open === 'armatura' ? armorPicker(s, pickSlot, { esc }) : open === 'arma' ? armeria(s, gunSlot, { esc }) : open === 'stat' ? statSheet(s, { esc }) : open === 'piano' ? activitySheet(s, { esc, picking: actPick, enc: +(sessionStorage.getItem(`${memo}-enc-${s.more?.activity?.name || ''}`) ?? -1) }) : '';
+    const box = root.querySelector('.bx-drawer');
+    box.classList.toggle('arm-all', armAll); box.classList.toggle('mn', !!own); box.dataset.k = open;
+    if (open) put();
   };
+  // La casella che ha aperto il menu: dopo un ridisegno si ritrova per posizione, perché i pulsanti sono nuovi.
+  let sock = (() => { try { return JSON.parse(sessionStorage.getItem(`${memo}-sock`)) || {}; } catch { return {}; } })(), from = Number(sessionStorage.getItem(`${memo}-from`) ?? -1);
+  const anchor = () => { if (!open) return null; const l = [...root.querySelectorAll('.gx-view [data-open]')]; return l[from]?.dataset.open === open ? l[from] : l.find(b => b.dataset.open === open) || null; };
+  const put = () => { const box = root.querySelector('.bx-drawer'); if (open && document.contains(root)) placeMenu(box, armAll ? null : anchor()); };
+  const shut = (focus) => { const el = focus && anchor(); open = ''; armAll = false; show(); refresh(); if (el) [...root.querySelectorAll('.gx-view [data-open]')][from]?.focus({ preventScroll: true }); };
+  // La schermata intera sta sempre nella finestra: se non c'è posto si rimpicciolisce tutta insieme, invece di sovrapporsi.
+  const fit = () => { if (!document.contains(root)) { removeEventListener('resize', fit); removeEventListener('scroll', put); return; }
+    root.style.setProperty('--z', Math.max(.6, Math.min(1, (innerHeight - 124) / 770, document.documentElement.clientWidth / 1180)).toFixed(3)); put(); };
   let pickSlot = sessionStorage.getItem(`${memo}-slot`) || 'helmet';
-  let gunSlot = sessionStorage.getItem(`${memo}-gun`) || 'kinetic', armAll = false, actPick = false, fineChar = '', modSlot = sessionStorage.getItem(`${memo}-mod`) || 'helmet';
+  let gunSlot = sessionStorage.getItem(`${memo}-gun`) || 'kinetic', modN = Number(sessionStorage.getItem(`${memo}-modn`) || 0), armAll = false, actPick = false, fineChar = '', modSlot = sessionStorage.getItem(`${memo}-mod`) || 'helmet';
   let gxSub = sessionStorage.getItem(`${memo}-tab`) || '';
   if (GAME_LOOKS.includes(look)) { root.classList.add('gx', `gx-${look}`); gameTips(root, summary, esc); }
   const fx = ['personaggio', 'modifiche', 'personaggio-braci', 'personaggio-arte', 'modifiche-arte'].includes(look) ? embers(root) : null; // braci: di serie su Personaggio e Modifiche (davanti all'arte), e nelle varianti
   const draw = { guardiano: drawGuardiano, banco: drawBanco, passi: drawPassi }[look] || drawGx;
   const refresh = () => { if (document.contains(root)) draw(summary()); };
+  if (GAME_LOOKS.includes(look)) { addEventListener('resize', fit); addEventListener('scroll', put, { passive: true }); fit(); new ResizeObserver(put).observe(root.querySelector('.bx-drawer'));
+    // Nel menu, la scheda in fondo segue il pezzo sotto il puntatore (o quello raggiunto con la tastiera).
+    const tell = (e) => { const t = e.target.closest?.('.gx-mn-it'), box = t && t.closest('.gx-mn')?.querySelector('[data-mn-info]'); if (box) box.innerHTML = t.querySelector('template').innerHTML; };
+    root.addEventListener('pointerover', tell); root.addEventListener('focusin', tell); }
   // Cerca nella rastrelliera: nasconde le armi che non corrispondono e i ripiani rimasti vuoti.
   // Equipaggia e salva: nome e note scrivono nel modulo del Builder.
   root.addEventListener('input', (e) => { const f = root.querySelector('#bSave'); if (!f) return;
@@ -189,6 +206,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
   root.addEventListener('input', (e) => { if (!e.target.matches?.('[data-arm-q]')) return; const q = e.target.value.trim().toLowerCase(), box = e.target.closest('.gx-arm');
     box.querySelectorAll('[data-arm-find]').forEach(t => { t.hidden = !!q && !t.dataset.armFind.includes(q); });
     box.querySelectorAll('.gx-arm-shelf').forEach(sh => { sh.hidden = ![...sh.querySelectorAll('[data-arm-find]')].some(t => !t.hidden); }); });
+  root.addEventListener('change', (e) => { const p = e.target.closest?.('[data-set-goal-pick]'); if (p?.value) actions?.setGoal?.(...p.value.split(':')); });
   root.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-act]');
     if (a && actions) {
@@ -230,10 +248,23 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     const smo = e.target.closest('[data-smod-open]'), wrap = smo?.parentElement;
     root.querySelectorAll('.gx-smod-wrap.open').forEach(w => { if (w !== wrap) w.classList.remove('open'); });
     if (smo) { wrap.classList.toggle('open'); return; }
+    // Scelto il pezzo, il suo menu si chiude: si torna a vedere la build.
+    const done = (fn) => { shut(true); return fn(); };
+    const plug = e.target.closest('[data-plug-pick]');
+    if (plug && actions?.pickPlug) { const { sock: k, old } = sock, h = plug.dataset.plugPick; return done(() => actions.pickPlug(k, h, old)); }
+    const setS = e.target.closest('[data-sub-set]');
+    if (setS && actions?.setSub) { const id = setS.dataset.subSet; return done(() => actions.setSub(id)); }
+    const off = e.target.closest('[data-slot-clear]');
+    if (off && actions?.clearSlot) { const [k, sl] = off.dataset.slotClear.split(':'); return done(() => actions.clearSlot(k, sl)); }
+    const md = e.target.closest('[data-mod-pick]');
+    if (md && actions?.pickMod) { const h = md.dataset.modPick, sl = modSlot, n = modN; return done(() => actions.pickMod(sl, n, h)); }
+    const cat = e.target.closest('[data-cat]');
+    if (cat) { const [k, id] = cat.dataset.cat.split(':'), b = root.querySelector(`.bx-body [data-pick="${k}"][data-id="${id}"]`); return done(() => b?.click()); }
     const gun = e.target.closest('[data-gun-pick]');
+    if (gun && gun.closest('.gx-mn') && actions?.pickGun) { const id = gun.dataset.gunPick; return done(() => actions.pickGun(id)); }
     if (gun && actions?.pickGun) { gun.disabled = true; return actions.pickGun(gun.dataset.gunPick); }
     const piece = e.target.closest('[data-piece]');
-    if (piece && actions?.pickPiece) return actions.pickPiece(piece.dataset.slot, piece.dataset.piece);
+    if (piece && actions?.pickPiece) { const { slot, piece: id } = piece.dataset; return piece.closest('.gx-mn') ? done(() => piece.classList.contains('on') || actions.pickPiece(slot, id)) : actions.pickPiece(slot, id); }
     const ps = e.target.closest('[data-pick-slot]');
     if (ps) { pickSlot = ps.dataset.pickSlot; sessionStorage.setItem(`${memo}-slot`, pickSlot); return refresh(); }
     // Scheda dell'attività: scegliere l'attività passa dal Builder; ruolo, richieste e difese premono i pulsanti del suo pannello.
@@ -243,6 +274,7 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     // Banco delle mod: i pulsanti premono quelli del pannello #bMods del Builder, pezzo per pezzo.
     const mt = e.target.closest('[data-mod-tab]');
     if (mt) { modSlot = mt.dataset.modTab; sessionStorage.setItem(`${memo}-mod`, modSlot); return refresh(); }
+    if (e.target.closest('.gx-mn [data-mod-fill]')) return done(() => root.querySelector('#bMods [data-fill]')?.click());
     const host = e.target.closest('.gx-modsheet'), modBox = () => root.querySelector(`#bMods details[data-slot="${modSlot}"]`);
     if (host) { const ad = e.target.closest('[data-mod-add]'), dl = e.target.closest('[data-mod-del]');
       if (ad) { modBox()?.querySelector(`[data-mod="${ad.dataset.modAdd}"]`)?.click(); return; }
@@ -264,6 +296,9 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     if (el) { location.hash = `${location.hash.split('?')[0]}?${el.dataset.encLoad}`; return; }
     const ep = e.target.closest('[data-enc-plan]');
     if (ep && actions?.setPlan) { const [u, q] = ep.dataset.encPlan.split(':'); return actions.setPlan(u, q); }
+    if (e.target.closest('[data-follow]') && actions?.follow) { actions.follow(); return refresh(); }
+    const sg = e.target.closest('[data-set-goal]');
+    if (sg && actions?.setGoal) return actions.setGoal(...sg.dataset.setGoal.split(':'));
     const pp = e.target.closest('[data-plan]');
     if (pp) { const [k, v] = pp.dataset.plan.split(':'), sel = k === 'pair' ? '[data-pair]' : `[data-${k}="${v}"]`; root.querySelector(`#bPlan ${sel}`)?.click(); return; }
     // Scheda del personaggio: i pulsanti agiscono sul modulo degli obiettivi del Builder, che resta la fonte di verità.
@@ -281,8 +316,17 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     const tab = e.target.closest('[data-gx-tab]');
     if (tab) { gxSub = tab.dataset.gxTab; sessionStorage.setItem(`${memo}-tab`, gxSub); return refresh(); }
     const b = e.target.closest('[data-open], [data-close]');
-    if (!b || b.closest('.bx-body')) return;
+    const gx = GAME_LOOKS.includes(look);
+    // Un clic fuori dal menu lo chiude.
+    if (!b) { if (gx && open && document.contains(e.target) && !e.target.closest('.bx-drawer')) shut(); return; }
+    if (b.closest('.bx-body')) return;
+    if (gx) { const ix = [...root.querySelectorAll('.gx-view [data-open]')].indexOf(b), same = ix === from && b.dataset.open === open;
+      if (b.hasAttribute('data-close') || same) return shut(true);
+      from = ix; armAll = false; sessionStorage.setItem(`${memo}-from`, ix);
+      if (b.dataset.sock != null) { sock = { sock: b.dataset.sock, old: b.dataset.old || '' }; sessionStorage.setItem(`${memo}-sock`, JSON.stringify(sock)); }
+      if (open === b.dataset.open) open = ''; }
     const was = open, otherSlot = (b.dataset.slot && b.dataset.slot !== pickSlot) || (b.dataset.gunSlot && b.dataset.gunSlot !== gunSlot) || (b.dataset.modSlot && b.dataset.modSlot !== modSlot);
+    if (b.dataset.modN) { modN = Number(b.dataset.modN); sessionStorage.setItem(`${memo}-modn`, modN); }
     if (b.dataset.modSlot) { modSlot = b.dataset.modSlot; sessionStorage.setItem(`${memo}-mod`, modSlot); }
     if (b.dataset.gunSlot) { gunSlot = b.dataset.gunSlot; sessionStorage.setItem(`${memo}-gun`, gunSlot); }
     if (b.dataset.slot) { pickSlot = b.dataset.slot; sessionStorage.setItem(`${memo}-slot`, pickSlot); }
@@ -291,11 +335,16 @@ export function applyBuilderLook(look, { $app, summary, esc, actions = null, vie
     if (!drawer && open !== was) window.scrollTo({ top: 0 });
     if (drawer && open) root.querySelector('.bx-drawer').scrollTop = 0;
   });
-  const esc0 = (e) => { if (!document.contains(root)) return document.removeEventListener('keydown', esc0); if (e.key === 'Escape' && drawer && open) { open = ''; show(); refresh(); return; }
+  const esc0 = (e) => { if (!document.contains(root)) return document.removeEventListener('keydown', esc0); if (e.key === 'Escape' && drawer && open) { if (GAME_LOOKS.includes(look)) return shut(true); open = ''; show(); refresh(); return; }
     // Schermate del gioco, a cassetto chiuso: Esc torna al personaggio, E va alle modifiche (come i tasti indicati sui bordi).
     if (open || !GAME_LOOKS.includes(look) || e.target.closest?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
     const edge = e.key === 'Escape' ? root.querySelector('.gx-edge.left') : /^e$/i.test(e.key) && look.startsWith('personaggio') ? root.querySelector('.gx-edge.right') : null;
-    if (edge) location.hash = edge.getAttribute('href'); };
+    if (edge) { location.hash = edge.getAttribute('href'); return; }
+    // Gli altri tasti scritti in basso premono il loro pulsante; Q ed E, nelle Modifiche, cambiano scheda.
+    if (e.repeat) return;
+    const k = e.key.toLowerCase(), act = { z: 'undo', y: 'redo', f: 'fill', r: 'random', delete: 'clear-all' }[k];
+    const btn = act ? root.querySelector(`.gx-keys [data-act="${act}"]`) : k === 's' ? root.querySelector('.gx-keys [data-open="fine"]') : k === 'q' ? root.querySelector('[data-gx-tab="armatura"]') : k === 'e' ? root.querySelector('[data-gx-tab="manufatto"]') : null;
+    if (btn && !btn.disabled) { e.preventDefault(); btn.click(); } };
   document.addEventListener('keydown', esc0);
   show(); refresh();
   return { refresh };
