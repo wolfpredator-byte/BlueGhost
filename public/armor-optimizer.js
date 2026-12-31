@@ -146,3 +146,57 @@ export function betterSet(armor, opts, current, known = null) {
     gains: order.filter(i => lack(now, i) - lack(best, i) >= 5).map(i => ({ i, from: now.final[i], to: best.final[i], target: opts.targets[i] })),
     losses: order.filter(i => lack(best, i) - lack(now, i) >= 5).map(i => ({ i, from: now.final[i], to: best.final[i] })) };
 }
+
+/**
+ * Un pezzo appena arrivato serve davvero alla build? Conta sia le statistiche sia i set voluti (opts.sets).
+ * Prima si prova a mettere solo i pezzi nuovi al posto di quelli di adesso; se non basta, anche con il resto del deposito,
+ * ma allora il pezzo nuovo deve dare qualcosa che senza di lui non si otteneva. fresh: gli id nuovi.
+ * Torna null, oppure quello che torna betterSet più sets: [{ h, from, to, want }].
+ */
+export function betterWith(armor, opts, current, fresh) {
+  const mine = ARMOR_SLOTS.map(s => armor.find(p => p.slot === s && current.includes(p.instanceId)));
+  if (mine.some(p => !p)) return null;
+  const want = Object.entries(opts.sets || {}), order = opts.order || [0, 1, 2, 3, 4, 5], off = opts.ignore || new Set();
+  const worn = (ps, h, n) => Math.min(n, ps.filter(p => String(p.set?.hash) === h).length);
+  const now = optimizeArmor(mine, { ...opts, sets: {}, locked: new Set(), excluded: new Set() }).results[0];
+  if (!now) return null;
+  const lack = (r, i) => off.has(i) ? 0 : Math.max(0, opts.targets[i] - r.final[i]);
+  const judge = (best) => {
+    const sets = want.map(([h, n]) => ({ h, want: n, from: worn(mine, h, n), to: worn(best.pieces, h, n) }));
+    if (sets.some(s => s.to < s.from)) return null;
+    const more = sets.some(s => s.to > s.from), done = sets.some(s => s.to > s.from && s.to === s.want);
+    const first = order.find(i => Math.abs(lack(now, i) - lack(best, i)) >= 5), worse = first != null && lack(best, first) > lack(now, first);
+    const fall = order.reduce((a, i) => { const d = lack(best, i) - lack(now, i); return Math.abs(d) >= 5 ? a + d : a; }, 0); // sotto i 5 punti non si nota
+    if (!more && (first == null || worse)) return null;
+    // Un pezzo di set in più non vale una statistica importante; un bonus completato sì, se non costa troppo.
+    if (more && !done && worse) return null;
+    // In tutto non ci si deve allontanare: 12 punti guadagnati non valgono 48 persi altrove.
+    if (fall > (done ? 30 : 0)) return null;
+    const swaps = best.pieces.map((p, n) => ({ slot: ARMOR_SLOTS[n], out: mine[n], in: p })).filter(x => x.out.instanceId !== x.in.instanceId);
+    if (!swaps.length) return null;
+    return { before: now.final, after: best.final, reached: best.feasible && sets.every(s => s.to === s.want), swaps, set: best, sets: sets.filter(s => s.to > s.from),
+      gains: order.filter(i => lack(now, i) - lack(best, i) >= 5).map(i => ({ i, from: now.final[i], to: best.final[i], target: opts.targets[i] })),
+      losses: order.filter(i => lack(best, i) - lack(now, i) >= 5).map(i => ({ i, from: now.final[i], to: best.final[i] })) };
+  };
+  const search = (pool) => {
+    const have = want.map(([h, n]) => worn(mine, h, n)), top = want.map(([h, n]) => Math.min(n, new Set(pool.filter(p => String(p.set?.hash) === h).map(p => p.slot)).size));
+    let asks = [[]];
+    want.forEach((_, k) => { asks = asks.flatMap(a => Array.from({ length: top[k] - have[k] + 1 }, (_, d) => [...a, top[k] - d])); });
+    asks.sort((a, b) => b.reduce((x, v) => x + v, 0) - a.reduce((x, v) => x + v, 0));
+    for (const a of asks) {
+      const best = optimizeArmor(pool, { ...opts, sets: Object.fromEntries(want.map(([h], k) => [h, a[k]]).filter(([, n]) => n)) }).results;
+      for (const b of best) { const r = judge(b); if (r) return r; }
+    }
+    return null;
+  };
+  const uses = (r) => r?.swaps.some(s => fresh.has(s.in.instanceId)), old = (p) => !fresh.has(p.instanceId) || current.includes(p.instanceId);
+  const alone = search(armor.filter(p => current.includes(p.instanceId) || fresh.has(p.instanceId)));
+  if (uses(alone)) return alone;
+  const all = search(armor);
+  if (!uses(all)) return null;
+  const without = search(armor.filter(old));
+  if (!without) return all;
+  const pieces = (r) => want.reduce((a, [h, n]) => a + worn(r.set.pieces, h, n), 0), d = pieces(all) - pieces(without);
+  const first = order.find(i => Math.abs(lack(all.set, i) - lack(without.set, i)) >= 5);
+  return d > 0 || (d === 0 && first != null && lack(all.set, first) < lack(without.set, first)) ? all : null;
+}

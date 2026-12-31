@@ -1,18 +1,19 @@
 // Il motore della creazione guidata (#/b-guida, builder-guida.js): quali traguardi ha ogni passo, se la build li raggiunge
 // e quanto è adatto ogni pezzo, con il perché. Niente pagina qui dentro: si prova anche da solo, con Node.
 // Le regole di fondo (ruoli delle armi, mod, posti sprecati) sono quelle di build-rules.js.
-import { NEEDS, THREATS, SURVIVE, ORB_FRAGMENTS, EXOTIC_ROLES, ROLE_LABEL, ARTIFACT_USE, rolesOf, support, elementsIn, idlePerk, reviewBuild, artFits, needsFor } from './build-rules.js';
+import { USES, NEEDS, THREATS, SURVIVE, ORB_FRAGMENTS, EXOTIC_ROLES, ROLE_LABEL, ARTIFACT_USE, rolesOf, support, elementsIn, idlePerk, reviewBuild, artFits, needsFor } from './build-rules.js';
 import { readPerk, worksOn, trueKws, honest, forSuper } from './perk-needs.js';
 import { expertsFor } from './expert-builds.js';
+import { flowsOf, rateFlows } from './perk-flows.js';
 export { honest };
 
 // La seconda opinione: se chi studia il gioco usa questo pezzo con la stessa sottoclasse conta un po', mai più di una vera sinergia.
 const EXPERT_MAX = 8;
-const opinion = (hash, ctx) => { const x = ctx.subId ? expertsFor(ctx.subId, hash, ctx.skip) : { n: 0 }; return !x.n ? null : { score: EXPERT_MAX * x.n / Math.max(3, x.of), why: ['info', `Lo usa ${x.who.slice(0, 2).join(' e ')} con questa sottoclasse (${x.n} ${x.n === 1 ? 'build studiata' : 'build studiate'} su ${x.of})`] }; };
+const opinion = (hash, ctx) => { const x = ctx.subId ? expertsFor(ctx.subId, hash, ctx.skip) : { n: 0 }; return !x.n ? null : { score: EXPERT_MAX * x.n / Math.max(3, x.of), why: ['info', `${x.who.length > 1 ? 'Lo usano' : 'Lo usa'} ${x.who.slice(0, 2).join(' e ')} con questa sottoclasse (${x.n} ${x.n === 1 ? 'build studiata' : 'build studiate'} su ${x.of})`] }; };
 
 export const STEPS = [
   { k: 'missione', t: 'Missione' }, { k: 'armi', t: 'Armi' }, { k: 'sotto', t: 'Sottoclasse' }, { k: 'eso', t: 'Esotica' },
-  { k: 'mod', t: 'Mod' }, { k: 'manuf', t: 'Manufatto' }, { k: 'stat', t: 'Armature' }, { k: 'verifica', t: 'Verifica' },
+  { k: 'stat', t: 'Armature' }, { k: 'mod', t: 'Mod' }, { k: 'manuf', t: 'Manufatto' }, { k: 'verifica', t: 'Verifica' }, // le mod vanno sui pezzi: prima i pezzi
 ];
 // Da dove parte la build: il primo pezzo fissato decide l'ordine dei passi, così ogni scelta si appoggia a quella prima.
 const ORDER = { x: ['eso', 'sotto', 'armi'], p: ['sotto', 'eso', 'armi'], s: ['sotto', 'eso', 'armi'], k: ['sotto', 'eso', 'armi'] };
@@ -40,7 +41,7 @@ export function linksOf(kws = [], others = []) {
     if (k.roles.includes('genera') && uses.length) {
       if (!gens.length) { out.score += 10; out.why.push(['si', `Genera ${k.label}, che serve a ${uses.slice(0, 2).join(' e ')} e oggi nessuno dà`]); }
       else if (gens.length === 1) { out.score += 3; out.why.push(['info', `Seconda fonte di ${k.label}`]); }
-      else if (!k.roles.includes('sfrutta')) out.why.push(['no', `${k.label}: hai già ${gens.length} fonti, un'altra non la noteresti`]);
+      else if (!k.roles.includes('sfrutta')) out.score -= 4, out.why.push(['no', `${k.label}: hai già ${gens.length} fonti, un'altra non la noteresti`]);
     }
     if (k.roles.includes('sfrutta')) {
       if (gens.length) { out.score += 8; out.why.push(['si', `Approfitta di ${k.label}, che arriva da ${gens.slice(0, 2).join(' e ')}`]); }
@@ -65,6 +66,8 @@ const survives = (kws = []) => kws.filter(k => SURVIVE[k.id] && k.roles.includes
 
 // ---------- armi ----------
 
+// Un'arma molto sotto le altre si può infondere: pesa poco, ma tra due quasi pari vince quella già pronta.
+const lowPower = (w) => w.power && w.top - w.power > 100 ? Math.min(3, (w.top - w.power) / 150) : 0;
 const GRADE = { S: 6, A: 5, B: 3, C: 1, D: 0, E: -1, F: -3 };
 
 /**
@@ -87,7 +90,7 @@ export function trioScore(weapons, { use, needs = '', brief = null }) {
     if (w.exotic) s += EXOTIC_ROLES[w.name] ? 10 : 5; // un'esotica non ha un voto del roll: vale quanto una leggendaria ben riuscita
     else if (w.ammo === 1 && !support(w) && !damage && !['g', 'p'].includes(use)) s -= weapons.some(o => o.ammo === 2) ? 3 : 8; // una primaria accanto a una speciale la usano anche gli esperti
     // Il grado allarga la scelta dei perk più di quanto alzi i danni: decide solo tra copie quasi pari. "fit" è quanto l'arma parla col resto della build.
-    s += (GRADE[w.grade] ?? 0) + (w.tier || 0) * 0.8 + (w.fit || 0);
+    s += (GRADE[w.grade] ?? 0) + (w.tier || 0) * 0.8 + (w.fit || 0) - lowPower(w);
   });
   if (brief) {
     s += 14 * brief.champions.filter(c => weapons.some(w => w.stops === c)).length;
@@ -135,6 +138,7 @@ export function rateWeapon(w, others, ctx) {
   if (w.stops && ctx.brief?.champions.includes(w.stops)) { const by = rest.find(o => o.stops === w.stops); why.push(by ? ['info', `Ferma i ${CHAMPIONS[w.stops]}, come ${by.name}`] : ['si', `Ferma i ${CHAMPIONS[w.stops]}`]); }
   if (ctx.brief?.shields.includes(w.element) && !rest.some(o => o.element === w.element)) why.push(['si', `Rompe gli scudi ${SHIELD_LABEL[w.element]}`]);
   why.push(...(w.fitWhy || []).slice(0, 2));
+  if (lowPower(w)) why.push(['info', `Potere ${w.power}, ne hai a ${w.top}: prima va infusa`]);
   if (w.exotic && others.some(o => o.exotic)) why.push(['info', `Prende il posto di ${others.find(o => o.exotic).name}: una sola arma esotica`]);
   return { score: trioScore([...rest, w], ctx), why, roles: roles.map(r => ROLE_LABEL[r]) };
 }
@@ -187,7 +191,7 @@ export function ratePiece(piece, ctx) {
   if (piece.kws?.some(k => k.id === 'radiante' && k.roles.includes('genera')) && !has('radiante')) { score += 6; why.push(['si', 'Ti rende Radiante: più danni con tutte le armi']); }
   if (/torretta|agirà da solo|autonom[oa]/i.test(text) && use !== 'd') { score += 6; why.push(['si', 'Combatte per te mentre fai altro']); }
   // "Sconfiggere un bersaglio accecato crea un'esplosione accecante": il primo bersaglio deve accecarlo qualcun altro.
-  const start = trueKws(piece.kws, text.split(/\.\s/)[0]).find(k => k.roles.includes('sfrutta') && piece.kws.some(x => x.id === k.id && x.roles.includes('genera')) && !has(k.id));
+  const start = trueKws(piece.kws?.map(k => ({ ...k, marked: false })), text.split(/\.\s/)[0]).find(k => k.roles.includes('sfrutta') && piece.kws.some(x => x.id === k.id && x.roles.includes('genera') && (!x.marked || x.roles.includes('sfrutta'))) && !has(k.id));
   if (start && /^\W*(?:sconfigg|frantum|dopo aver|infligg|quando|mentre)/i.test(text)) { score -= 12; why.push(['no', `Parte solo se qualcosa applica già ${start.label}`]); }
   // Un effetto ad area che ancora manca ripulisce i gruppi anche da solo.
   const area = use === 'd' ? null : piece.kws?.find(k => AREA[k.id] && k.roles.includes('genera') && !others.some(o => o.kws?.some(x => x.id === k.id && x.roles.includes('genera'))));
@@ -199,6 +203,11 @@ export function ratePiece(piece, ctx) {
   const idle = idlePerk({ description: text }, weapons);
   if (idle) { score -= 9; why.push(['no', `Sprecata: ${idle}`]); }
   if (ORB_FRAGMENTS.includes(piece.name)) { score -= 6; why.push(['no', 'Di sfere ce ne sono già tante: un altro posto si nota di più']); }
+  // Che cosa lo fa partire e che cosa restituisce: due pezzi che si alimentano a vicenda valgono più di due che danno lo stesso effetto.
+  const fl = rateFlows(flowsOf(readPerk(text, ctx).live), { others, use, targets });
+  score += fl.score;
+  if (works && fl.why.some(([t]) => t === 'si')) why.splice(0, why.length, ...why.filter(([, x]) => x !== USE_WORDS[use][works - 1])); // il giro dice già come, la frase generica non serve
+  why.unshift(...fl.why.filter(([t]) => t === 'si').slice(0, 2)); why.push(...fl.why.filter(([t]) => t !== 'si').slice(0, 1));
   const op = use !== 'd' && opinion(piece.hash || piece.id, ctx);
   if (op) { score += op.score; why.push(op.why); }
   (piece.stats || []).forEach((v, i) => {
@@ -218,7 +227,7 @@ export function ratePiece(piece, ctx) {
 export function proposeSub(sockets, ctx, keep = {}) {
   const sel = {}, others = [...(ctx.others || [])];
   let total = 0, alive = ctx.alive;
-  const take = (s, p, score) => { (sel[s.k] ||= []).push(p.hash); others.push({ name: p.name, kws: forSuper(p.kws, ctx.kit) }); total += score; if (survives(p.kws).length) alive = true; };
+  const take = (s, p, score) => { (sel[s.k] ||= []).push(p.hash); others.push({ name: p.name, kws: forSuper(p.kws, ctx.kit), flows: flowsOf(p.description) }); total += score; if (survives(p.kws).length) alive = true; };
   const rate = (p) => ratePiece(p, { ...ctx, others, alive }).score;
   const order = [...sockets].sort((a, b) => rank(a) - rank(b));
   function rank(s) { return s.limit === 'cap' ? 2 : s.count > 1 ? 1 : 0; }
@@ -286,7 +295,7 @@ export function rateExotic(exo, ctx) {
   for (const k of exo.kws || []) {
     const when = new RegExp(`(?:mentre|quando) (?:sei|hai|è attiv\\w|possiedi)[^.,]{0,30}${k.label.toLowerCase().slice(0, 8)}`, 'i');
     const before = text.slice(0, text.search(when)); // "diventano una protezione aggiuntiva. Quando hai una protezione aggiuntiva…": se la dà da sola
-    if (when.test(text) && !trueKws([k], before).some(x => before && x.roles !== k.roles && x.roles.includes('genera')) && !others.some(o => o.kws?.some(x => x.id === k.id && x.roles.includes('genera')))) { score -= 25; why.unshift(['no', `Vuole ${k.label}, ma niente nella build la genera`]); }
+    if (when.test(text) && !trueKws([{ ...k, marked: false }], before).some(x => before && x.roles !== k.roles && x.roles.includes('genera')) && !others.some(o => o.kws?.some(x => x.id === k.id && x.roles.includes('genera')))) { score -= 25; why.unshift(['no', `Vuole ${k.label}, ma niente nella build la genera`]); }
   }
   // "L'arma equipaggiata (fucile automatico o mitragliatrice)": rende solo se la usi, e tu la usi.
   const suited = text && (ctx.weapons || []).find(w => suitsText(text, w));
@@ -351,6 +360,18 @@ export function rateArt(perk, ctx) {
   if (/anti-|campion/i.test(text) && use !== 'd') { r.score += 1; r.why.push(['info', 'Utile contro i campioni']); }
   return r;
 }
+const STAT_WORD = [/\barmi\b/, /\bsalute\b/, /\bclasse\b/, /\bgranat/, /\bsuper\b/, /corpo a corpo/];
+/** Il bonus di un set (2 o 4 pezzi): si legge come una caratteristica, più le statistiche che alza. known: il parere degli esperti per questa missione. */
+export function rateBonus(perk, ctx, known = '') {
+  const r = rateArt(perk, ctx), text = (perk.description || '').toLowerCase();
+  if (r.dead) return r;
+  const up = (text.match(/statistic\p{L}+[^.]*/gu) || []).join(' '), i = up ? STAT_WORD.findIndex((re, n) => re.test(up) && ctx.targets?.[n] > 0) : -1;
+  if (i >= 0) { r.score += 5; r.why.unshift(['si', /in base alla tua statistic/.test(text) ? `Cresce con la statistica ${STAT_NAMES[i]}, che in questa build è tra quelle alte` : `Alza la statistica ${STAT_NAMES[i]}, che questa build usa`]); }
+  if (known) { r.score += 10; r.why.unshift(['si', `${known[0].toUpperCase()}${known.slice(1)}`]); }
+  return r;
+}
+/** Quanto pesa un punto di statistica mancante accanto al voto di un bonus. */
+export const lackCost = (final, targets) => targets.reduce((a, t, i) => a + Math.max(0, t - final[i]) * STAT_WEIGHT * (t >= 100 ? 1.4 : 0.8), 0);
 /** Le sette caratteristiche migliori di un manufatto, rispettando i posti per grado. */
 export function fillArt(relic, ctx, keep = []) {
   const all = relic.tiers.flatMap(t => t.perks.map(p => ({ ...p, grade: t.grade })));
@@ -360,7 +381,7 @@ export function fillArt(relic, ctx, keep = []) {
     const c = { ...ctx, own: ctx.others || [], others: [...(ctx.others || []), ...got] };
     const next = all.filter(p => !got.some(g => g.hash === p.hash) && artFits([...got, p].map(x => x.grade))).map(p => ({ ...p, r: rateArt(p, c) })).filter(p => p.r.score > -10).sort((a, b) => b.r.score - a.r.score || a.grade - b.grade)[0];
     if (!next) break;
-    got.push(next);
+    got.push({ ...next, flows: flowsOf(next.description) });
   }
   return { perks: got, score: got.reduce((a, p) => a + p.r.score, 0) - 12 * (7 - got.length), good: got.filter(p => p.r.score > 0).length, best: got.filter(p => p.r.score > 0).sort((a, b) => b.r.score - a.r.score).slice(0, 3).map(p => p.name) };
 }
@@ -379,9 +400,10 @@ export function goalsOf(b) {
   const review = reviewBuild({ use: b.use, needs: b.needs, threats: b.threats, weapons: b.weapons, mods: b.mods, art: b.art, parts: b.parts, targets: b.targets });
   const checks = (area, level) => review.checks.filter(c => c.area === area && c.level === level);
 
-  put('missione', 'use', b.use ? 'ok' : 'no', 'Per quale momento è', b.use ? '' : 'Una build per tutto non esiste: scegline uno.');
-  put('missione', 'needs', b.needs ? 'ok' : 'no', 'Cosa ti aspetta', b.needs ? [...b.needs].map(k => NEEDS[k]).join(' · ') : 'Scegli almeno una richiesta: diventano i traguardi dei passi dopo.');
-  if (b.use !== 'd') put('missione', 'threats', b.threats ? 'ok' : 'warn', 'Da cosa ti difendi', b.threats ? [...b.threats].map(k => THREATS[k][0]).join(' · ') : 'Se non lo sai, il busto resta sulle esplosioni.');
+  const free = b.use === 'l'; // un po' ovunque: niente momento, richieste o minacce da scegliere
+  put('missione', 'use', b.use ? 'ok' : 'warn', 'Dove la usi', b.use ? USES[b.use].label : 'Se non lo scegli, la costruisco per giocare un po\' ovunque.');
+  if (!free) put('missione', 'needs', b.needs ? 'ok' : 'warn', 'Cosa ti aspetta', b.needs ? [...b.needs].map(k => NEEDS[k]).join(' · ') : 'Se lo dici, i passi dopo sono più precisi.');
+  if (b.use !== 'd' && !free) put('missione', 'threats', b.threats ? 'ok' : 'warn', 'Da cosa ti difendi', b.threats ? [...b.threats].map(k => THREATS[k][0]).join(' · ') : 'Se non lo sai, il busto resta sulle esplosioni.');
   if (b.anchor) put('missione', 'anchor', b.anchor.held ? 'ok' : 'warn', 'Costruita attorno a', b.anchor.name + (b.anchor.held ? '' : ': non è più nella build'));
   if (!b.use) return { goals: out, review };
 

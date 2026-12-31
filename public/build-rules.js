@@ -9,6 +9,7 @@ export const SOURCE = { title: 'Loadout Masterclass', author: 'Aegis', url: 'htt
 // ---------- cosa chiede il gioco ----------
 
 export const USES = {
+  l: { label: 'Un po\' ovunque', hint: 'Esplorare, pattuglie e attività tranquille: ripulisce in fretta e si cura da sola.' },
   i: { label: 'Incontro e meccaniche', hint: 'Ripulire, restare in vita e fare le meccaniche, tenendo da parte le munizioni per il boss.' },
   d: { label: 'Danni al boss', hint: 'Solo la fase danni: qui quasi nessun nemico muore, contano arma, super e potenziamenti.' },
   g: { label: 'Combatto con le granate', hint: 'La build gira attorno alle granate, che devono tornare di continuo.' },
@@ -232,6 +233,7 @@ export function suggestMods({ use, needs = '', threats = '', weapons = [], cls, 
 
 // [hash del set, pezzi, perché]. I nomi arrivano dal manifest.
 export const SETS = {
+  l: [['2751989785', 2, 'resistenza a ogni sfera raccolta'], ['3120219904', 4, 'resistenza quasi continua, senza dover uccidere']],
   i: [['3090557911', 2, 'munizioni: rende con Ricordo di Oryx'], ['305091568', 2, 'munizioni dai nemici potenti'], ['2687807560', 2, 'resistenza da un nemico potente ogni tanto'],
     ['2751989785', 2, 'resistenza a ogni sfera raccolta'], ['3120219904', 4, 'resistenza quasi continua, senza dover uccidere'], ['894715166', 2, 'resistenza alle esplosioni'], ['741162535', 4, 'sfere a chi fa danni continui, senza uccidere']],
   d: [['741162535', 4, 'una sfera ai piedi ogni 5 secondi: la scelta normale'], ['1523985791', 4, 'per chi cambia arma di continuo']],

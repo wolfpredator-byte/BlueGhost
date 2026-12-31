@@ -11,7 +11,7 @@ export const KEYWORDS = [
   { id: 'carica-fulmine', label: 'Carica di fulmine', element: 'arco', re: /\bcaric(?:a|he) di fulmin/ },
   // Solare
   { id: 'bruciatura', verb: true, label: 'Bruciatura', element: 'solare', re: /\bbruciatur|\bbruci(?:a|ano|ando|are|ati|i)\b/ },
-  { id: 'innesco', label: 'Innesco solare', element: 'solare', re: /\binnesc/ },
+  { id: 'innesco', label: 'Innesco solare', element: 'solare', re: /\binnesc(?:o|hi)\b/ },
   { id: 'radiante', label: 'Radiante', element: 'solare', re: /\bradiant/ },
   { id: 'ristoro', label: 'Ristoro', element: 'solare', re: /\bristoro\b/ },
   { id: 'cura', label: 'Cura', element: 'solare', re: /\bcura\b|\bcur(?:ano|ando|are|ti)\b/ },

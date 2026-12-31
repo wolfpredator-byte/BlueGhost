@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { SECTIONS, TREES, sectionForItem } from './sections.js';
 import { KEYWORDS } from './keywords.js';
+import { MARKED } from '../public/keyword-marks.js';
+import { buildMarks, keywordText } from './marks.js';
+import { clarityVersion } from './clarity.js';
 import { englishExact, englishPartial, englishName } from './english.js';
 
 const KW_BY_ID = new Map(KEYWORDS.map(k => [k.id, k]));
@@ -17,6 +20,7 @@ const kwGroup = (r) => r.sec === 'sottoclassi' ? 'sottoclassi'
   : r.plug_cat === 'artifact_perks' ? 'artefatto' : 'altro';
 
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
+const pick = (id) => { const k = KW_BY_ID.get(id); return { id: k.id, label: k.label, element: k.element, roles: [] }; };
 const MAX_PLUGS = 120;
 
 // Chiavi del manifest che puntano sempre a una tabella precisa.
@@ -310,19 +314,39 @@ export class Store {
     return this._hasKw;
   }
 
+  // La marcatura verificata (server/marks.js), rifatta quando cambia Clarity. drop: coppie voce|parola decise a mano.
+  _markSet() {
+    if (!this._marks || this._marks.version !== clarityVersion()) this._marks = buildMarks(this);
+    return this._marks;
+  }
+  /** Le righe di una parola chiave: ruolo, prova, fonte, stato. */
+  marks(kw) { return this._markSet().rows.filter(r => r.parola === kw); }
+  keywordText(id) { return keywordText(this, id); }
+  // Le righe del catalogo ancora valide: le parole verificate vengono dalla marcatura.
+  _oldKw(id, kw) { return !MARKED.includes(kw) && !this._markSet().drop.has(`${id}|${kw}`); }
+
   // Elenco delle parole chiave con quante voci (una per gruppo di versioni) le citano.
   keywords() {
     const counts = new Map(this.hasKeywords() ? this.cat.prepare(
       `SELECT k.kw, COUNT(DISTINCT c.base_key) AS n FROM kw k JOIN catalog c ON c.tbl = '${ITEM_TBL}' AND c.id = k.id GROUP BY k.kw`).all().map(r => [r.kw, r.n]) : []);
+    for (const kw of MARKED) if (this.hasKeywords()) counts.set(kw, new Set(this._kwRows(kw).map(r => r.base_key)).size);
     return KEYWORDS.map(k => ({ id: k.id, label: k.label, element: k.element, count: counts.get(k.id) || 0 }));
+  }
+
+  // Le voci di una parola chiave con il loro ruolo e, dove c'è, la prova.
+  _kwRows(id) {
+    const cols = 'c.tbl, c.id, c.name, c.icon, c.type_name, c.tier_name, c.tier_type, c.item_type, c.plug_cat, c.sec, c.base_key, c.rank';
+    const old = this.cat.prepare(`SELECT ${cols}, k.role FROM kw k JOIN catalog c ON c.tbl = '${ITEM_TBL}' AND c.id = k.id WHERE k.kw = ? ORDER BY c.name LIKE 'Riadattamento%', c.rank DESC`).all(id).filter(r => this._oldKw(r.id, id));
+    const one = this.cat.prepare(`SELECT ${cols} FROM catalog c WHERE c.tbl = '${ITEM_TBL}' AND c.id = ? AND c.redacted = 0`), out = [];
+    for (const [iid, l] of this._markSet().byId) for (const r of l) if (r.parola === id && r.stato === 'confermato') { const c = one.get(String(iid)); if (c) out.push({ ...c, role: r.ruolo, prova: r.prova, fonte: r.fonte, condizione: r.condizione }); }
+    return [...old, ...out.sort((a, b) => /^riadattamento/i.test(a.name) - /^riadattamento/i.test(b.name) || b.rank - a.rank)];
   }
 
   // Una parola chiave: cosa la genera e cosa ne approfitta, divisi per gruppo (sottoclassi, esotiche, perk, mod…).
   keyword(id) {
     const k = KW_BY_ID.get(id);
     if (!k) return null;
-    const rows = this.hasKeywords() ? this.cat.prepare(`SELECT c.tbl, c.id, c.name, c.icon, c.type_name, c.tier_name, c.tier_type, c.item_type, c.plug_cat, c.sec, c.base_key, c.rank, k.role
-      FROM kw k JOIN catalog c ON c.tbl = '${ITEM_TBL}' AND c.id = k.id WHERE k.kw = ? ORDER BY c.name LIKE 'Riadattamento%', c.rank DESC`).all(id) : [];
+    const rows = this.hasKeywords() ? this._kwRows(id) : [];
     const out = { id: k.id, label: k.label, element: k.element, genera: [], sfrutta: [] };
     for (const role of ['genera', 'sfrutta']) {
       const seen = new Set(), groups = new Map();
@@ -342,15 +366,42 @@ export class Store {
   }
 
   // Parole chiave di una voce, per i collegamenti nella sua scheda.
-  keywordsFor(id) {
+  // full: anche le parole viste ma senza un ruolo certo (roles vuoto), perché il builder non le rilegga da capo a modo suo.
+  keywordsFor(id, full = false) {
     if (!this.hasKeywords()) return [];
-    const rows = this.cat.prepare('SELECT kw, role FROM kw WHERE id = ?').all(String(id));
+    const rows = this.cat.prepare('SELECT kw, role FROM kw WHERE id = ?').all(String(id)).filter(r => this._oldKw(id, r.kw));
     const by = new Map();
     for (const r of rows) {
       const k = KW_BY_ID.get(r.kw);
       if (!k) continue;
       if (!by.has(k.id)) by.set(k.id, { id: k.id, label: k.label, element: k.element, roles: [] });
       by.get(k.id).roles.push(r.role);
+    }
+    const marks = this._markSet().byId.get(String(id)) || [];
+    const seen = new Map();
+    if (full) for (const kw of MARKED) by.set(kw, { ...pick(kw), marked: true });
+    for (const r of marks) {
+      if (r.stato !== 'confermato') continue;
+      if (!by.has(r.parola)) by.set(r.parola, pick(r.parola));
+      const k = by.get(r.parola);
+      k.marked = true;
+      if (!k.roles.includes(r.ruolo)) k.roles.push(r.ruolo);
+      (k.proof ||= {})[r.ruolo] ||= { text: r.prova, src: r.fonte };
+      // Se lo stesso ruolo viene da più perk, basta che uno sia senza condizioni.
+      const w = seen.get(r.parola + r.ruolo); seen.set(r.parola + r.ruolo, !w ? r.serve || [] : w.length && r.serve?.length ? w : []);
+    }
+    for (const k of by.values()) for (const r of k.roles) { const need = seen.get(k.id + r); if (need?.length) (k.when ||= {})[r] = need; }
+    return [...by.values()];
+  }
+
+  // Le parole che un'arma può avere con i perk giusti: quelle dei perk possibili, con il loro nome. Non sono dell'arma finché non escono.
+  possibleKeywords(def) {
+    const by = new Map();
+    for (const s of def.sockets?.socketEntries || []) for (const p of this.getDef('DestinyPlugSetDefinition', s.randomizedPlugSetHash)?.reusablePlugItems || []) for (const k of this.keywordsFor(p.plugItemHash >>> 0)) {
+      if (!by.has(k.id)) by.set(k.id, { id: k.id, label: k.label, element: k.element, roles: [], possible: true, via: [] });
+      const o = by.get(k.id), name = this.entry(ITEM_TBL, p.plugItemHash >>> 0)?.name;
+      for (const r of k.roles) if (!o.roles.includes(r)) o.roles.push(r);
+      if (name && !o.via.includes(name)) o.via.push(name);
     }
     return [...by.values()];
   }
@@ -696,6 +747,7 @@ export class Store {
     out.section = sectionForItem(def);
     out.variants = this.variants(ITEM_TBL, id);
     out.keywords = this.keywordsFor(id);
+    if (def.itemType === 3) out.keywords.push(...this.possibleKeywords(def).filter(k => !out.keywords.some(o => o.id === k.id)));
     if (def.itemCategoryHashes) out.categories = def.itemCategoryHashes.map(h => this.entry('DestinyItemCategoryDefinition', h >>> 0)).filter(Boolean);
     return out;
   }

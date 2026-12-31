@@ -8,6 +8,7 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "update": "node --disable-warning=ExperimentalWarning server/update.js",
     "update:force": "node --disable-warning=ExperimentalWarning server/update.js --force",
