@@ -15,7 +15,7 @@ import { mapList, mapData, foundOf } from './maps.js';
 import { SECTIONS } from './sections.js';
 import { armorMods, artifacts, builderWeapon, weaponInfo } from './builder.js';
 import { USES, NEEDS, THREATS, SOURCE, needsFor, goals as startGoals, reviewBuild, artFits } from '../public/build-rules.js';
-import { hold, sceneOf } from '../public/keyword-marks.js';
+import { hold, sceneOf, rolesWhen } from '../public/keyword-marks.js';
 
 const ITEM = 'DestinyInventoryItemDefinition', ACTIVITY = 'DestinyActivityDefinition';
 const RECORD = 'DestinyRecordDefinition', NODE = 'DestinyPresentationNodeDefinition';
@@ -157,7 +157,7 @@ function itemCard(store, id) {
     })),
     perk_intrinseci: sockets.length ? null : it.perks.map(p => compact({ nome: p.name, descrizione: p.description })),
     set: it.set ? { nome: it.set.name, bonus: it.set.perks.map(p => `${p.count} pezzi: ${p.name}. ${p.description}`), dettagli_community: it.set.compendium?.map(c => c.text) } : null,
-    parole_chiave: it.keywords.map(k => `${k.label} (${k.roles.join(', ')}${k.possible ? `; solo con ${k.via.slice(0, 4).join(', ')}` : ''})`),
+    parole_chiave: it.keywords.map(k => `${k.label} (${rolesWhen(k).map(x => `${x.roles.join(', ')}${x.when ? `; ${x.when}` : ''}`).join(' | ')}${k.possible ? `; solo con il perk ${k.via.slice(0, 4).join(', ')}` : ''})`),
     come_si_ottiene: it.collectible?.source, stagione: it.season?.name, link: link(ITEM, id),
   });
 }

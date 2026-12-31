@@ -30,7 +30,7 @@ import { gradeBadge } from './roll-grade.js';
 import { viewMarket } from './market.js';
 import { viewRotations, viewEvents } from './now-pages.js';
 import { USES, NEEDS, THREATS, SETS, SOURCE, ARTIFACT_USE, ART_SLOTS, needsFor, goals, reviewBuild, suggestMods, artFits, rolesOf, ROLE_LABEL, idlePerk } from './build-rules.js';
-import { hold, sceneOf } from './keyword-marks.js';
+import { hold, sceneOf, rolesWhen } from './keyword-marks.js';
 import { ARMOR_SLOTS, STAT_MOD_COST, ARMOR_ENERGY, optimizeArmor, tuneDelta } from './armor-optimizer.js';
 import { createUpgradeWatch , followGoal, unfollowGoal, isFollowed, hasGoals, askNotify } from './upgrade-watch.js';
 import { viewVaultPage } from './vault.js';
@@ -2092,6 +2092,8 @@ const compendiumPanel = (entries) => entries?.length ? `<section class="panel"><
 const ELEMENTS = { arco: 'Arco', solare: 'Solare', vuoto: 'Vuoto', stasi: 'Stasi', telascura: 'Telascura', prismatico: 'Prismatico' };
 const kwChip = (k) => `<a class="tag kw kw-${esc(k.element || 'neutro')}" href="#/k/${k.id}"
   title="${k.possible ? `Non è fissa: dipende dal perk (${esc(k.via.join(', '))})` : k.roles ? (k.roles.includes('genera') ? 'La genera' : 'Ne approfitta') : ''}">${esc(k.label)}${k.roles ? ` <small>${k.roles.includes('genera') && k.roles.includes('sfrutta') ? 'genera e sfrutta' : k.roles.includes('genera') ? 'genera' : 'sfrutta'}${k.possible ? `, con ${esc(k.via.slice(0, 2).join(' o '))}${k.via.length > 2 ? ` e altri ${k.via.length - 2}` : ''}` : ''}</small>` : ''}</a>`;
+// Nelle schede, accanto alla parola: a quale condizione vale.
+const kwLine = (k) => { const l = rolesWhen(k).filter(x => x.when); return `<span class="kw-line">${kwChip(k)}${l.map(x => ` <span class="kw-when">${k.roles.length > x.roles.length ? `${x.roles.join(' e ')}: ` : ''}${esc(x.when)}</span>`).join('')}</span>`; };
 const PROOF_FROM = { clarity: ' <small>(Clarity, misurato in gioco)</small>', compendium: ' <small>(Compendium della community)</small>', manuale: ' <small>(verificato a mano)</small>' };
 const proven = (e) => !e.fonte ? card(e) : `<div class="kw-row">${card(e)}<p class="kw-proof">${e.prova ? `${esc(e.prova)}${PROOF_FROM[e.fonte] || ''}`   : ''}${e.condizione ? ` <span class="kw-when">Condizione: ${esc(e.condizione)}</span>` : ''}</p></div>`;
 
@@ -2354,7 +2356,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
   // Weapons and armor: the library chapters that name them, once the page is drawn.
   const cited = tbl === ITEM_TBL && [2, 3].includes(def.itemType) ? () => library.mountCited(id, () => seq !== routeSeq) : () => {};
   if (isWeapon || item?.section?.[0] === 'armature') {
-    await (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
+    await (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip: kwLine, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
     return cited();
   }
 
@@ -2405,7 +2407,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
           ${item?.collectible?.source ? `<dt>Provenienza</dt><dd><a href="${defLink('DestinyCollectibleDefinition', item.collectible.hash)}">${esc(item.collectible.source)}</a></dd>` : ''}
           ${def.redacted ? '<dt>Stato</dt><dd>Oscurato</dd>' : ''}
         </dl></section>
-        ${item?.keywords?.length ? `<section class="panel"><h3>Sinergie</h3><div class="tags">${item.keywords.map(kwChip).join('')}</div></section>` : ''}
+        ${item?.keywords?.length ? `<section class="panel"><h3>Sinergie</h3><div class="tags">${item.keywords.map(kwLine).join('')}</div></section>` : ''}
         ${item?.categories?.length ? `<section class="panel"><h3>Categorie</h3><div class="tags">${item.categories.map(c => `<a class="tag" href="${defLink('DestinyItemCategoryDefinition', c.id)}">${esc(c.name || c.id)}</a>`).join('')}</div></section>` : ''}
         <section class="panel" id="sameHash"></section>
       </aside>

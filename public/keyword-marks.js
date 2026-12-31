@@ -283,6 +283,11 @@ const sayWords = (ids) => { if (same(ids, idsOf('penalità'))) return 'una penal
 /** Una condizione detta a parole. */
 export const sayNeed = (n) => n.k === 'parola' ? `qualcosa che generi ${sayWords(n.ids)}` : n.k === 'pvp' ? 'solo contro i Guardiani' : n.k === 'pezzo' ? n.names.join(' o ') : n.k === 'sottoclasse' ? `sottoclasse ${n.el === 'arco' ? 'dell\'arco' : n.el === 'prismatico' ? 'prismatica' : EL_SAY[n.el]}${n.or ? ' o prismatica' : ''}` : n.k === 'danno' ? `qualcosa che infligga danni ${or([n.el, ...[n.or || []].flat()].map(e => ({ solare: 'solari', cinetica: 'cinetici' })[e] || EL_SAY[e]))}` : `${{ melee: 'corpo a corpo', arma: n.type || 'arma' }[n.k] || n.k} ${or([n.el, ...[n.or || []].flat()].map(e => EL_SAY[e]))}`;
 
+/** La condizione da scrivere accanto a un ruolo: prima quello che la build deve avere ("solo con Pistola d'oro"), poi il momento in cui succede. */
+export const sayWhen = (serve, condizione) => { const c = condizione || '', n = (serve || []).map(sayNeed).join(' e '); return !n ? c : /^solo contro/.test(n) && c.startsWith(n) ? c : `solo con ${c.startsWith(n) ? c : n}`; };
+/** I ruoli di una parola con la loro condizione, insieme quando è la stessa: [{ roles, when }]. */
+export const rolesWhen = (k) => { const out = []; for (const r of [...(k.roles || [])].sort()) { const when = k.cond?.[r] || '', o = out.find(x => x.when === when); if (o) o.roles.push(r); else out.push({ roles: [r], when }); } return out; };
+
 const ABIL = ['super', 'granata', 'melee', 'classe'], makes = (kws, ids) => (kws || []).some(k => ids.includes(k.id) && k.roles.includes('genera'));
 /** Un pezzo soddisfa una condizione? p: { kind, el, type, name, kws }; la sottoclasse è { kind: 'sotto', els, prism }: se ha un solo elemento, super e abilità sono di quello. */
 function fills(p, n) {
