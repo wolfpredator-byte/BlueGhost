@@ -1,4 +1,5 @@
 // La pagina Sottoclassi unisce le proposte luce, orbite e carte. La scelta sta in coda (…/cacciatore-arco).
+import { modeNav, keeper } from './collections-mode.js';
 const ELS = [
   { slug: 'arco', name: 'Arco', c: '#86d6f2', deep: '#12303e' }, { slug: 'solare', name: 'Solare', c: '#ff8a4a', deep: '#46170a' },
   { slug: 'vuoto', name: 'Vuoto', c: '#b48cff', deep: '#24124c' }, { slug: 'stasi', name: 'Stasi', c: '#7f9bff', deep: '#0c1645' },
@@ -24,7 +25,7 @@ export async function viewSubIdea(view, pick, ctx) {
   const load = (id) => {
     if (!cache.has(id)) cache.set(id, api(`def/${ITEM_TBL}/${id}`).then(({ def, item }) => {
       // Il testo di gioco segna gli elementi con un simbolo tra parentesi quadre: qui basta la parola.
-      const clean = (p) => ({ name: p.name, icon: img(p.icon), type: (p.type || '').split(' | ')[0], cap: p.cap,
+      const clean = (p) => ({ hash: String(p.hash), name: p.name, icon: img(p.icon), type: (p.type || '').split(' | ')[0], cap: p.cap,
         desc: (p.description || '').replace(/\[(Arco|Solare|Vuoto|Stasi|Telascura|Prismatico|Prisma)\]\s*/gi, '').trim() });
       const group = (n) => [...new Map((item.sockets || []).filter(x => x.category === n).flatMap(x => x.sockets).flatMap(s => s.plugs).map(p => [p.name, clean(p)])).values()];
       return { name: def.displayProperties.name, flavor: def.flavorText || '', icon: img(def.displayProperties.icon), shot: img(def.screenshot),
@@ -117,9 +118,10 @@ const loadLinks = (api) => links ??= api('keywords').then(ks => Promise.all(ks.f
 const RINGS = [['supers', 116, 62, 'Super', 164], ['skills', 212, 46, 'Abilità', 249], ['aspects', 306, 78, 'Nature', 359], ['fragments', 402, 50, 'Frammenti', 441]];
 
 // Da sola è una pagina; con host e onPick è la seconda parte di sub-mano, che le passa la scelta con set().
-function orbite({ $app, api, esc, at, six, first, remember, host, onPick }) {
+function orbite({ $app, api, esc, at, six, first, remember, host, onPick, own, fmt }) {
+  let mode = '';
   let subs = first, nodes = [], focus = null, kws = [];
-  (host || $app).innerHTML = `<div class="sx or"><canvas></canvas><div class="or-side">${host ? '' : clsNav(at)}<nav class="or-el" aria-label="Potere"></nav><${host ? 'h2' : 'h1'} class="or-h"></${host ? 'h2' : 'h1'}><p class="or-fl"></p><div class="or-read" aria-live="polite"></div><div class="or-kw"></div></div>
+  (host || $app).innerHTML = `<div class="sx or"><canvas></canvas><div class="or-side">${host ? '' : clsNav(at)}<nav class="or-el" aria-label="Potere"></nav><${host ? 'h2' : 'h1'} class="or-h"></${host ? 'h2' : 'h1'}><p class="or-fl"></p><div class="or-own"></div><div class="or-read" aria-live="polite"></div><div class="or-kw"></div></div>
     <div class="or-sky"><svg viewBox="-450 -450 900 900" aria-hidden="true">${RINGS.map(r => `<circle r="${r[1]}"/>`).join('')}<g></g></svg><div class="or-core"></div><div class="or-nodes"></div></div></div>`;
   const root = (host || $app).querySelector('.or'), $ = (s) => root.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const size = () => {
@@ -127,7 +129,15 @@ function orbite({ $app, api, esc, at, six, first, remember, host, onPick }) {
     for (let i = 0; i < w * h / 3800; i++) { const r = Math.random() * 1.6; g.fillStyle = `rgba(255,255,255,${Math.random() ** 3 * .8})`; g.fillRect(Math.random() * w, Math.random() * h, r, r); }
     $('.or-sky').style.setProperty('--k', w <= 900 ? (w - 30) / 860 : Math.min((h - 10) / 900, w * .66 / 860, 1.15));
   };
-  const read = (p) => { $('.or-read').innerHTML = p ? `<h2>${esc(p.name)}</h2><p class="t">${esc(p.type)}</p><p class="sx-desc">${esc(say(p))}</p>` : '<p class="sx-desc">Scegli un’abilità per leggerla e vedere con cosa lavora.</p>'; };
+  const read = (p) => { $('.or-read').innerHTML = p ? `<h2>${esc(p.name)}</h2><p class="t">${esc(p.type)}${own && missing(p) ? ' <em>Da sbloccare</em>' : ''}</p><p class="sx-desc">${esc(say(p))}</p>` : '<p class="sx-desc">Scegli un’abilità per leggerla e vedere con cosa lavora.</p>'; };
+  // Con l'accesso: quante ne hai di questa sottoclasse, e il selettore per vedere solo quelle o solo le mancanti.
+  const missing = (p) => keeper(own, 'no')(p.hash), have = (p) => keeper(own, 'ok')(p.hash);
+  const drawOwn = (s) => {
+    const list = all(s), n = { ok: list.filter(have).length, no: list.filter(missing).length };
+    if (!own || !(n.ok + n.no)) { mode = ''; return void ($('.or-own').innerHTML = ''); }
+    $('.or-own').innerHTML = modeNav(mode, n, fmt, (m) => `#${m}`);
+    $('.or-own').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); mode = a.getAttribute('href').slice(1); build(); };
+  };
   const show = (f) => {
     focus = f;
     root.classList.toggle('focus', !!f);
@@ -156,18 +166,21 @@ function orbite({ $app, api, esc, at, six, first, remember, host, onPick }) {
     $('.or-h').textContent = s.name; $('.or-fl').textContent = s.flavor;
     $('.or-el').innerHTML = subs.map((x, i) => `<button type="button" data-e="${i}" aria-pressed="${i === at.e}" title="${ELS[i].name}" aria-label="${ELS[i].name}"><img src="${x.icon}" alt=""></button>`).join('');
     root.querySelectorAll('[data-e]').forEach(b => { b.onclick = () => { if (onPick) return onPick(+b.dataset.e); at.e = +b.dataset.e; build(); }; });
-    const box = $('.or-nodes');
+    drawOwn(s);
+    const box = $('.or-nodes'), keep = own ? keeper(own, mode) : () => true;
     box.innerHTML = RINGS.map(r => `<span class="or-tag" style="left:0;top:${r[4]}px">${r[3]}</span>`).join('');
-    nodes = RINGS.flatMap(([key, r, sz], ri) => s[key].map((p, i, ps) => {
+    nodes = RINGS.flatMap(([key, r, sz], ri) => s[key].filter(p => keep(p.hash)).map((p, i, ps) => {
       const el = document.createElement('button');
-      el.type = 'button'; el.className = `or-n ${/png$/.test(p.icon) ? '' : 'rd'}`; el.title = p.name; el.setAttribute('aria-label', p.name);
+      el.type = 'button'; el.className = `or-n ${/png$/.test(p.icon) ? '' : 'rd'} ${own && !mode && missing(p) ? 'miss' : ''}`; el.title = p.name; el.setAttribute('aria-label', p.name);
       el.style.setProperty('--s', `${Math.min(sz, 2 * Math.PI * r / ps.length * .82)}px`);
       el.innerHTML = `<img src="${p.icon}" alt="">`; box.append(el);
       const n = { p, el, r, ri, a: 2 * Math.PI * (i + .5) / ps.length - Math.PI / 2, dir: ri % 2 ? -1 : 1 };
       el.onclick = () => pickNode(n);
       return n;
     }));
-    show(null); read(null); $('.or-kw').innerHTML = '';
+    show(null); read(null);
+    if (!nodes.length) $('.or-read').innerHTML = `<p class="sx-desc">${mode === 'ok' ? 'Di questa sottoclasse non hai ancora niente.' : 'Di questa sottoclasse non ti manca niente.'}</p>`;
+    $('.or-kw').innerHTML = '';
     const ls = await loadLinks(api);
     if (!root.isConnected || s !== subs[at.e]) return;
     kws = ls.map(k => ({ ...k, n: nodes.filter(n => k.gen.has(n.p.name) || k.use.has(n.p.name)).length })).filter(k => k.n >= 3).sort((a, b) => b.n - a.n).slice(0, 7);

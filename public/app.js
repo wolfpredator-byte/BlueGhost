@@ -1,6 +1,6 @@
 import { GROUPS, tableInfo, CLASSES, TIER_COLORS, AMMO } from './labels.js';
 import { viewWeaponIdeas, isGroup, hasPanels } from './weapons-ideas.js';
-import { ownedIn } from './collections-mode.js';
+import { ownedIn, MODES, keeper, whereBox } from './collections-mode.js';
 import { viewMint, viewBoard } from './world-pages.js';
 import { viewLoadouts as viewDotazioni } from './loadouts.js';
 import { applyBuilderLook, BUILDER_LOOKS } from './builder-idee.js';
@@ -230,7 +230,7 @@ async function viewHome() {
     ['attivita', 'Attività', '#/s/attivita', S.counts.attivita, 'Assalti, incursioni, segrete, Crogiolo e missioni, con i loro modificatori.'],
     ['trionfi', 'Trionfi', '#/t/trionfi', null, 'Tutti i trionfi attivi e storici, con obiettivi e ricompense.'],
     ['titoli', 'Titoli', '#/t/trionfi?tab=titoli', null, 'I sigilli e i trionfi che servono per sbloccare ogni titolo.'],
-    ['collezioni', 'Collezioni', '#/collezioni', null, "Cosa hai sbloccato e cosa ti manca: armi, armature, estetica, distintivi e catalizzatori."],
+    ['collezioni', 'Distintivi e medaglie', '#/collezioni', null, 'Distintivi, catalizzatori, medaglie, manufatti e modifiche: cosa hai e cosa ti manca.'],
     ['lore', 'Lore', '#/lore', null, 'Tutta la lore: libri, voci, uscite, categorie e la storia del mondo.'],
     ['altro', 'Sottoclassi', '#/s/sottoclassi', S.counts.sottoclassi, 'Super, aspetti, frammenti, granate, corpo a corpo e abilità di ogni classe.'],
     ['altro', 'Altro', '#/s/altro', S.counts.altro, 'Missioni, taglie, consumabili e artefatti stagionali.'],
@@ -252,7 +252,7 @@ async function viewHome() {
 
     <section class="h-wrap h-about">
       <h2>BlueGhost</h2>
-      <p>BlueGhost legge il manifest di Destiny 2 direttamente dall'API Bungie e lo rende navigabile come il gioco: armi, armature, estetica, attività, trionfi, collezioni e lore.
+      <p>BlueGhost legge il manifest di Destiny 2 direttamente dall'API Bungie e lo rende navigabile come il gioco: armi, armature, estetica, attività, trionfi e lore.
         Ogni scheda mostra anche <em>dove compare</em> quella voce: quali venditori la vendono, quali attività la danno e su quali armi può uscire un perk.</p>
       <p>Hai fretta? Premi <kbd>/</kbd> e inizia a scrivere: la ricerca è disponibile da ogni pagina.</p>
       <div class="h-grid">
@@ -2333,10 +2333,29 @@ function recordBlock(r) {
     ${r.rewards.length ? `<section class="panel"><h3>Ricompense</h3><div class="cards">${r.rewards.map(card).join('')}</div></section>` : ''}`;
 }
 
+// Navi, astori e Spettri: shader, transmat e mod sono uguali per tutti e allungavano la scheda senza dire niente del pezzo.
+const PLAIN_TYPES = [21, 22, 24];
+const PLAIN_SOCKETS = ['4265082475', '4243480345', '2549160099', '3886482628', '446880883'];
+
+// A chi ha fatto l'accesso e non ha ancora il pezzo, la scheda dice in alto dove si ottiene.
+async function showWhere(id, item, seq) {
+  const sec = item?.section?.[0];
+  if (!item?.collectible || !['armi', 'armature', 'estetica'].includes(sec)) return;
+  const own = await ownedIn(api, sec);
+  if (seq !== routeSeq || !own || !keeper(own, 'no')(id)) return;
+  const box = whereBox(own.where(id) || item.collectible.where, esc, true), old = $app.querySelector('.cm-where, .sh-source');
+  if (old) old.outerHTML = box;
+  else $app.querySelector('.wv-info h1, .sh-intro h1, .detail-head h1')?.insertAdjacentHTML('afterend', box);
+}
+
 async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
   const seq = routeSeq;
   const data = await api(`def/${tbl}/${id}`);
   const { def, refs, item, activity, record } = data;
+  if (tbl === ITEM_TBL && item && PLAIN_TYPES.includes(def.itemType)) {
+    item.sockets = (item.sockets || []).filter(s => !PLAIN_SOCKETS.includes(String(s.categoryHash)));
+    delete item.calc;
+  }
   const S = await getSections();
   if (seq !== routeSeq) return;
   const dp = def.displayProperties || {};
@@ -2357,6 +2376,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
   const cited = tbl === ITEM_TBL && [2, 3].includes(def.itemType) ? () => library.mountCited(id, () => seq !== routeSeq) : () => {};
   if (isWeapon || item?.section?.[0] === 'armature') {
     await (isWeapon ? viewWeaponPiece : viewArmorPiece)(id, data, params, { $app, api, esc, img, fmt, signed, defLink, ARROW, ITEM_TBL, TIER_COLORS, ELEMENT_COLORS, AMMO, sockKey, pickable, clarityText, CLARITY_CREDIT, compendiumText, COMPENDIUM_CREDIT, kwChip: kwLine, card, wireCalc, loadUsedBy, compendiumPanel, clarityPanel, jsonTree, DEV, stale: () => seq !== routeSeq });
+    showWhere(id, item, seq);
     return cited();
   }
 
@@ -2366,6 +2386,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
     const layout = study ?? 'immersivo';
     $app.innerHTML = `<article class="sh-page sh-${layout}">${shaderHero({ def, item, name, crumbs, esc, img, study: layout })}</article>`;
     wireShaderPalette($app.querySelector('.sh-page'), { api, img, esc, study, id });
+    showWhere(id, item, seq);
     return;
   }
   const header = `
@@ -2378,6 +2399,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
         ${facts.length ? `<div class="facts">${facts.map(f => `<span>${f}</span>`).join('')}</div>` : ''}
         ${def.flavorText ? `<p class="flavor">${esc(def.flavorText)}</p>` : ''}
         ${dp.description ? `<p class="desc">${esc(dp.description)}</p>` : ''}
+        ${item?.section?.[0] === 'estetica' && item.collectible?.where ? whereBox(item.collectible.where, esc) : ''}
       </div>
     </section>`;
   $app.innerHTML = `
@@ -2404,7 +2426,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
           ${DEV ? `<dt>Hash</dt><dd class="mono">${esc(id)}</dd>
           <dt>Tabella</dt><dd><a href="#/table/${tbl}">${esc(info.label)}</a></dd>
           ${def.index != null ? `<dt>Indice</dt><dd>${def.index}</dd>` : ''}` : `<dt>Categoria</dt><dd>${esc(info.label)}</dd>`}
-          ${item?.collectible?.source ? `<dt>Provenienza</dt><dd><a href="${defLink('DestinyCollectibleDefinition', item.collectible.hash)}">${esc(item.collectible.source)}</a></dd>` : ''}
+          ${item?.collectible?.source && item.section?.[0] !== 'estetica' ? `<dt>Provenienza</dt><dd><a href="${defLink('DestinyCollectibleDefinition', item.collectible.hash)}">${esc(item.collectible.source)}</a></dd>` : ''}
           ${def.redacted ? '<dt>Stato</dt><dd>Oscurato</dd>' : ''}
         </dl></section>
         ${item?.keywords?.length ? `<section class="panel"><h3>Sinergie</h3><div class="tags">${item.keywords.map(kwLine).join('')}</div></section>` : ''}
@@ -2413,6 +2435,7 @@ async function viewDetail(tbl, id, params = new URLSearchParams(), study) {
       </aside>
     </div>`;
   if (item?.calc) wireCalc(item, `/d/${tbl}/${id}`, params);
+  showWhere(id, item, seq);
   loadUsedBy(tbl, id, 60);
   cited();
   // Altre definizioni con lo stesso hash (es. oggetto ↔ collezionabile ↔ lore).
@@ -2530,9 +2553,16 @@ async function route() {
   boot.finish();
 }
 
-function weaponIdeas(sec, view) {
+// Cosa ha sbloccato chi ha fatto l'accesso e cosa vuole vedere (?mostra=ok o no); senza accesso il filtro non conta.
+async function mineIn(sec, params) {
+  const own = await ownedIn(api, sec), mode = params?.get('mostra');
+  return { own, mode: own && MODES.includes(mode) ? mode : '' };
+}
+async function weaponIdeas(sec, view, params) {
   const seq = routeSeq;
-  return viewWeaponIdeas(sec, view, { $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, stale: () => seq !== routeSeq });
+  const mine = await mineIn(sec, params);
+  if (seq !== routeSeq) return;
+  return viewWeaponIdeas(sec, view, { ...mine, $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, stale: () => seq !== routeSeq });
 }
 
 // ---------- sfide (sfide.js) ----------
@@ -2603,14 +2633,9 @@ async function dispatch(parts, params) {
   if (p0 === 'collezioni-idee' && (p1 === 'galleria' || ['armi', 'armature', 'estetica'].includes(p1))) {
     return location.replace(['#/collezioni', ...(p1 === 'galleria' ? [] : [p1]), ...parts.slice(2)].join('/') + (params.size ? `?${params}` : ''));
   }
-  // Armi, armature ed estetica: le pagine vere, con sopra cosa hai sbloccato (collections-mode.js).
+  // Armi, armature ed estetica stanno in Equipaggiamento, con sopra cosa hai sbloccato (collections-mode.js).
   if (p0 === 'collezioni' && ['armi', 'armature', 'estetica'].includes(p1)) {
-    const seq = routeSeq, base = `#/collezioni/${p1}`;
-    const own = await ownedIn(api, p1);
-    if (seq !== routeSeq) return;
-    const ctx = { $app, api, esc, img, fmt, defLink, ARROW, ELEMENT_COLORS, TIERS: TIER_COLORS, stale: () => seq !== routeSeq, own, base };
-    if (p1 === 'estetica') return isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea('est-galleria', ctx);
-    return viewWeaponIdeas(p1, isGroup(p1, p2) ? p2 : 'elementi', ctx);
+    return location.replace(`#/s/${p1}${p2 ? `/${p2}` : ''}${params.size ? `?${params}` : ''}`);
   }
   if (p0 === 'collezioni') { const seq = routeSeq; return viewCollectionIdea('galleria', p1, params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
   if (p0 === 'collezioni-idee') { const seq = routeSeq; return viewCollectionIdea(p1, parts[2], params, { $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq }); }
@@ -2631,15 +2656,17 @@ async function dispatch(parts, params) {
   // The activities list is a console-style dashboard (activities.js): ?q= searches, ?modo= opens one mode with all its activities.
   if (p0 === 's' && p1 === 'attivita') { const seq = routeSeq; return viewActivities(params, { $app, api, esc, img, stale: () => seq !== routeSeq }); }
   // Armi apre sugli elementi e Armature sulle classi; con un filtro o una scheda nell'indirizzo mostra l'elenco.
-  if (p0 === 's' && hasPanels(p1) && (isGroup(p1, p2) || (!p2 && !params.size))) return weaponIdeas(p1, p2 || 'elementi');
+  if (p0 === 's' && hasPanels(p1) && (isGroup(p1, p2) || (!p2 && [...params.keys()].every(k => k === 'mostra')))) return weaponIdeas(p1, p2 || 'elementi', params);
   if (p0 === 's' && hasPanels(p1)) {
-    const seq = routeSeq;
-    return viewList(p1, params, { $app, api, esc, img, fmt, defLink, pager, PAGE, ARROW, ELEMENT_COLORS, TIER_COLORS, stale: () => seq !== routeSeq });
+    const seq = routeSeq, mine = await mineIn(p1, params);
+    if (seq !== routeSeq) return;
+    return viewList(p1, params, { ...mine, $app, api, esc, img, fmt, defLink, pager, PAGE, ARROW, ELEMENT_COLORS, TIER_COLORS, stale: () => seq !== routeSeq });
   }
   const subclasses = p0 === 's' && p1 === 'sottoclassi';
   if (subclasses || (p0 === 'w' && isSubIdea(p1))) {
-    const seq = routeSeq;
-    await viewSubIdea(subclasses ? 'sub-mano' : p1, p2, { $app, api, esc, img, ITEM_TBL, stale: () => seq !== routeSeq });
+    const seq = routeSeq, { own } = await mineIn('sottoclassi');
+    if (seq !== routeSeq) return;
+    await viewSubIdea(subclasses ? 'sub-mano' : p1, p2, { own, fmt, $app, api, esc, img, ITEM_TBL, stale: () => seq !== routeSeq });
     if (seq === routeSeq && p0 === 'w' && p1 === 'sub-mano') markNav();
     return;
   }
@@ -2662,6 +2689,7 @@ async function dispatch(parts, params) {
   if ((look && (isLook(p2) || !params.size)) || (p0 === 'w' && isLookIdea(p1))) {
     const seq = routeSeq;
     const ctx = { TIERS: TIER_COLORS, $app, api, esc, img, fmt, defLink, ARROW, stale: () => seq !== routeSeq };
+    if (look && !isLook(p2)) { ctx.own = await ownedIn(api, 'estetica'); if (seq !== routeSeq) return; }
     return look && isLook(p2) ? viewLookMap(p2, ctx) : viewLookIdea(look ? 'est-galleria' : p1, ctx);
   }
   if (p0 === 'w' && isHomeIdea(p1)) return homeIdea(p1);

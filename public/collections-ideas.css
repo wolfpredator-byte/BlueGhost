@@ -306,7 +306,30 @@ main:has(> .cx) { max-width: none; padding: 0; }
 /* Closed panels: the screenshot slides so its subject (usually right of centre) sits in the strip. */
 .cg-we .we-p:not(.on) img.we-art { translate: -68% 0; opacity: .62; }
 
-/* Modo collezione sulle pagine vere (Armi, Armature, Estetica) */
+/* La collezione dentro Armi, Armature, Sottoclassi ed Estetica */
+.cg-manufatti { background: #3a3014; } .cg-modifiche { background: #2a1c44; }
+.cm-seg { flex: none; } .cm-seg a { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; color: #c8d4e2; font-size: 14px; white-space: nowrap; }
+.cm-seg a:hover { color: #fff; background: #ffffff14; text-decoration: none; } .cm-seg a:focus-visible { outline: 2px solid #6fc3ff; outline-offset: -2px; }
+.cm-seg b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cm-seg [aria-current] { background: #fff !important; color: #0a0f17; font-weight: 600; }
+/* Dove si ottiene ciò che manca: sotto ogni pezzo e in cima alla sua scheda */
+.cm-src { display: block; min-width: 0; margin: 2px 0 0 !important; overflow: hidden; color: #ffc27a !important; font-size: 12.5px !important; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.wl-tag:has(.cm-src) { height: 106px; } .ws-tag:has(.cm-src) { height: 98px; } .ws-tag b { min-width: 0; }
+.we-rack span:has(.cm-src) { height: 112px; grid-auto-rows: max-content; } .we-rack .cm-src { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.cm-where { width: fit-content; max-width: min(520px, 100%); margin: 16px 0; padding: 12px 16px; border-left: 3px solid #5c6f88; background: #101824d9; }
+/* In vetrina lo spazio è contato: dove prenderlo vale più della citazione, che resta nella scheda. */
+.wx-el .wv-info:has(.cm-where) .wv-flavor { display: none; } .wx-el .wv-info .cm-where { margin: 12px 0; }
+.detail-head > div { min-width: 0; overflow-wrap: anywhere; } @media (max-width: 560px) { .detail-head { gap: 14px; padding: 18px; } .detail-head h1 { font-size: 24px; hyphens: auto; } .detail-head .big-ic { width: 72px; height: 72px; } }
+.cm-where.miss { border-color: #ffc27a; background: color-mix(in srgb, #ffc27a 13%, #101824e6); }
+.cm-where b { display: block; color: #c8d4e2; font-size: 13.5px; font-weight: 600; } .cm-where.miss b { color: #ffc27a; }
+.cm-where p { margin: 3px 0 0 !important; color: #fff; font-size: 17px; line-height: 1.35; }
+.cm-where a { display: inline-block; margin-top: 8px; color: #fff; font-size: 14.5px; border-bottom: 2px solid currentColor; } .cm-where a:hover { color: #ffc27a; text-decoration: none; }
+.wl-line .cm-seg { margin-left: auto; } .wl-line .wl-tabs + .cm-seg { margin-left: 0; }
+@media (max-width: 1000px) { .wl-bar { flex-wrap: wrap; } }
+.or-own { margin-top: 16px; } .or-own:empty { display: none; }
+.sx .or-read .t em { margin-left: 8px; font-style: normal; font-weight: 600; color: #ffc27a; }
+.or-n.miss img { filter: grayscale(1) brightness(.5); } .or-n.miss:hover img, .or-n.miss.on img { filter: grayscale(.3) brightness(.9); }
+@media (max-width: 900px) { .wx-top .cm-seg, .wl-line .cm-seg { order: 9; } .wl-line { flex-wrap: wrap; height: auto; min-height: 84px; padding: 18px 0 10px; } .cm-seg a { padding: 0 11px; } }
 .cm-tot { margin: 0 22px 0 18px; display: grid; gap: 6px; font-size: 14px; color: #c8d4e2; text-align: right; white-space: nowrap; }
 .cm-tot b { font: 700 16px Archivo, var(--font); color: #fff; }
 .cm-tot i { display: block; width: 200px; height: 3px; background: linear-gradient(90deg, #e8c46a var(--p), #ffffff24 var(--p)); }
@@ -316,8 +339,6 @@ main:has(> .cx) { max-width: none; padding: 0; }
 .cm .cm-miss::after { content: "Da sbloccare"; position: absolute; z-index: 3; top: 8px; left: 8px; padding: 3px 7px; font: 600 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; color: #0a0f17; background: #e8c46a; pointer-events: none; }
 .cm .eg-spec .cm-miss::after, .cm .eg-emo .cm-miss::after, .cm .eg-cut .cm-miss::after, .cm .wv-rack .cm-miss::after { content: ""; top: 4px; left: 4px; width: 7px; height: 7px; padding: 0; rotate: 45deg; }
 .cm .eg-spec .cm-miss img { filter: grayscale(1) brightness(.4) !important; }
-.cm-back { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; color: #c8d4e2; font-size: 15px; }
-.cm-back svg { width: 18px; height: 18px; rotate: 180deg; } .cm-back:hover { color: #fff; text-decoration: none; }
 .lk-g .eg-title .cm-tot { margin: 14px 0 0; text-align: left; }
 .cm .eg-spec .cm-miss::after { display: none; }
-.lk-g .eg-title { position: relative; } .lk-g .eg-title > .cm-back { position: absolute; left: 0; bottom: 100%; margin: 0 0 6px; }
+.lk-g .eg-title { position: relative; }

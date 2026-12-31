@@ -204,14 +204,16 @@ async function galleria({ $app, esc, fmt, cats, rows, more, link, ARROW, stale, 
     const src = { swatch: () => fill(shaders, 289).map(x => x.icon), emote: () => fill([...c.items, ...emo.rows], 170).map(x => x.icon), finisher: () => fill(fin.rows, 190).map(x => x.icon), banner: () => c.items.map(x => x.band) }[c.kind]?.();
     return `<div class="eg-slide ${c.kind}" data-s="${c.id}" aria-hidden="true">${src ? `<div>${src.map(x => `<img src="${x}" alt="">`).join('')}</div>` : `<img src="${c.items[0].shot}" alt="">`}</div>`;
   };
+  // Con l'accesso ogni categoria dice quante ne hai; per filtrarle c'è la sua mappa.
+  const have = (c) => { const n = own && (c.q.typeName ? own.by.type?.[c.q.typeName] : own.by.tab?.[c.q.tab]); return n ? `${fmt(n[0])}/${fmt(n[1])}` : fmt(c.n); };
   const spots = [['50%', '50%', '30vw'], ['26%', '40%', '22vw'], ['75%', '42%', '22vw'], ['9%', '62%', '17vw'], ['92%', '64%', '17vw']];
   const order = ['shader', 'spettri', 'navi', 'astori', 'decori', 'emblemi', 'emote', 'finali'];
   $app.innerHTML = `<div class="wx lk lk-g">
     <section class="eg-open" aria-roledescription="carosello" aria-label="Categorie di Estetica">${order.map(id => slide(by[id])).join('')}
-      <div class="eg-title">${own !== undefined ? `<a class="cm-back" href="#/collezioni">${ARROW}Collezioni</a>` : ""}<h1>Estetica</h1>${own !== undefined ? progress(own, fmt) : ""}
+      <div class="eg-title"><h1>Estetica</h1>${own ? progress(own, fmt) : ''}
         <a class="eg-list" href="#/s/estetica/componi">Lista cosmetici ${ARROW}</a>
         <div class="eg-ctl"><button type="button" data-go="-1" aria-label="Precedente">${ARROW}</button><button type="button" class="eg-pause" aria-label="Ferma il carosello"><i></i></button><button type="button" data-go="1" aria-label="Successiva">${ARROW}</button></div></div><p></p>
-      <nav class="eg-idx" aria-label="Categorie">${order.map(id => `<button type="button" data-to="${id}" style="--el:${by[id].color}">${by[id].name}<small>${fmt(by[id].n)}</small><i></i></button>`).join('')}</nav></section>
+      <nav class="eg-idx" aria-label="Categorie">${order.map(id => `<button type="button" data-to="${id}" style="--el:${by[id].color}">${by[id].name}<small>${have(by[id])}</small><i></i></button>`).join('')}</nav></section>
     <section class="eg-room eg-sh" id="eg-shader" style="--el:${by.shader.color}">${head(by.shader, 'Tutti in fila per colore. Passa sulla parete per scoprirli, clicca per fermarne uno.')}
       <div class="eg-spec wait" role="group" aria-label="Parete degli shader"></div>
       <div class="eg-say"><img class="eg-now" alt=""><div class="eg-who" aria-live="polite"></div><form role="search"><input type="search" placeholder="Cerca uno shader" aria-label="Cerca uno shader"></form></div></section>

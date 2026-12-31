@@ -217,6 +217,7 @@ export class Store {
     if (p.typeName) { where.push('type_name = ?'); args.push(p.typeName); }
     if (p.sec) { where.push('sec = ?'); args.push(p.sec); }
     if (p.secTab) { where.push('sec_tab = ?'); args.push(p.secTab); }
+    if (p.only) { where.push('id IN (SELECT value FROM json_each(?))'); args.push(p.only); }
 
     const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
     const sorts = {
@@ -268,24 +269,39 @@ export class Store {
   }
 
   // Elenco di una sezione (es. Armi › Schemi) con i filtri disponibili.
-  section(secId, p) {
+  // mine (chi ha fatto l'accesso): { ok, no } sono gli hash sbloccati e mancanti, in JSON. p.mostra sceglie quali elencare,
+  // e "own" dice quanti sono gli uni e gli altri con gli stessi filtri.
+  section(secId, p, mine = null) {
     const sec = SECTIONS[secId];
     if (!sec) return null;
     const tab = sec.tabs.find(t => t.id === p.tab) || sec.tabs[0];
     const secTab = tab.all ? '' : tab.id;
-    const data = this.search({ ...p, tbl: sec.tbl, sec: secId, secTab, dedupe: sec.dedupe && !p.variants, sort: p.sort || sec.sort });
+    const query = { ...p, only: null, tbl: sec.tbl, sec: secId, secTab, dedupe: sec.dedupe && !p.variants, sort: p.sort || sec.sort };
+    const data = this.search({ ...query, only: mine?.[p.mostra] });
+    if (mine) {
+      const count = (only) => this.search({ ...query, only, limit: 1, offset: 0 }).total;
+      data.own = { all: mine[p.mostra] ? count(null) : data.total, ok: count(mine.ok), no: count(mine.no) };
+    }
     return { ...data, tab: tab.id, facets: this.facetsFor(secId, secTab, !!p.all) };
+  }
+
+  // Dove si ottiene, dal collezionabile. L'avviso sulle caratteristiche casuali sta nello stesso campo, ma non dice dove.
+  whereFrom(collectible) {
+    const s = ((collectible && this.getDef('DestinyCollectibleDefinition', collectible >>> 0)?.sourceString) || '').replace(/^Fonte:\s*/i, '').trim();
+    return /^Caratteristiche casuali/i.test(s) ? '' : s.charAt(0).toLocaleUpperCase('it') + s.slice(1);
   }
 
   // Voci di una sezione raggruppate per nome, con ciò che serve a sapere se un giocatore le ha sbloccate.
   collectionIndex(secId) {
     if (!this.collectionCache) this.collectionCache = new Map();
     if (!this.collectionCache.has(secId)) {
-      const groups = new Map();
-      for (const r of this.cat.prepare('SELECT tbl, id, base_key FROM catalog WHERE sec = ?').all(secId)) {
+      const groups = new Map(), texts = new Map(); // le stesse fonti tornano centinaia di volte: in memoria una copia sola
+      const from = (c) => { const s = this.whereFrom(c); if (!texts.has(s)) texts.set(s, s); return texts.get(s); };
+      for (const r of this.cat.prepare('SELECT tbl, id, base_key, sec_tab, type_name, damage_type_hash, class_type FROM catalog WHERE sec = ?').all(secId)) {
         const d = this.getDef(r.tbl, r.id), key = r.base_key || r.id;
         if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push({ id: String(r.id), collectible: d?.collectibleHash ? String(d.collectibleHash >>> 0) : null, universal: !!d?.plug?.plugCategoryIdentifier?.startsWith('armor_skins_') });
+        groups.get(key).push({ id: String(r.id), collectible: d?.collectibleHash ? String(d.collectibleHash >>> 0) : null, from: d?.collectibleHash ? from(d.collectibleHash) : '', tab: r.sec_tab, type: r.type_name, dmg: r.damage_type_hash, cls: r.class_type,
+          universal: secId === 'sottoclassi' || !!d?.plug?.plugCategoryIdentifier?.startsWith('armor_skins_') });
       }
       this.collectionCache.set(secId, [...groups.values()]);
     }
@@ -742,7 +758,7 @@ export class Store {
     }
     if (def.collectibleHash) {
       const col = this.getDef('DestinyCollectibleDefinition', def.collectibleHash);
-      if (col) out.collectible = { hash: String(def.collectibleHash), source: col.sourceString };
+      if (col) out.collectible = { hash: String(def.collectibleHash), source: col.sourceString, where: this.whereFrom(def.collectibleHash) };
     }
     if (def.seasonHash) out.season = this.entry('DestinySeasonDefinition', def.seasonHash);
     out.section = sectionForItem(def);

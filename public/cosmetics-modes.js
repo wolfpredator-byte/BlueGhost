@@ -9,9 +9,10 @@ export const cosmoUrl = (view, params) => {
   const query = params?.toString();
   return `#/s/estetica/${view.slice(4)}${query ? '?' + query : ''}`;
 };
-function cosmoNav(view) {
+// Senza accesso la terza pagina non parla di sblocchi: dice solo dove si ottiene ogni cosa.
+function cosmoNav(view, own) {
   return `<nav class="cm-modes" aria-label="Modalità estetica">${MODES.map(([id, label]) =>
-    `<a href="${cosmoUrl(id)}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+    `<a href="${cosmoUrl(id)}" ${id === view ? 'aria-current="page"' : ''}>${id === 'est-caccia' && !own.has ? 'Dove si ottiene' : label}</a>`).join('')}</nav>`;
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -39,7 +40,7 @@ export async function viewCosmo(view, params, ctx) {
   const [data, own] = await load(ctx.api, ctx.img);
   if (ctx.stale()) return;
   const top = `<header class="cm-top"><a class="wx-back" href="#/s/estetica">${ctx.ARROW}Estetica</a>
-    ${cosmoNav(view)}</header>`;
+    ${cosmoNav(view, own)}</header>`;
   await VIEWS[view]({ ...ctx, params, data, own, top, link: (i) => ctx.defLink(T, i.id) });
 }
 const keepUrl = (view, p) => history.replaceState(null, '', cosmoUrl(view, p));
@@ -367,7 +368,7 @@ function hunt({ $app, params, data, own, top, esc, fmt, link, img, stale }) {
     const miss = books.reduce((n, b) => n + b.miss.length, 0), have = books.reduce((n, b) => n + b.have.length, 0);
     $('h1').textContent = own.has ? (miss ? `Ti mancano ${fmt(miss)} oggetti` : 'Hai preso tutto') : `${fmt(miss)} oggetti da trovare`;
     $('.ch-head p').innerHTML = own.has ? `Ne hai già ${fmt(have)}${own.demo ? ' nel profilo di prova' : ''}. Ogni capitolo è un posto dove cercare.`
-      : own.login ? '<a href="#/me">Accedi con Bungie</a> per vedere solo quello che ti manca.' : 'Ogni capitolo è un posto dove cercare.';
+      : 'Ogni capitolo è un posto dove cercare.';
     // In testa la novità più bella che manca ancora.
     const star = books.flatMap(b => b.miss).filter(i => i.kind === 'shot' && i.tier === 6 && ['navi', 'spettri', 'ornamenti'].includes(i.tab)).sort((a, b) => (a.tab !== 'navi') - (b.tab !== 'navi') || data.items.indexOf(a) - data.items.indexOf(b))[0];
     $('.ch-lead').innerHTML = star ? `<img src="${star.big}" alt="">` : '';

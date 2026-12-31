@@ -11,7 +11,7 @@ import { updateEnglish, englishCount } from './english.js';
 import { updateCompendium, attachCompendium, compendiumInfo } from './compendium.js';
 import { sessionOf, sessionOfAccount, loginRedirect, loginCallback, logout } from './auth.js';
 import { cleanSessions, checkStorage, saveSessions } from './sessions.js';
-import { rawProfile, buildPlayer, loadoutLooks, buildOwned, rawCollection } from './player.js';
+import { rawProfile, buildPlayer, loadoutLooks, buildOwned, ownedFilter, OWNABLE, rawCollection } from './player.js';
 import { updateRolls, warmRolls, rollsFor, rollsDate } from './rolls.js';
 import { listBuilds, changeBuilds } from './builds.js';
 import { liveState, decide } from './live.js';
@@ -357,7 +357,7 @@ async function api(req, res, url) {
       if (!store) return send(res, 503, { error: 'Manifest non ancora pronto' });
       try {
         await warmFor('challenges'); // stesso gruppo degli indici delle collezioni
-        const sec = ['armi', 'armature', 'estetica'].includes(q.sezione) ? q.sezione : 'estetica';
+        const sec = OWNABLE.includes(q.sezione) ? q.sezione : 'estetica';
         return send(res, 200, { demo, ...buildOwned(store, await rawCollection(session), sec) });
       } catch (e) {
         return send(res, e.status || 502, { error: e.code === 5 ? 'Le API di Bungie sono in manutenzione: riprova più tardi.' : e.message });
@@ -548,7 +548,14 @@ async function api(req, res, url) {
       return data ? send(res, 200, data) : send(res, 404, { error: 'Parola chiave sconosciuta' });
     }
     case 'section': {
-      const data = store.section(parts[1], q);
+      // Con "mio" (chi ha fatto l'accesso) l'elenco dice anche quanto è sbloccato, e "mostra" (ok, no) lo filtra.
+      let mine = null;
+      if (q.mio && OWNABLE.includes(parts[1])) {
+        const session = sessionOf(req);
+        const raw = session || (config.demoProfile && isLocal(req)) ? await rawCollection(session).catch(() => null) : null;
+        if (raw) mine = ownedFilter(store, raw, parts[1]);
+      }
+      const data = store.section(parts[1], q, mine);
       return data ? send(res, 200, data) : send(res, 404, { error: 'Sezione sconosciuta' });
     }
     case 'node': {

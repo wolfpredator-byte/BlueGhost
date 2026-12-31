@@ -1,6 +1,7 @@
 // Elenchi con i filtri: #/s/armi?tab=armi (o tab=schemi) e #/s/armature?tab=armature. Titolo e pezzo in grande, filtri in una riga che resta in alto.
 // Ogni filtro è un link alla stessa pagina con quel valore cambiato: scelto di nuovo, si toglie.
 import { SEZIONI, SCAFFALI_CLASSE } from './weapons-ideas.js';
+import { markOwned, modeNav } from './collections-mode.js';
 
 const KINETIC = '#dfe8f3';
 const SORTS = [['tier', 'Rarità'], ['name', 'Nome'], ['type', 'Tipo'], ['index', 'Più recenti']];
@@ -13,11 +14,12 @@ const TESTI = {
 // Posto sul corpo di un tipo di armatura: Casco e Cappuccio stanno entrambi in "Testa".
 const slotOf = (type) => SCAFFALI_CLASSE.findIndex(s => s.types.includes(type));
 
-export async function viewList(secId, params, { $app, api, esc, img, fmt, defLink, pager, PAGE, ARROW, ELEMENT_COLORS, TIER_COLORS, stale }) {
+export async function viewList(secId, params, { $app, api, esc, img, fmt, defLink, pager, PAGE, ARROW, ELEMENT_COLORS, TIER_COLORS, stale, own, mode = '' }) {
   const kit = SEZIONI[secId], arm = secId === 'armature', by = kit.filter; // by: 'dmg' per le armi, 'cls' per le armature
   const f = Object.fromEntries(['q', 'typeName', 'tier', by, 'sort', 'all', 'variants'].map(k => [k, params.get(k) || '']));
+  f.mostra = mode; // tutto, solo ciò che hai (ok) o solo ciò che manca (no)
   const offset = Number(params.get('offset') || 0);
-  const data = await api(`section/${secId}?${new URLSearchParams({ tab: params.get('tab') || secId, ...f, limit: PAGE, offset })}`);
+  const data = await api(`section/${secId}?${new URLSearchParams({ tab: params.get('tab') || secId, ...f, limit: PAGE, offset, ...(own && { mio: 1 }) })}`);
   if (stale()) return;
 
   const text = TESTI[data.tab] || TESTI[secId];
@@ -51,10 +53,13 @@ export async function viewList(secId, params, { $app, api, esc, img, fmt, defLin
     `<div class="wl-opts">${SORTS.map(([v, l]) => `<a href="${href({ sort: v === 'tier' ? '' : v })}" ${v === sort ? 'aria-current="true"' : ''}><span>${l}</span></a>`).join('')}</div>
      <div class="wl-opts wl-more">${[['variants', 'Ogni versione'], ['all', 'Voci nascoste']].map(([k, l]) => `<a href="${href({ [k]: f[k] ? '' : '1' })}" ${f[k] ? 'aria-current="true"' : ''}><span>${l}</span></a>`).join('')}</div>`);
   const search = `<form class="wl-find"><input type="search" name="q" data-k="q" value="${esc(f.q)}" placeholder="Cerca per nome" aria-label="Cerca per nome"></form>`;
-  const tabs = arm ? '' : `<nav class="wl-tabs" aria-label="Elenco">${[['armi', 'Armi'], ['schemi', 'Schemi']].map(([v, l]) => `<a href="#${base}?tab=${v}" ${v === data.tab ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</nav>`;
-  const back = `<a class="wx-back" href="#${base}">${ARROW} ${kit.nav}</a>`;
+  const tabs = arm ? '' : `<nav class="wl-tabs" aria-label="Elenco">${[['armi', 'Armi'], ['schemi', 'Schemi']].map(([v, l]) => `<a href="#${base}?tab=${v}${mode ? `&mostra=${mode}` : ''}" ${v === data.tab ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</nav>`;
+  const back = `<a class="wx-back" href="#${base}${mode ? `?mostra=${mode}` : ''}">${ARROW} ${kit.nav}</a>`;
   const count = `<b>${fmt(data.total)}</b> ${data.total === 1 ? text.one : text.many}`;
-  const empty = `<div class="wl-empty"><h2>${text.none}</h2><p>Prova a togliere un filtro.</p>${reset}</div>`;
+  // Gli schemi Bungie non li segna nella collezione: lì il selettore non serve.
+  const seg = data.own && (data.own.ok || data.own.no || mode) ? modeNav(mode, data.own, fmt, (m) => href({ mostra: m }), !arm && data.tab !== 'schemi') : '';
+  const empty = mode && data.own?.all ? `<div class="wl-empty"><h2>${mode === 'ok' ? 'Qui non hai ancora niente' : 'Qui non ti manca niente'}</h2><p><a href="${href({ mostra: '' })}">Vedi tutto</a></p></div>`
+    : `<div class="wl-empty"><h2>${text.none}</h2><p>Prova a togliere un filtro.</p>${reset}</div>`;
   const pages = pager(data.total, offset, base, params);
 
   // Risultati divisi per rarità o per tipo, quando l'ordine lo permette.
@@ -74,6 +79,7 @@ export async function viewList(secId, params, { $app, api, esc, img, fmt, defLin
   const keep = $app.querySelector('.wl') && { k: document.activeElement?.dataset?.k };
   $app.innerHTML = page();
   const root = $app.querySelector('.wl');
+  if (own) markOwned(root.querySelector('.wl-out'), own, !!mode);
   if (keep?.k) root.querySelector(`.wl-bar [data-k="${CSS.escape(keep.k)}"]:not(.wl-pop *)`)?.focus({ preventScroll: true });
   const form = root.querySelector('.wl-find');
   form.onsubmit = (e) => { e.preventDefault(); location.hash = new DOMParser().parseFromString(href({ q: form.q.value.trim() }), 'text/html').body.textContent; };
@@ -96,7 +102,7 @@ export async function viewList(secId, params, { $app, api, esc, img, fmt, defLin
     const rest = [f.typeName && picked(by)?.label, title !== picked('tier')?.label && picked('tier')?.label, f.q && `“${f.q}”`].filter(Boolean).join(', ');
     return `<div class="wx wl ${arm ? 'wl-arm' : ''}" style="--el:${el}">
       <header class="wl-hero">${lead ? `<img class="wl-hero-art" src="${img(lead.image)}" alt="">` : ''}
-        <div class="wl-line">${back}${tabs}</div>
+        <div class="wl-line">${back}${tabs}${seg}</div>
         <h1>${f[by] && !f.typeName ? elIcon(f[by], 54) : ''}${esc(title)}</h1>
         <p class="wl-count">${count}${rest ? `<span>${esc(rest)}</span>` : e ? `<span>${esc(e.say)}</span>` : ''}</p></header>
       <div class="wl-bar">

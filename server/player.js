@@ -51,7 +51,21 @@ export async function rawCollection(session) {
 
 // Cosa è sbloccato in una sezione. Le versioni con lo stesso nome contano come una voce sola, come negli elenchi.
 // "unknown" sono le voci che Bungie non segna nella collezione: non si può dire che manchino.
+export const OWNABLE = ['armi', 'armature', 'estetica', 'sottoclassi'];
+const ownedCache = new WeakMap(); // profilo grezzo -> sezione -> risultato: cambiando filtro non si rifà il conto
 export function buildOwned(store, raw, secId) {
+  const kept = ownedCache.get(raw) || ownedCache.set(raw, new Map()).get(raw);
+  if (kept.get(secId)?.store !== store) kept.set(secId, { store, data: computeOwned(store, raw, secId) });
+  return kept.get(secId).data;
+}
+// Gli stessi dati per filtrare gli elenchi (store.section).
+export function ownedFilter(store, raw, secId) {
+  const o = buildOwned(store, raw, secId), have = new Set(o.owned), dark = new Set(o.unknown);
+  const no = store.collectionIndex(secId).flatMap(g => g.map(i => i.id)).filter(id => !have.has(id) && !dark.has(id));
+  return { ok: JSON.stringify(o.owned), no: JSON.stringify(no) };
+}
+
+function computeOwned(store, raw, secId) {
   const seen = new Map(); // hash del collezionabile -> sbloccato da almeno un personaggio
   for (const part of [raw.profileCollectibles?.data, ...Object.values(raw.characterCollectibles?.data || {})]) {
     for (const [h, c] of Object.entries(part?.collectibles || {})) seen.set(h, seen.get(h) || !(c.state & 1));
@@ -64,18 +78,34 @@ export function buildOwned(store, raw, secId) {
     }
   }
   const owned = [], unknown = [];
+  const by = { tab: {}, type: {}, dmg: {}, cls: {} }; // [sbloccati, totale] per scheda, tipo, elemento e classe
+  // Dove si ottiene ciò che manca: i testi una volta sola, poi per ogni hash il numero del suo.
+  const sources = [], from = {}, index = new Map();
   let groups = 0, got = 0; // per le collezioni: quanti oggetti (varianti contate una volta) e quanti sbloccati
   for (const group of store.collectionIndex(secId)) {
     const marks = group.flatMap(i => {
       const p = plugs.get(i.id);
-      // I decori universali risultano sempre attivi: per loro conta se si possono inserire.
+      // I decori universali e i frammenti risultano sempre attivi, anche da sbloccare: per loro conta se si possono inserire.
       return [i.collectible && seen.get(i.collectible), p && (i.universal ? p.insert : p.enabled)].filter(v => typeof v === 'boolean');
     });
-    if (marks.length) { groups++; if (marks.includes(true)) got++; }
+    if (marks.length) {
+      groups++; if (marks.includes(true)) got++;
+      // Un'arma e il suo schema stanno nello stesso gruppo, ma solo l'arma ha l'elemento: si guardano tutte le voci.
+      for (const k in by) for (const v of new Set(group.map(i => i[k]).filter(x => x != null && x !== ''))) { const n = by[k][v] ??= [0, 0]; n[1]++; if (marks.includes(true)) n[0]++; }
+    }
     if (marks.includes(true)) owned.push(...group.map(i => i.id));
     else if (!marks.length) unknown.push(...group.map(i => i.id));
+    else {
+      const spare = group.find(i => i.from)?.from; // una versione senza fonte prende quella delle altre
+      for (const i of group) {
+        const text = i.from || spare;
+        if (!text) continue;
+        if (!index.has(text)) index.set(text, sources.push(text) - 1);
+        from[i.id] = index.get(text);
+      }
+    }
   }
-  return { owned, unknown, total: groups, got };
+  return { owned, unknown, total: groups, got, by, sources, from };
 }
 
 // Mod di calibrazione delle armature di livello 5: { hash: { name, d: [sei statistiche] } }. Una statistica sale di 5 e un'altra

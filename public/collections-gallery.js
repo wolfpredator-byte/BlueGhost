@@ -1,4 +1,5 @@
-// La pagina Collezioni (#/collezioni[/<node>]), nel linguaggio della pagina Estetica:
+// Distintivi e medaglie (#/collezioni[/<node>]): ciò che nelle collezioni del gioco non è un'arma, un'armatura o un decoro.
+// Quelle stanno in Equipaggiamento, con lo stato di chi ha fatto l'accesso (collections-mode.js). Nel linguaggio della pagina Estetica:
 // the home is a full-screen carousel with the categories as its index, then a room per category;
 // a section page has the map's header (title, what you have, Tutte / Sbloccate / Mancanti) and walls of icons
 // with the bar at the bottom that follows the pointer, like the shader wall.
@@ -6,22 +7,16 @@ import { carousel } from './look-ideas.js';
 
 const ITEM_TBL = 'DestinyInventoryItemDefinition';
 const ROOT = { oggetti: '3790247699', distintivi: '498211331', catalizzatori: '2642502414', medaglie: '3901403713' };
-const EXO_WEAPONS = '2214408526';
 // The carousel and the rooms, in order. Colours from the site's element and class palette.
 const CATS = [
-  ['esotiche', 'Esotiche', '#e8c46a', 'Armi, armature e decori esotici: i pezzi unici del sistema.'],
-  ['armi', 'Armi', '#f0631e', 'Primarie, speciali e pesanti, con i loro decori.'],
-  ['armatura', 'Armatura', '#5cc3e8', 'Ogni set, per Titani, Cacciatori e Stregoni.'],
-  ['equipaggiamento', 'Equipaggiamento', '#b185df', 'Spettri, navi, astori, manufatti e modifiche.'],
-  ['stile', 'Stile', '#35e366', 'Emblemi, shader, transmat, mosse finali e tutto il resto.'],
   ['distintivi', 'Distintivi', '#4d88ff', 'Una stagione o un luogo completati per ogni classe.'],
   ['catalizzatori', 'Catalizzatori', '#46f0f5', 'Modelli da forgiare e catalizzatori esotici.'],
   ['medaglie', 'Medaglie', '#ee6a4f', 'Le imprese del Crogiolo, dell\'Azzardo e dell\'Avanguardia.'],
+  ['manufatti', 'Manufatti', '#e8c46a', 'I manufatti stagionali che hai portato con te.'],
+  ['modifiche', 'Modifiche', '#b185df', 'Le mod per armi, armature e Spettro.'],
 ];
-// Armi, Armatura e Stile aprono le pagine vere in modo collezione (collections-mode.js).
-const TWIN = { armi: '#/collezioni/armi', armatura: '#/collezioni/armature', stile: '#/collezioni/estetica' };
-const TWIN_OF = { 1528930164: TWIN.armi, 1605042242: TWIN.armatura, 3066887728: TWIN.stile };
-const KEY_OF = { Esotiche: 'esotiche', Armi: 'armi', Armatura: 'armatura', Equipaggiamento: 'equipaggiamento', Stile: 'stile' };
+const TWIN_OF = { 1528930164: '#/s/armi', 1605042242: '#/s/armature', 3066887728: '#/s/estetica' };
+const HOME = ['#/collezioni', 'Distintivi e medaglie'];
 const TIER = { 6: ['Esotico', '#e8c46a'], 5: ['Leggendario', '#b185df'], 4: ['Raro', '#5c9ad6'], 3: ['Non comune', '#4fa36b'], 2: ['Comune', '#c3bcb4'] };
 const pct = (got, total) => total ? Math.round(got / total * 100) : 0;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -34,13 +29,15 @@ export async function galleria(hash, params, ctx) {
 async function home(ctx) {
   const { $app, api, esc, img, fmt, ARROW, stale } = ctx;
   const get = (h) => api(`collezione/${h}`);
-  const [obj, badges, cata, med, exo] = await Promise.all([get(ROOT.oggetti), get(ROOT.distintivi), get(ROOT.catalizzatori), get(ROOT.medaglie), get(EXO_WEAPONS)]);
+  const [obj, badges, cata, med] = await Promise.all([get(ROOT.oggetti), get(ROOT.distintivi), get(ROOT.catalizzatori), get(ROOT.medaglie)]);
   // Catalysts and medals sit one level down; their icons make the walls.
   const cataNode = cata.nodes[0] && await get(cata.nodes[0].hash), medNode = med.nodes[0] && await get(med.nodes[0].hash);
-  const [exoLeaves, cataLeaves, medLeaves] = await Promise.all([Promise.all(exo.nodes.map(c => get(c.hash))),
+  const gear = obj.nodes.flatMap(c => c.children || []), arte = gear.find(c => c.name === 'Manufatti'), mods = gear.find(c => c.name === 'Modifiche');
+  const [arteNode, modNode, cataLeaves, medLeaves] = await Promise.all([arte && get(arte.hash), mods && get(mods.hash),
     Promise.all((cataNode?.nodes || []).slice(-1).map(c => get(c.hash))), Promise.all((medNode?.nodes || []).map(c => get(c.hash)))]);
+  const modLeaves = modNode ? [modNode, ...await Promise.all(modNode.nodes.map(c => get(c.hash)))] : [];
   if (stale()) return;
-  const by = Object.fromEntries(obj.nodes.filter(c => KEY_OF[c.name]).map(c => [KEY_OF[c.name], c]));
+  const by = { ...(arteNode && { manufatti: arteNode }), ...(modNode && { modifiche: modNode }) };
   by.distintivi = { ...badges, nodes: badges.nodes };
   by.catalizzatori = { ...(cataNode || cata), name: 'Catalizzatori' };
   by.medaglie = { ...(medNode || med), name: 'Medaglie' };
@@ -50,36 +47,24 @@ async function home(ctx) {
   const sayOf = (c) => c.node.got != null && c.node.total ? `${c.say} Ne hai ${fmt(c.node.got)} su ${fmt(c.node.total)}.` : c.say;
   // A slide: the best screenshot, or a wall of icons where there are none.
   const fill = (list, n) => list.length ? Array.from({ length: n }, (_, i) => list[i % list.length]) : [];
-  const icons = { distintivi: badges.nodes.map(b => b.icon), catalizzatori: cataLeaves.flatMap(l => l.records.map(r => r.icon)), medaglie: medLeaves.flatMap(l => l.records.map(r => r.icon)) };
+  const icons = { distintivi: badges.nodes.map(b => b.icon), catalizzatori: cataLeaves.flatMap(l => l.records.map(r => r.icon)), medaglie: medLeaves.flatMap(l => l.records.map(r => r.icon)),
+    ...Object.fromEntries([['manufatti', arteNode ? [arteNode] : []], ['modifiche', modLeaves]].map(([id, ls]) => [id, ls.flatMap(l => l.items.map(i => i.icon))])) };
   const slide = (c) => {
     const wall = icons[c.id]?.filter(Boolean);
     return wall ? `<div class="eg-slide swatch cg-${c.id}" data-s="${c.id}" aria-hidden="true"><div>${fill(wall, 289).map(x => `<img src="${img(x)}" alt="">`).join('')}</div></div>`
       : `<div class="eg-slide" data-s="${c.id}" aria-hidden="true">${c.node.cover ? `<img src="${img(c.node.cover.screenshot)}" alt="">` : ''}</div>`;
   };
-  const head = (c, more = true) => `<header class="lk-h"><h2>${esc(c.name)}</h2><p>${esc(sayOf(c))}</p>${more ? `<a href="${TWIN[c.id] || href(c.node.hash)}">Vedi tutto</a>` : ''}</header>`;
-  const shelf = (c) => `<section class="ws-shelf eg-room" id="cg-${c.id}" style="--el:${c.color}"><div class="ws-say"><h2>${esc(c.name)}</h2><p>${esc(sayOf(c))}</p><p><a href="${TWIN[c.id] || href(c.node.hash)}">Vedi tutto</a></p>
-      <div class="ws-nav"><button type="button" data-dir="-1" aria-label="Indietro">${ARROW}</button><button type="button" data-dir="1" aria-label="Avanti">${ARROW}</button></div></div>
-      <div class="ws-rail">${(c.node.children || []).map(k => `<a class="ws-gun" href="${href(k.hash)}">${k.cover ? `<img class="art" loading="lazy" src="${img(k.cover.screenshot)}" alt="">` : '<span class="art cg-blank"></span>'}
-        <span class="ws-tag"><b>${esc(k.name)}</b><span>${nums(k)}${k.got != null ? ` · ${pct(k.got, k.total)}%` : ''}</span>${k.got != null ? `<i class="cg-line" style="--p:${pct(k.got, k.total)}%"></i>` : ''}</span></a>`).join('')}</div></section>`;
-  // Exotic weapons you miss, newest first: the room's shelf.
-  const missing = exoLeaves.flatMap(l => l.items).filter(i => i.owned === false && i.screenshot).reverse()
-    .filter((i, k, list) => list.findIndex(x => x.name === i.name) === k).slice(0, 18);
-  const exoCat = cats.find(c => c.id === 'esotiche');
-  const recWall = (c, leaves) => `<div class="cg-recs">${leaves.flatMap(l => l.records).slice(0, 40).map(r => `<a href="${ctx.defLink('DestinyRecordDefinition', r.hash)}" class="${r.owned ? 'ok' : ''}">${r.icon ? `<img loading="lazy" src="${img(r.icon)}" alt="">` : ''}<b>${esc(r.name)}</b></a>`).join('')}</div>`;
+  const head = (c, more = true) => `<header class="lk-h"><h2>${esc(c.name)}</h2><p>${esc(sayOf(c))}</p>${more ? `<a href="${href(c.node.hash)}">Vedi tutto</a>` : ''}</header>`;
+  const leavesOf = { catalizzatori: cataLeaves, medaglie: medLeaves, manufatti: [arteNode], modifiche: modLeaves };
+  const recWall = (leaves) => `<div class="cg-recs">${leaves.flatMap(l => [...l.records.map(r => ({ ...r, to: ctx.defLink('DestinyRecordDefinition', r.hash) })), ...l.items.filter(i => i.hash).map(i => ({ ...i, to: ctx.defLink(ITEM_TBL, i.hash) }))]).slice(0, 40).map(r => `<a href="${r.to}" class="${r.owned ? 'ok' : ''}">${r.icon ? `<img loading="lazy" src="${img(r.icon)}" alt="">` : ''}<b>${esc(r.name)}</b></a>`).join('')}</div>`;
   $app.innerHTML = `<div class="wx lk lk-g cg">
-    <section class="eg-open" aria-roledescription="carosello" aria-label="Collezioni">${cats.map(slide).join('')}
-      <div class="eg-title"><h1>Collezioni</h1>
-        <a class="eg-list" href="${href(EXO_WEAPONS)}?mostra=no">Cosa ti manca ${ARROW}</a>
+    <section class="eg-open" aria-roledescription="carosello" aria-label="Distintivi e medaglie">${cats.map(slide).join('')}
+      <div class="eg-title"><h1>Distintivi e medaglie</h1>
         <div class="eg-ctl"><button type="button" data-go="-1" aria-label="Precedente">${ARROW}</button><button type="button" class="eg-pause" aria-label="Ferma il carosello"><i></i></button><button type="button" data-go="1" aria-label="Successiva">${ARROW}</button></div></div><p></p>
       <nav class="eg-idx" aria-label="Categorie">${cats.map(c => `<button type="button" data-to="${c.id}" style="--el:${c.color}">${esc(c.name)}<small>${nums(c.node)}</small><i></i></button>`).join('')}</nav></section>
-    ${exoCat ? `<section class="eg-room" id="cg-esotiche" style="--el:${exoCat.color}">${head(exoCat)}
-      ${missing.length ? `<div class="ws"><section class="ws-shelf"><div class="ws-say"><h2>Ti mancano</h2><p>Le armi esotiche che non hai ancora, dalle più recenti. Sotto ogni nome, dove si ottiene.</p><p><a href="${href(EXO_WEAPONS)}?mostra=no">Vedi tutte</a></p>
-        <div class="ws-nav"><button type="button" data-dir="-1" aria-label="Indietro">${ARROW}</button><button type="button" data-dir="1" aria-label="Avanti">${ARROW}</button></div></div>
-        <div class="ws-rail">${missing.map(g => `<a class="ws-gun" href="${ctx.defLink(ITEM_TBL, g.hash)}"><img class="art" loading="lazy" src="${img(g.screenshot)}" alt=""><span class="ws-tag"><b>${esc(g.name)}</b><span>${esc(g.source.replace(/^Fonte:\s*/, ''))}</span></span></a>`).join('')}</div></section></div>` : ''}</section>` : ''}
-    <div class="ws">${cats.filter(c => ['armi', 'armatura', 'equipaggiamento', 'stile'].includes(c.id)).map(shelf).join('')}</div>
     ${by.distintivi ? `<section class="eg-room cg-badges" id="cg-distintivi" style="--el:#4d88ff">${head(cats.find(c => c.id === 'distintivi'))}
       <div class="cg-bwall">${badges.nodes.map(b => `<a href="${href(b.hash)}" class="${b.got != null && b.got >= b.total ? 'full' : ''}" style="--p:${pct(b.got || 0, b.total)}%" title="${esc(b.name)}">${b.icon ? `<img loading="lazy" src="${img(b.icon)}" alt="">` : ''}<span class="nm"><b>${esc(b.name)}</b><small>${nums(b)}</small></span><i></i></a>`).join('')}</div></section>` : ''}
-    ${['catalizzatori', 'medaglie'].map(id => { const c = cats.find(x => x.id === id); return c ? `<section class="eg-room" id="cg-${id}" style="--el:${c.color}">${head(c)}${recWall(c, id === 'catalizzatori' ? cataLeaves : medLeaves)}</section>` : ''; }).join('')}
+    ${['catalizzatori', 'medaglie', 'manufatti', 'modifiche'].map(id => { const c = cats.find(x => x.id === id); return c ? `<section class="eg-room" id="cg-${id}" style="--el:${c.color}">${head(c)}${recWall(leavesOf[id])}</section>` : ''; }).join('')}
   </div>`;
   const root = $app.querySelector('.cg');
   root.querySelector('.eg-idx').onclick = (e) => { const b = e.target.closest('button'); if (b) root.querySelector(`#cg-${b.dataset.to}`)?.scrollIntoView({ behavior: calm.matches ? 'instant' : 'smooth' }); };
@@ -105,7 +90,7 @@ async function room(hash, params, ctx) {
   if (cards.length >= 2 && cards.length <= 8) return panels(n, cards, ctx);
   const st ={ own: params.get('mostra') || '', q: '' };
   const parent = n.crumbs.at(-1);
-  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni', 'Collezioni'] : [href(parent.hash), parent.name];
+  const back = !parent || parent.hash === ROOT.oggetti || parent.name === 'Equipaggiamento' ? HOME : [href(parent.hash), parent.name];
   const color = TIER[6][1];
   const own = n.got != null && n.total;
   $app.innerHTML = `<div class="wx lk cg cg-room" style="--el:${color}">
@@ -169,11 +154,10 @@ async function panels(n, kids, ctx) {
   const href = (h) => `#/collezioni/${h}`;
   const full = await Promise.all(kids.map(k => api(`collezione/${k.hash}`).catch(() => null)));
   if (stale()) return;
-  const key = [n.name, ...n.crumbs.map(c => c.name)].map(x => KEY_OF[x]).find(Boolean);
-  const cat = CATS.find(c => c[0] === key) || CATS[0];
+  const cat = CATS.find(c => [n.name, ...n.crumbs.map(x => x.name)].includes(c[1])) || CATS[0];
   const palette = [cat[2], ...CATS.map(c => c[2]).filter(c => c !== cat[2])];
   const parent = n.crumbs.at(-1);
-  const back = !parent || parent.hash === ROOT.oggetti ? ['#/collezioni', 'Collezioni'] : [href(parent.hash), parent.name];
+  const back = !parent || parent.hash === ROOT.oggetti || parent.name === 'Equipaggiamento' ? HOME : [href(parent.hash), parent.name];
   const count = (x) => x.got != null ? `${fmt(x.got)} su ${fmt(x.total)}` : `${fmt(x.total)} voci`;
   // What each panel shows on its rack: the sub-sections with their cover, or for a leaf its best pieces.
   const rack = (k) => {
