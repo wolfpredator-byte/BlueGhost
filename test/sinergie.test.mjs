@@ -327,3 +327,19 @@ test('Le schede dicono la condizione accanto alla parola, nel sito e nel connett
   assert.ok((await words(187655372)).includes('Invisibilità (genera; solo con Schivata e fuga | sfrutta)'));
   for (const kw of MARKED) for (const m of store.marks(kw)) if (m.serve.length && m.stato === 'confermato') { const k = store.keywordsFor(m.perk_id).find(x => x.id === kw); assert.ok(k.cond?.[m.ruolo]?.startsWith('solo con'), `${m.nome} ${kw}`); }
 });
+
+test('L\'armatura esotica dice quale super o abilità le serve, e il parere avvisa quando manca', { skip }, async () => {
+  const { exoticNeeds, answered, wakes, asleep } = await import('../public/exotic-needs.js');
+  const kind = (t) => /^(super|abilità super)/i.test(t) ? 'super' : /^granata/i.test(t) ? 'granata' : /^corpo a corpo/i.test(t) ? 'melee' : /^natura/i.test(t) ? 'natura' : '', el = (t) => ['arco', 'solar', 'vuoto', 'stasi', 'telascura'].find(e => t.toLowerCase().includes(e))?.replace('solar', 'solare') || '';
+  const check = (exo, subs, want, says) => {
+    const pieces = subs.flatMap(name => { const id = store.cat.prepare('SELECT id FROM catalog WHERE name=? AND item_type=16').all(name).map(r => r.id).find(i => store.item(i)?.sockets?.length), plugs = store.item(id).sockets.flatMap(c => c.sockets).flatMap(s => s.plugs), prism = plugs.some(p => /prismatic/i.test(p.type || '')), own = prism ? '' : plugs.map(p => el(p.type || '')).find(Boolean); return plugs.filter(p => kind(p.type || '')).map(p => ({ kind: kind(p.type), name: p.name, el: el(p.type) || own, subs: [name] })); });
+    const text = store.item(exo).perks?.map(p => p.description).concat(store.item(exo).sockets.flatMap(c => c.sockets).flatMap(s => s.plugs).map(p => p.effect || p.description || '')).join('\n'), needs = exoticNeeds({ text }, pieces);
+    assert.deepEqual(needs.map(n => n.say), says); assert.deepEqual(subs.filter(s => answered(needs, pieces, s).length), want);
+    const good = pieces.find(p => needs[0].fits(p)), bad = pieces.find(p => p.kind === 'super' && !needs.some(n => n.fits(p)));
+    assert.equal(asleep(needs, [bad]), true); assert.equal(asleep(needs, [good]), false); assert.equal(wakes(needs, [], good).weight, 1000); assert.equal(wakes(needs, [], bad), null);
+  };
+  check(3960926756, ['Pistolero', 'Predatore della notte', 'Cacciatori prismatici'], ['Pistolero', 'Cacciatori prismatici'], ['Pistola d\'oro']);
+  check(368733543, ['Pistolero', 'Fulminatore'], ['Fulminatore'], ['Bastone ad arco']);
+  check(4165710258, ['Sentinella', 'Behemoth'], ['Behemoth'], ['una super da stasi']);
+  check(508515818, ['Pistolero', 'Fulminatore', 'Revenant'], ['Fulminatore', 'Revenant'], ['una super da stasi o ad arco']);
+});
