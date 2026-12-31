@@ -118,7 +118,7 @@ export async function viewMap(ctx, c, cats) {
   const light = (i) => !mine || st.own ? 1 : i.own === 'no' ? (i === focus || i === hover ? .8 : .16) : i.own === 'unknown' ? .45 : 1;
   const loadOwn = collection(api).then(d => {
     if (!root.isConnected) return;
-    if (!d.owned) { st.own = ''; ownBox.innerHTML = d.login ? '<a href="#/me">Accedi per accendere ciò che hai sbloccato</a>' : ''; return; }
+    if (!d.owned) { st.own = ''; ownBox.innerHTML = ''; return; }
     mine = d;
     items.forEach(i => { i.own = d.owned.has(i.id) ? 'yes' : d.unknown.has(i.id) ? 'unknown' : 'no'; });
     drawOwn();
