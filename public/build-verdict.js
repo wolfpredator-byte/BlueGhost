@@ -8,6 +8,7 @@ import { reviewBuild, elementsIn, artFits } from './build-rules.js';
 import { rateArt } from './guide-rules.js';
 import { PENALTIES } from './perk-needs.js';
 import { PATHS, NAMES } from './keyword-marks.js';
+import { asleep, answered, orList } from './exotic-needs.js';
 
 const TAIL = { cinetica: ['cinetico', 'cinetica'], arco: ['ad arco', 'ad arco'], solare: ['solare', 'solare'], vuoto: ['vuoto', 'da vuoto'], stasi: ['da stasi', 'da stasi'], telascura: ['da telascura', 'da telascura'] };
 const GUN_MOD = /^(Caricatore|Destrezza|Puntamento|Saccheggiatore|Assorbimento|Picco dell'arma)\b/i, CHARGE = /^(Fonte di|Picco dell'arma)/i, ORBS = /^(Assorbimento|Mano pesante|Potenza di fuoco)/i;
@@ -36,6 +37,8 @@ export function verdict(B, review) {
   const tied = art.filter(a => center && ties(a.x, [center]).length); if (tied.length) works.push(`Nel manufatto ${and(tied.map(a => a.p.name))} ${tied.length > 1 ? 'lavorano' : 'lavora'} proprio con ${center.name}.`);
 
   // ---------- che cosa non funziona ----------
+  const off0 = B.exo && asleep(B.wants || [], have), here = off0 ? B.all.filter(p => p.subs?.includes(B.sub) && B.wants.some(n => n.fits(p))) : [];
+  if (off0) { const where = [...(B.subNames || [])].filter(([id]) => id !== B.sub && answered(B.wants, B.all, id).length).map(([, n]) => n); fails.push(`${B.exo.name} vuole ${orList(B.wants.map(n => n.say))}, ma nella build non c'è: quella parte resta spenta.${here.length || !where.length ? '' : ` Per usarla cambia sottoclasse: ${orList(where)}.`}`); }
   const needKill = have.filter(killBonus).map(p => p.name);
   if (needKill.length) fails.push(`Quando resta solo il boss, senza nemici da sconfiggere, il bonus ai danni di ${and(needKill.slice(0, 4))} non parte.`);
   // "Scossi o accecati", "penalità ad arco": ne basta una.
@@ -71,9 +74,11 @@ export function verdict(B, review) {
   const sum = (p, l) => l.reduce((n, h) => n + links(h, p).reduce((a, x) => a + x.weight, 0), 0), swapPiece = (out, p, why) => add(out.name, p.name, why, (w) => ({ p: w.p.map(id => id === out.id ? p.id : id) }));
   const frag = have.filter(h => h.kind === 'frammento' && !B.locked.has(h.id)).map(p => [p, sum(p, others(p))]).sort((a, b) => a[1] - b[1])[0];
   if (frag && frag[1] < 3) { const c = B.all.filter(p => p.kind === 'frammento' && p.subs.includes(B.sub) && !have.some(h => h.id === p.id)).map(p => [p, sum(p, others(frag[0])), ties(p, others(frag[0]))[0]]).filter(([, , t]) => t).sort((a, b) => b[1] - a[1])[0]; if (c && c[1] > frag[1] + 5) swapPiece(frag[0], c[0], tell(c[2]).replace(/\.$/, '')); }
+  // L'armatura esotica è spenta, ma questa sottoclasse ha il pezzo che le serve: al suo posto.
+  const wake = here.find(p => ['super', 'granata', 'melee'].includes(p.kind) && have.some(h => h.kind === p.kind && !B.locked.has(h.id))); if (wake) swapPiece(have.find(h => h.kind === wake.kind), wake, `fa lavorare ${B.exo.name}`);
   // La super, solo per la fase danni e solo tra le versioni della stessa: la Pistola d'oro resta la Pistola d'oro.
   const sup = have.find(h => h.kind === 'super'), family = (n) => n.split(' - ')[0];
-  if (B.st === 'd' && sup && /colpi di grazia/i.test(sup.text) && !/danni di precisione notevolmente/i.test(sup.text)) { const better = B.all.find(p => p.kind === 'super' && p !== sup && family(p.name) === family(sup.name) && p.subs.includes(B.sub) && /danni di precisione notevolmente/i.test(p.text)); fails.push(`${sup.name} rende quando uccide: contro un boss solo dà meno.`); if (better) swapPiece(sup, better, 'fa danni di precisione molto più alti su un bersaglio solo'); }
+  if (B.st === 'd' && sup && wake?.kind !== 'super' && /colpi di grazia/i.test(sup.text) && !/danni di precisione notevolmente/i.test(sup.text)) { const better = B.all.find(p => p.kind === 'super' && p !== sup && family(p.name) === family(sup.name) && p.subs.includes(B.sub) && /danni di precisione notevolmente/i.test(p.text)); fails.push(`${sup.name} rende quando uccide: contro un boss solo dà meno.`); if (better) swapPiece(sup, better, 'fa danni di precisione molto più alti su un bersaglio solo'); }
   // Armi leggendarie: si cambia solo se la tua collezione ha di meglio per questa build.
   for (const g of guns.filter(g => !g.exotic && !B.locked.has(g.id))) { const rest = guns.filter(x => x !== g), was = B.rateGun(g, rest) - (dead.has(g.id) ? 4 : 0), c = B.all.filter(p => p.kind === 'arma' && !p.exotic && p.slot === g.slot && p.name !== g.name && p.power >= B.top - 40).map(p => [p, B.rateGun(p, rest)]).sort((a, b) => b[1] - a[1])[0];
     if (c && c[1] > was + 6) { const t = ties(c[0], others(g)).filter(x => solid(x) && !general(x))[0]; if (t) swapPiece(g, c[0], tell(t).replace(/\.$/, '')); } /* senza un motivo da dire non si propone */ }
